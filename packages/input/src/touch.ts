@@ -100,3 +100,16 @@ export function isTouchCapable(nav: Navigator = navigator, win: Window = window)
   }
   return false;
 }
+
+/** Should this device start with the on-screen touch UI? Only when it is
+ *  touch-first: a touchscreen laptop has touch points but a fine primary
+ *  pointer and a keyboard, and gets the keyboard UI until it is actually
+ *  touched (main.ts switches on the first touch). Without matchMedia we
+ *  fall back to plain touch capability. */
+export function prefersTouchUi(nav: Navigator = navigator, win: Window = window): boolean {
+  if (!isTouchCapable(nav, win)) return false;
+  if (typeof win.matchMedia !== 'function') return true;
+  const hasTouchHardware = (typeof nav.maxTouchPoints === 'number' && nav.maxTouchPoints > 0) || 'ontouchstart' in win;
+  if (!hasTouchHardware) return true; // only ?forceTouch=1 gets here
+  return win.matchMedia('(pointer: coarse)').matches || !win.matchMedia('(any-pointer: fine)').matches;
+}

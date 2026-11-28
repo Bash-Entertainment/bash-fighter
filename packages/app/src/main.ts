@@ -41,6 +41,7 @@ import { fullyOnScreen, postTitleEvent, titleBeaconBody } from './title-beacon.t
 import { sanitiseJoinCode } from '@bash-fighter/net';
 import {
   isTouchCapable,
+  prefersTouchUi,
   loadPersistedBindings,
   savePersistedBindings,
   DEFAULT_P1_BINDING,
@@ -279,7 +280,9 @@ function localPlayerColour(slot: number): string {
 const controlsHint = new ControlsHint(appRoot);
 
 const touchControls = new TouchControls(appRoot, setLocalReadoutBottomInset);
-const touchCapable = isTouchCapable();
+// Touch-first devices only; a touchscreen laptop switches on its first touch
+// (see the pointerdown listener after netMatch).
+let touchCapable = prefersTouchUi();
 
 // Test-only hook: lets an automated harness (dispatching real PointerEvents
 // at the touch controls) read the live sim state to assert the fighter
@@ -592,6 +595,17 @@ onlineButton.addEventListener('click', () => {
 });
 
 let netMatch: NetMatch | null = null;
+
+if (!touchCapable && isTouchCapable()) {
+  const onFirstTouch = (e: PointerEvent): void => {
+    if (e.pointerType !== 'touch') return;
+    window.removeEventListener('pointerdown', onFirstTouch, true);
+    touchCapable = true;
+    startScreen.useTouchControls();
+    netMatch?.input.setTouchSource(LOCAL_SLOT, touchControls.source);
+  };
+  window.addEventListener('pointerdown', onFirstTouch, true);
+}
 // Shareable lobby links (see wiki "Shareable lobby links"). requestedJoinCode
 // is what THIS client asked to join/host with on the next hello;
 // currentJoinCode is what the server actually echoed back in 'welcome'

@@ -29,7 +29,7 @@ export {
 export { ONLINE_ALIASES, MOUSE_ATTACK_CODE, codesForField, type KeyAliases } from './aliases.ts';
 export { shouldIgnoreKeydown } from './keyboard.ts';
 export { listConnectedGamepads, isNeutralFrame } from './gamepad.ts';
-export { isTouchCapable, TouchSource, type TouchButton } from './touch.ts';
+export { isTouchCapable, prefersTouchUi, TouchSource, type TouchButton } from './touch.ts';
 
 export interface PlayerSlotConfig {
   binding: KeyBinding;
