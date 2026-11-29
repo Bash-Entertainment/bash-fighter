@@ -266,6 +266,8 @@ export class Match {
   plannedWinCondition?: WinCondition;
   plannedTimeLimitTicks?: number;
   plannedStartingStocks?: number;
+  /** Weapon Drop arm for this match (weapon-arm.ts); decided by RoomManager. */
+  weaponDrop = true;
 
   /** Dev-only stage pin request (issue #19): the arena id a client asked
    *  for via the hello handshake's `arena` field (see HelloMessage.arena).
@@ -667,11 +669,14 @@ export class Match {
     settingsOverride.rookieScales = rookieSeats.map((s) => rookieScaleForMatchesPlayed(s.rookieMatchesPlayed as number));
     settingsOverride.botSlots = this.seats.filter((s) => s.isBot).map((s) => s.slot);
     // Weapon Drop (2026-11-24): every human holds a bat for the first minute.
-    settingsOverride.weaponSlots = this.seats.filter((s) => !s.isBot).map((s) => s.slot);
-    settingsOverride.weaponUntilTick = ONLINE_WEAPON_UNTIL_TICK;
-    settingsOverride.weaponRefillTicks = ONLINE_WEAPON_REFILL_TICKS;
-    settingsOverride.weaponOnRespawn = true;
-    settingsOverride.itemSpawnIntervalTicks = ONLINE_ITEM_SPAWN_INTERVAL_TICKS;
+    // Off-arm matches keep the pre-Weapon-Drop sim defaults.
+    if (this.weaponDrop) {
+      settingsOverride.weaponSlots = this.seats.filter((s) => !s.isBot).map((s) => s.slot);
+      settingsOverride.weaponUntilTick = ONLINE_WEAPON_UNTIL_TICK;
+      settingsOverride.weaponRefillTicks = ONLINE_WEAPON_REFILL_TICKS;
+      settingsOverride.weaponOnRespawn = true;
+      settingsOverride.itemSpawnIntervalTicks = ONLINE_ITEM_SPAWN_INTERVAL_TICKS;
+    }
     this.sim = createMatchSim(this.seed, this.seats.length, settingsOverride, characters, this.arenaId);
     this.lastPercent = new Array(this.seats.length).fill(0);
     this.lastDamageTick = new Array(this.seats.length).fill(-Match.COMBAT_WINDOW_TICKS - 1);

@@ -83,6 +83,8 @@ export interface StoredSessionEndRecord {
   source?: string | null;
   /** ClientSessionProfile.matchIndex (2026-10-11); null when unknown. */
   matchIndex?: number | null;
+  /** Weapon Drop arm of the match (weapon-arm.ts, 2026-11-29). */
+  weaponDrop?: boolean;
   /** Coarse device-capability tags (2026-09-14, see docs/MEASUREMENT.md
    *  and ClientSessionProfile's doc comments) -- null when the client's
    *  browser/build didn't report that field, never a real "zero". */
@@ -285,6 +287,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       ts: new Date(now()).toISOString(),
       matchId: match.id,
       winCondition: match.winCondition ?? null,
+      weaponDrop: match.weaponDrop,
       eliminated: seat.eliminated,
       endReason,
       sessionDurationSec: Number(((now() - seat.joinedAt) / 1000).toFixed(1)),

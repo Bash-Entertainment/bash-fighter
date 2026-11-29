@@ -111,6 +111,7 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
       matchId: match.id,
       arenaId: match.arenaId,
       winCondition: match.winCondition,
+      weaponDrop: match.weaponDrop,
       eliminated: seat.eliminated,
       endReason,
       sessionDurationSec: Number(((Date.now() - seat.joinedAt) / 1000).toFixed(1)),
