@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fullyOnScreen } from './title-beacon.ts';
+import { fullyOnScreen } from '../src/title-beacon.ts';
 
 test('fullyOnScreen: a Play button cut off by the bottom edge does not count', () => {
   assert.equal(fullyOnScreen({ top: 614, bottom: 676 }, 720), true);

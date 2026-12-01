@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markLeftMidMatch, settleLeavePrompt, shouldShowLeavePrompt } from './leave-prompt.ts';
+import { markLeftMidMatch, settleLeavePrompt, shouldShowLeavePrompt } from '../src/leave-prompt.ts';
 
 function memStore() {
   const m = new Map<string, string>();
