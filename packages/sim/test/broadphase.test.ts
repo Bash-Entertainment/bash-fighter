@@ -28,7 +28,8 @@ function query(grid: SpatialGrid, minX: number, minY: number, maxX: number, maxY
   return seen;
 }
 
-const WHOLE_WORLD = [-480, -480, 479, 479] as const;
+type Box = readonly [minX: number, minY: number, maxX: number, maxY: number];
+const WHOLE_WORLD: Box = [-480, -480, 479, 479];
 
 describe('SpatialGrid: queryBox', () => {
   it('returns exactly the entities whose cell overlaps the box', () => {
@@ -100,7 +101,7 @@ describe('SpatialGrid: build', () => {
     { x: 300, y: -200, active: false },
     { x: 10, y: 5 },
   ];
-  const boxes = [WHOLE_WORLD, [0, 0, 90, 0], [-200, 0, 0, 100], [250, -250, 350, -150]] as const;
+  const boxes: Box[] = [WHOLE_WORLD, [0, 0, 90, 0], [-200, 0, 0, 100], [250, -250, 350, -150]];
   const answers = (grid: SpatialGrid) => boxes.map((box) => query(grid, ...box));
 
   it('gives identical query results for two builds of the same input', () => {
