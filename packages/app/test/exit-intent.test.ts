@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldShowExitIntent } from './exit-intent.ts';
+import { shouldShowExitIntent } from '../src/exit-intent.ts';
 
 const base = { clientY: 0, leftDocument: true, playingLive: true, matchAgeSec: 10, alreadyShown: false };
 
