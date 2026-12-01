@@ -8,11 +8,15 @@ import {
   assertValidItemSet,
   validateHazardConfig,
   assertValidHazardConfig,
+  validateArena,
+  assertValidArena,
 } from '../src/validate.ts';
 import { PLACEHOLDER_CHARACTER } from '../src/characters/placeholder/data.ts';
 import { BASH_FIGHTER_ITEM_SET } from '../src/items/data.ts';
 import { BASH_FIGHTER_HAZARD } from '../src/hazards/data.ts';
+import { BATTLE_ROYALE_20_ARENA } from '../src/arenas/battle-royale-20/data.ts';
 import type { CharacterData } from '../../sim/src/moves/types.ts';
+import type { ArenaData, Platform, SpawnPoint } from '../../sim/src/arena/types.ts';
 import { fromInt, fromFloat } from '../../sim/src/math/fixed.ts';
 
 function clone(): CharacterData {
@@ -166,5 +170,95 @@ describe('validateHazardConfig: the shipped hazard', () => {
     const bad = { ...BASH_FIGHTER_HAZARD, spawnIntervalMinTicks: 999999 };
     const errors = validateHazardConfig(bad);
     assert.ok(errors.some((e) => e.path.includes('spawnInterval')));
+  });
+});
+
+// A writable copy of a shipped arena, so a test can break exactly one thing.
+type MutableArena = Omit<ArenaData, 'platforms' | 'spawnPoints'> & {
+  platforms: Platform[];
+  spawnPoints: SpawnPoint[];
+};
+
+function cloneArena(): MutableArena {
+  return JSON.parse(JSON.stringify(BATTLE_ROYALE_20_ARENA));
+}
+
+describe('validateArena: error cases', () => {
+  it('the shipped arena it clones is valid to begin with', () => {
+    assert.deepEqual(validateArena(cloneArena()), []);
+  });
+
+  it('rejects an empty arena name', () => {
+    const bad = cloneArena();
+    bad.name = '   ';
+    assert.deepEqual(validateArena(bad), [{ path: 'name', message: 'arena name must be non-empty' }]);
+  });
+
+  it('rejects an arena with no platforms', () => {
+    const bad = cloneArena();
+    bad.platforms = [];
+    assert.deepEqual(validateArena(bad), [
+      { path: 'platforms', message: 'arena must define at least one platform' },
+    ]);
+  });
+
+  it('rejects a platform whose minX is not below its maxX', () => {
+    const bad = cloneArena();
+    const p = bad.platforms[1]!;
+    bad.platforms[1] = { ...p, minX: p.maxX, maxX: p.minX };
+    assert.deepEqual(validateArena(bad), [{ path: 'platforms[1]', message: 'platform minX must be < maxX' }]);
+  });
+
+  it('rejects an inverted horizontal blast zone', () => {
+    const bad = cloneArena();
+    [bad.blastMinX, bad.blastMaxX] = [bad.blastMaxX, bad.blastMinX];
+    assert.deepEqual(validateArena(bad)[0], {
+      path: 'blastMinX/blastMaxX',
+      message: 'blastMinX must be < blastMaxX',
+    });
+  });
+
+  it('rejects an inverted vertical blast zone', () => {
+    const bad = cloneArena();
+    [bad.blastMinY, bad.blastMaxY] = [bad.blastMaxY, bad.blastMinY];
+    assert.deepEqual(validateArena(bad)[0], {
+      path: 'blastMinY/blastMaxY',
+      message: 'blastMinY must be < blastMaxY',
+    });
+  });
+
+  it('rejects a platform that lies outside the blast zone', () => {
+    const bad = cloneArena();
+    bad.platforms[0] = { ...bad.platforms[0]!, y: bad.blastMaxY + fromInt(1) };
+    assert.deepEqual(validateArena(bad), [
+      { path: 'platforms', message: 'a platform lies outside the blast zone rectangle' },
+    ]);
+  });
+
+  it('rejects an arena with no spawn points', () => {
+    const bad = cloneArena();
+    bad.spawnPoints = [];
+    assert.deepEqual(validateArena(bad), [
+      { path: 'spawnPoints', message: 'arena must define at least one spawn point' },
+    ]);
+  });
+
+  it('rejects a spawn point outside the blast zone', () => {
+    const bad = cloneArena();
+    bad.spawnPoints[2] = { ...bad.spawnPoints[2]!, x: bad.blastMinX - fromInt(1) };
+    assert.deepEqual(validateArena(bad), [
+      { path: 'spawnPoints[2]', message: 'spawn point lies outside the blast zone rectangle' },
+    ]);
+  });
+
+  it('assertValidArena throws with the arena name and each error path', () => {
+    const bad = cloneArena();
+    bad.spawnPoints = [];
+    assert.throws(
+      () => assertValidArena(bad),
+      (err: Error) =>
+        err.message.startsWith('invalid arena data for ' + bad.name) &&
+        err.message.includes('spawnPoints: arena must define at least one spawn point'),
+    );
   });
 });

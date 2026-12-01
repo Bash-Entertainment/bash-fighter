@@ -579,6 +579,16 @@ html, body {
   text-decoration-color: var(--ink-dim);
 }
 
+/* Keyboard focus on the transparent buttons ("Watch a replay", "Play with
+   a friend", "Copy invite link"). They have no fill to darken the way
+   .btn-primary does, so they get the same ring as .touch-btn. An outline
+   takes no layout space, and :focus-visible keeps it off mouse clicks. */
+.btn-secondary:focus-visible,
+.btn-plain:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Full-screen elimination / connection-lost overlay -- see
    packages/app/src/ui/match-overlay.ts. Sits above the canvas, below
    nothing: it is the only thing on screen while it is shown. */
@@ -1236,6 +1246,15 @@ html, body {
    way. Centering here matches #timed-brawl-end-screen above. */
 #win-screen {
   justify-content: center;
+}
+
+/* Live region around the result (role="status" in win-screen.ts) so a
+   screen reader announces who won. It lays its two lines out exactly as
+   they were when they sat directly in the #win-screen column. */
+.win-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
 /* Two columns of up to 10 rows each, same convention as the HUD sidebar
@@ -2897,6 +2916,9 @@ body.end-screen-open #net-mode-line {
 }
 .quick-rating-btn:hover { border-color: var(--accent); }
 .quick-rating-thanks-line { color: var(--ink-dim); text-align: center; }
+.quick-rating.quick-rating-why { flex-direction: column; }
+.quick-rating-why-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.quick-rating-why-btn { flex: 0 1 auto; min-height: 44px; padding: 0 14px; font-size: 15px; }
 .quick-rating-followup { display: flex; gap: 8px; }
 .quick-rating-input {
   flex: 1 1 auto; min-width: 0; min-height: 48px; padding: 0 10px; box-sizing: border-box;
