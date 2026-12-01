@@ -1238,6 +1238,15 @@ html, body {
   justify-content: center;
 }
 
+/* Live region around the result (role="status" in win-screen.ts) so a
+   screen reader announces who won. It lays its two lines out exactly as
+   they were when they sat directly in the #win-screen column. */
+.win-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
 /* Two columns of up to 10 rows each, same convention as the HUD sidebar
    (packages/app/src/ui/hud.ts's own two-column card grid) -- all 20
    fighters always fit on screen at once with no scrolling, so the local

@@ -49,8 +49,10 @@ export class WinScreen {
     this.root.className = 'screen hidden';
     this.root.id = 'win-screen';
     this.root.innerHTML = `
-      <div class="win-headline" id="win-headline">&mdash;</div>
-      <div class="subtitle" id="win-subtitle">Match over.</div>
+      <div class="win-result" role="status">
+        <div class="win-headline" id="win-headline">&mdash;</div>
+        <div class="subtitle" id="win-subtitle">Match over.</div>
+      </div>
       <button class="btn btn-primary" id="rematch-btn">Play again</button>
       <div class="match-rating-slot"></div>
       <div class="feedback-end-screen-block">
