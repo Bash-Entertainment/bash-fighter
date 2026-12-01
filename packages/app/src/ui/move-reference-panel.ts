@@ -23,6 +23,7 @@ export class MoveReferencePanel {
           <div class="move-reference-title">Move reference</div>
           <button type="button" class="move-reference-close" aria-label="Close">Close</button>
         </div>
+        <div class="local-match-running-warning hidden" role="status">Match continues while this is open.</div>
         <div class="move-reference-tabs"></div>
         <div class="move-reference-list"></div>
       </div>
@@ -56,7 +57,9 @@ export class MoveReferencePanel {
     this.hide();
   };
 
-  show(characterId?: string): void {
+  show(characterId?: string, localMatchActive = false): void {
+    const warningEl = this.root.querySelector(".local-match-running-warning") as HTMLDivElement;
+    warningEl.classList.toggle("hidden", !localMatchActive);
     const idx = characterId ? ALL_CHARACTERS.findIndex((c) => c.id === characterId) : -1;
     this.select(idx >= 0 ? idx : this.selectedIndex);
     this.root.classList.remove('hidden');
