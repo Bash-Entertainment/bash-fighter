@@ -15,7 +15,7 @@ npm install
 
 ## Run locally
 
-Two terminals:
+`npm run dev` from the repo root starts both, lines prefixed `[server]` / `[app]`. Or two terminals:
 
 ```sh
 cd server && npm run dev          # match server, WebSocket on :8081

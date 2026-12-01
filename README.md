@@ -110,7 +110,7 @@ npm run typecheck    # tsc --noEmit -p tsconfig.json
 npm run lint          # eslint .
 ```
 
-To play locally against yourself or a second local client:
+To play locally against yourself or a second local client, run `npm run dev` from the repo root (both servers below in one terminal; Ctrl+C stops both), or use two terminals:
 
 ```sh
 # terminal 1: the match server (WebSocket on :8081)

@@ -1,5 +1,5 @@
 import { postLeaveReason, type LeaveReasonExtra } from '../feedback-post.ts';
-import { markRatedThisSession, QUICK_RATINGS, type QuickRatingId } from '../quick-rating.ts';
+import { CONFUSING_REASONS, confusingWhyPost, markRatedThisSession, QUICK_RATINGS, type QuickRatingId } from '../quick-rating.ts';
 
 const MAX_TEXT = 200;
 
@@ -45,6 +45,43 @@ export function mountQuickRating(host: HTMLElement, options: QuickRatingOptions)
 function choose(rating: QuickRatingId, row: HTMLElement, options: QuickRatingOptions): void {
   postLeaveReason(rating, '', options.isTouchActive(), options.extra());
   markRatedThisSession();
+  if (rating === 'confusing') {
+    askWhyConfusing(row, options);
+    return;
+  }
+  showFollowup(rating, row, options);
+}
+
+function askWhyConfusing(row: HTMLElement, options: QuickRatingOptions): void {
+  row.textContent = '';
+  row.classList.add('quick-rating-why');
+  const q = document.createElement('div');
+  q.className = 'quick-rating-thanks-line';
+  q.textContent = 'What was confusing?';
+  const chips = document.createElement('div');
+  chips.className = 'quick-rating-why-chips';
+  for (const r of CONFUSING_REASONS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'quick-rating-btn quick-rating-why-btn';
+    b.textContent = r.label;
+    if (options.keepsCountdown) {
+      b.tabIndex = -1;
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+    }
+    b.addEventListener('click', () => {
+      const extra = options.extra();
+      const post = confusingWhyPost(r.id, extra.trigger);
+      postLeaveReason('confusing', post.comment, options.isTouchActive(), { ...extra, trigger: post.trigger });
+      row.classList.remove('quick-rating-why');
+      showFollowup('confusing', row, options);
+    });
+    chips.appendChild(b);
+  }
+  row.append(q, chips);
+}
+
+function showFollowup(rating: QuickRatingId, row: HTMLElement, options: QuickRatingOptions): void {
   row.textContent = '';
   row.classList.add('quick-rating-thanks');
   const thanks = document.createElement('div');

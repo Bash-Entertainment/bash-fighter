@@ -40,3 +40,11 @@ test('a tap posts one leave-reason with the rating id and trigger context', asyn
   markRatedThisSession(session);
   assert.equal(wasRatedThisSession(session), true);
 });
+
+test('a "Confusing" follow-up tap is recorded under its own trigger with the chosen reason', async () => {
+  const { CONFUSING_REASONS, confusingWhyPost } = await import('../src/quick-rating.ts');
+  assert.deepEqual(CONFUSING_REASONS.map((r) => r.id), ['find-self', 'what-to-do', 'controls', 'scoring', 'who-won']);
+  assert.deepEqual(confusingWhyPost('scoring', 'end-screen-timed-brawl'), { comment: 'why:scoring', trigger: 'end-screen-timed-brawl-why' });
+  assert.equal(confusingWhyPost('who-won', undefined).trigger, 'rating-why');
+  for (const r of CONFUSING_REASONS) assert.ok(confusingWhyPost(r.id, 'end-screen-battle-royale').trigger.length <= 40);
+});
