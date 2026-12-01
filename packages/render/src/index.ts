@@ -6,6 +6,7 @@ import { Application, CanvasTextMetrics, Container, Graphics, Text, TextStyle } 
 import { fixed as fx, FighterStateId, findMove, windowAtFrame, type CharacterData, type FighterStateValue } from '@bash-fighter/sim';
 import { PALETTE, FONT_FAMILY } from './palette.ts';
 import { clampRenderResolution } from './resolution.ts';
+import { labelCanvas } from './canvas-label.ts';
 import { AdaptiveResolutionGovernor } from './adaptive-resolution.ts';
 import {
   computeCamera,
@@ -575,6 +576,7 @@ export class Renderer {
       autoDensity: true,
     });
     parent.appendChild(this.app.canvas);
+    labelCanvas(this.app.canvas);
 
     // Governor starts capped at this device's own clamped resolution --
     // it only ever steps at or below that, never above it.
