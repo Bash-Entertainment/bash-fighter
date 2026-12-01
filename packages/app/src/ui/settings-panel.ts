@@ -118,6 +118,7 @@ export class SettingsPanel {
           <div class="move-reference-title">Controls</div>
           <button type="button" class="move-reference-close" aria-label="Close">Close</button>
         </div>
+        <div class="local-match-running-warning hidden" role="status">Match continues while this is open.</div>
         <div class="settings-hint">Click a key, then press the new key you want. Esc cancels.</div>
         <div class="settings-unbound-notice hidden"></div>
         <div class="settings-list"></div>
@@ -171,7 +172,9 @@ export class SettingsPanel {
     this.render();
   }
 
-  show(): void {
+  show(localMatchActive = false): void {
+    const warningEl = this.root.querySelector(".local-match-running-warning") as HTMLDivElement;
+    warningEl.classList.toggle("hidden", !localMatchActive);
     this.render();
     this.root.classList.remove('hidden');
     window.addEventListener('keydown', this.dismissHandler);
