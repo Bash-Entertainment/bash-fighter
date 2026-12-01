@@ -16,6 +16,24 @@
 declare const __ITCH_BUILD__: boolean | undefined;
 declare const __PORTAL__: string | undefined;
 
+const PRODUCTION_HOST = 'bashfighter.com';
+const PRODUCTION_WS = 'wss://bashfighter.com/socket';
+
+// The query string a portal build should run with, or null to leave the
+// URL alone. Pure, so it can be tested without a browser.
+export function portalSearch(host: string, search: string, portal: string | undefined): string | null {
+  if (host === PRODUCTION_HOST || host.endsWith(`.${PRODUCTION_HOST}`)) return null;
+
+  const params = new URLSearchParams(search);
+  if (params.get('server')) return null; // explicit override already present
+
+  params.set('server', PRODUCTION_WS);
+  // Tag the session source (session-report.ts visitSource) so portal players
+  // can be read out separately from bashfighter.com traffic.
+  if (!params.get('ref')) params.set('ref', portal || 'itch');
+  return params.toString();
+}
+
 (function bootstrapItchServerOverride(): void {
   // Only active in the itch.io build (set via `define` in
   // vite.config.itch.ts) -- a no-op import in the normal dev server and
@@ -23,21 +41,8 @@ declare const __PORTAL__: string | undefined;
   // or the bashfighter.com deploy.
   if (typeof __ITCH_BUILD__ === 'undefined' || !__ITCH_BUILD__) return;
 
-  const PRODUCTION_HOST = 'bashfighter.com';
-  const PRODUCTION_WS = 'wss://bashfighter.com/socket';
-
-  const host = location.hostname;
-  const isProductionOrigin = host === PRODUCTION_HOST || host.endsWith(`.${PRODUCTION_HOST}`);
-  if (isProductionOrigin) return;
-
-  const params = new URLSearchParams(location.search);
-  if (params.get('server')) return; // explicit override already present
-
-  params.set('server', PRODUCTION_WS);
-  // Tag the session source (session-report.ts visitSource) so portal players
-  // can be read out separately from bashfighter.com traffic.
-  if (!params.get('ref')) params.set('ref', typeof __PORTAL__ === 'string' && __PORTAL__ ? __PORTAL__ : 'itch');
-  const newSearch = params.toString();
-  const newUrl = `${location.pathname}?${newSearch}${location.hash}`;
-  history.replaceState(history.state, '', newUrl);
+  const portal = typeof __PORTAL__ === 'string' ? __PORTAL__ : undefined;
+  const newSearch = portalSearch(location.hostname, location.search, portal);
+  if (newSearch === null) return;
+  history.replaceState(history.state, '', `${location.pathname}?${newSearch}${location.hash}`);
 })();
