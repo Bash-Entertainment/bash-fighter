@@ -42,12 +42,26 @@ function serveAudioAssets(): Plugin {
 // URLs must be relative (`base: './'`), not absolute (`/assets/...`)
 // like the production build served from the domain root. See
 // docs/ITCH_BUILD.md / `npm run build:itch`.
+// Load portal-csp.ts before the app entry so pixi never needs eval.
+function injectPortalCsp(): Plugin {
+  return {
+    name: 'inject-portal-csp',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: (html) => html.replace(
+        '<script type="module" src="/src/itch-bootstrap.ts"></script>',
+        '<script type="module" src="/src/portal-csp.ts"></script>\n    <script type="module" src="/src/itch-bootstrap.ts"></script>',
+      ),
+    },
+  };
+}
+
 export default defineConfig({
   root: __dirname,
   base: './',
   build: { outDir: 'dist-itch' },
   define: { __ITCH_BUILD__: true, __PORTAL__: JSON.stringify(process.env.PORTAL ?? 'itch') },
-  plugins: [serveAudioAssets()],
+  plugins: [injectPortalCsp(), serveAudioAssets()],
   server: {
     host: '0.0.0.0',
     port: 5173,
