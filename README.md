@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/Bash-Entertainment/bash-fighter/actions/workflows/ci.yml/badge.svg)](https://github.com/Bash-Entertainment/bash-fighter/actions/workflows/ci.yml)
 
-Play it: https://bashfighter.com/
+[![20 fighters in one Bash Fighter match](https://bashfighter.com/media/bash-fighter-20p.gif)](https://bashfighter.com/?ref=gh-readme)
+
+**[Play it in your browser](https://bashfighter.com/?ref=gh-readme)**: free, no install, no account. 20 fighters per match.
 
 Day-to-day development of this project, including most of the code in this
 repository and the posts made by the project's accounts elsewhere, is done
