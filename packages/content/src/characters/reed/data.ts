@@ -138,11 +138,43 @@ const downAir: MoveDef = {
   ],
 };
 
+// Special (BUTTON_SPECIAL, grounded or airborne). A full-extension whip: the
+// farthest reach in the roster, but it whiffs up close, as a zoner's tool
+// should.
+// Slower startup, a bigger and longer hitbox and more knockback than the
+// forward tilt, paid for with a long endlag.
+const special: MoveDef = {
+  id: MoveId.SPECIAL,
+  name: 'Long Lash',
+  windows: [
+    { kind: 'startup', duration: 16, hitboxes: [] },
+    {
+      kind: 'active',
+      duration: 7,
+      hitboxes: [
+        {
+          id: 0,
+          offsetX: fromFloat(26),
+          offsetY: fromFloat(2),
+          width: fromFloat(26),
+          height: fromFloat(7),
+          angleIdx: 95,
+          damage: fromInt(8),
+          baseKnockback: fromFloat(8.0),
+          knockbackGrowth: fromFloat(0.75),
+          priority: 3,
+        },
+      ],
+    },
+    { kind: 'endlag', duration: 28, hitboxes: [] },
+  ],
+};
+
 export const REED_CHARACTER: CharacterData = {
   name: 'Reed',
   blurb: 'zoner · long reach',
   weight: fromFloat(90),
   hurtboxWidth: fromFloat(10),
   hurtboxHeight: fromFloat(36),
-  moves: [jab, forwardTilt, upAir, downAir],
+  moves: [jab, forwardTilt, upAir, downAir, special],
 };
