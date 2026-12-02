@@ -848,8 +848,8 @@ export class BotController {
     const ahead = self.facing > 0 ? fx.sub(target.posX, self.posX) : fx.sub(self.posX, target.posX);
     const above = fx.sub(target.posY, self.posY);
     const two = fx.fromInt(2);
-    for (const window of special.windows) {
-      for (const hb of window.hitboxes) {
+    for (const frameWindow of special.windows) {
+      for (const hb of frameWindow.hitboxes) {
         const reachX = fx.div(fx.add(hb.width, targetChar.hurtboxWidth), two);
         const reachY = fx.div(fx.add(hb.height, targetChar.hurtboxHeight), two);
         if (fx.abs(fx.sub(ahead, hb.offsetX)) <= reachX && fx.abs(fx.sub(above, hb.offsetY)) <= reachY) return true;
