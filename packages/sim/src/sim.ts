@@ -618,6 +618,15 @@ export class Sim {
     return this.arena;
   }
 
+  /** The character data fighter `index` plays with (moves, hurtbox).
+   * Never mutate the returned object. */
+  getCharacter(index: number): CharacterData {
+    if (index < 0 || index >= this.numFighters) {
+      throw new RangeError(`getCharacter: index out of range: ${index}`);
+    }
+    return this.characters[index] as CharacterData;
+  }
+
   private aliveCount(): number {
     let count = 0;
     for (let i = 0; i < this.numFighters; i++) {
