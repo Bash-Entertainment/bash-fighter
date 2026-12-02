@@ -11,6 +11,7 @@ import { WISP_CHARACTER } from './characters/wisp/data.ts';
 import { ZEPHYR_CHARACTER } from './characters/zephyr/data.ts';
 import { ANCHOR_CHARACTER } from './characters/anchor/data.ts';
 import { SCRAPPER_CHARACTER } from './characters/scrapper/data.ts';
+import { LANCER_CHARACTER } from './characters/lancer/data.ts';
 
 export interface CharacterEntry {
   /** Stable wire/storage identifier -- never the display name, so
@@ -32,6 +33,7 @@ export const ALL_CHARACTERS: readonly CharacterEntry[] = [
   { id: 'zephyr', character: ZEPHYR_CHARACTER },
   { id: 'anchor', character: ANCHOR_CHARACTER },
   { id: 'scrapper', character: SCRAPPER_CHARACTER },
+  { id: 'lancer', character: LANCER_CHARACTER },
 ];
 
 /** Resolves a wire-supplied character id to its CharacterData, falling
