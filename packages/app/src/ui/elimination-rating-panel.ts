@@ -9,11 +9,13 @@ import { mountQuickRating } from './quick-rating.ts';
  */
 export class EliminationRatingPanel {
   private root: HTMLElement | null = null;
+  private readonly parent: HTMLElement;
+  private readonly isTouchActive: () => boolean;
 
-  constructor(
-    private readonly parent: HTMLElement,
-    private readonly isTouchActive: () => boolean,
-  ) {}
+  constructor(parent: HTMLElement, isTouchActive: () => boolean) {
+    this.parent = parent;
+    this.isTouchActive = isTouchActive;
+  }
 
   show(mode: string, placement: number, trigger = 'eliminated', autoHideMs = 0): void {
     this.hide();
