@@ -39,6 +39,7 @@ export class FakeElement extends EventTarget {
   value = '';
   checked = false;
   children: FakeElement[] = [];
+  parent: FakeElement | null = null;
   private _textContent = '';
   classList = new FakeClassList(this);
   // Data attributes and the few element properties the rating row sets on its own nodes.
@@ -62,8 +63,17 @@ export class FakeElement extends EventTarget {
   }
 
   appendChild(child: FakeElement): FakeElement {
+    child.parent = this;
     this.children.push(child);
     return child;
+  }
+
+  /** Takes the node out of its parent, as Element.remove() does. */
+  remove(): void {
+    const parent = this.parent;
+    if (parent === null) return;
+    parent.children = parent.children.filter((child) => child !== this);
+    this.parent = null;
   }
 
   append(...nodes: FakeElement[]): void {
