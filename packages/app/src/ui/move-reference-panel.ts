@@ -58,8 +58,8 @@ export class MoveReferencePanel {
   };
 
   show(characterId?: string, localMatchActive = false): void {
-    const warningEl = this.root.querySelector(".local-match-running-warning") as HTMLDivElement;
-    warningEl.classList.toggle("hidden", !localMatchActive);
+    const warningEl = this.root.querySelector('.local-match-running-warning') as HTMLDivElement;
+    warningEl.classList.toggle('hidden', !localMatchActive);
     const idx = characterId ? ALL_CHARACTERS.findIndex((c) => c.id === characterId) : -1;
     this.select(idx >= 0 ? idx : this.selectedIndex);
     this.root.classList.remove('hidden');

@@ -525,7 +525,7 @@ inMatchSettingsButton.className = 'in-match-moves-btn hidden';
 // On a touch device the (C)/(M) hints name keys the player has no way
 // to press, so the label is just noise taking up scarce width.
 inMatchSettingsButton.textContent = touchCapable ? 'Controls' : 'Controls (C)';
-inMatchSettingsButton.addEventListener('click', () => settingsPanel.show(true));
+inMatchSettingsButton.addEventListener('click', () => settingsPanel.show(Boolean(match && !netMatch)));
 topRightControls.appendChild(inMatchSettingsButton);
 
 /** True when a keystroke belongs to whatever the player is typing into, so
@@ -560,7 +560,7 @@ const inMatchMovesButton = document.createElement('button');
 inMatchMovesButton.id = 'in-match-moves-btn';
 inMatchMovesButton.className = 'in-match-moves-btn hidden';
 inMatchMovesButton.textContent = touchCapable ? 'Moves' : 'Moves (M)';
-inMatchMovesButton.addEventListener('click', () => movesPanel.show(undefined, true));
+inMatchMovesButton.addEventListener('click', () => movesPanel.show(undefined, Boolean(match && !netMatch)));
 topRightControls.appendChild(inMatchMovesButton);
 window.addEventListener('keydown', (e) => {
   if (isTypingKeystroke(e)) return;

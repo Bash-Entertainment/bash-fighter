@@ -17,6 +17,8 @@ to add it again on later PRs.
 
 ## Signed
 
+- @samersade: I have read and agree to the Bash Fighter CLA (CLA.md).
+
 <!-- Add your line below this comment, one per contributor, alphabetically is fine but not required. -->
 
 - @ericseandevlin: I have read and agree to the Bash Fighter CLA (CLA.md).

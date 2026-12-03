@@ -173,8 +173,8 @@ export class SettingsPanel {
   }
 
   show(localMatchActive = false): void {
-    const warningEl = this.root.querySelector(".local-match-running-warning") as HTMLDivElement;
-    warningEl.classList.toggle("hidden", !localMatchActive);
+    const warningEl = this.root.querySelector('.local-match-running-warning') as HTMLDivElement;
+    warningEl.classList.toggle('hidden', !localMatchActive);
     this.render();
     this.root.classList.remove('hidden');
     window.addEventListener('keydown', this.dismissHandler);
