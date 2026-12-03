@@ -26,6 +26,7 @@ import { AttackHint } from './ui/attack-hint.ts';
 const ATTACK_HINT_ENABLED = false;
 import { MoveReferencePanel } from './ui/move-reference-panel.ts';
 import { SettingsPanel, codeLabel } from './ui/settings-panel.ts';
+import { shieldReferenceFor } from './move-reference-data.ts';
 import { shouldShowLeavePrompt } from './leave-prompt.ts';
 import { mountLeavePrompt } from './ui/leave-prompt-panel.ts';
 import { installErrorBuffer } from './error-buffer.ts';
@@ -392,10 +393,6 @@ if (shouldShowLeavePrompt()) {
   mountLeavePrompt(startScreen.root.querySelector('#secondary-actions') ?? onlineButton, () => touchCapable);
 }
 
-// Move reference (repo issue #5): reachable from the start screen at any
-// time, and from inside a match (bound below) without ending it.
-const movesPanel = new MoveReferencePanel(appRoot);
-
 // Account-free player feedback (2026-09-13, owner directive -- see
 // feedback-panel.ts and wiki "Bash Entertainment Overview"). One shared
 // panel instance; every entry point below just calls .show() with
@@ -433,6 +430,13 @@ const currentBindings = {
   p1: persisted ? persisted.p1 : DEFAULT_P1_BINDING,
   p2: persisted ? persisted.p2 : DEFAULT_P2_BINDING,
 };
+
+// Move reference (repo issue #5): reachable from the start screen at any
+// time, and from inside a match (bound below) without ending it. Shield
+// bindings are read when the panel opens so remaps appear immediately.
+const movesPanel = new MoveReferencePanel(appRoot, () =>
+  shieldReferenceFor(codeLabel(currentBindings.p1.shield), codeLabel(currentBindings.p2.shield)),
+);
 
 // Reduced motion (accessibility, repo issue-shaped gap): persisted
 // explicitly so a choice survives reload, but defaults to the OS-level

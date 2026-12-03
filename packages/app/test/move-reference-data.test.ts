@@ -10,7 +10,7 @@ import {
   WISP_CHARACTER,
   ZEPHYR_CHARACTER,
 } from '@bash-fighter/content';
-import { moveReferenceFor } from '../src/move-reference-data.ts';
+import { moveReferenceFor, shieldReferenceFor } from '../src/move-reference-data.ts';
 
 const ROSTER = [
   PLACEHOLDER_CHARACTER,
@@ -69,4 +69,15 @@ test('every move reference entry has valid name, description, stats, and input t
       );
     }
   }
+});
+
+test('shield reference explains blocking and shows the current keyboard bindings', () => {
+  const shield = shieldReferenceFor('L Shift', 'R Shift');
+
+  assert.equal(shield.name, 'Shield');
+  assert.equal(shield.input, 'P1: L Shift, P2: R Shift (touch: Shield)');
+  assert.equal(
+    shield.description,
+    'Hold while grounded to block incoming attacks. Each blocked hit drains your shield; a broken shield leaves you stunned.',
+  );
 });

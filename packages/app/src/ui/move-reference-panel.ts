@@ -4,7 +4,7 @@
 // move-reference-data.ts, derived from the roster's own frame numbers --
 // see that file for why.
 import { ALL_CHARACTERS } from '@bash-fighter/content';
-import { moveReferenceFor } from '../move-reference-data.ts';
+import { moveReferenceFor, type ShieldReferenceEntry } from '../move-reference-data.ts';
 
 export class MoveReferencePanel {
   readonly root: HTMLDivElement;
@@ -12,8 +12,10 @@ export class MoveReferencePanel {
   private readonly tabsEl: HTMLDivElement;
   private readonly listEl: HTMLDivElement;
   private selectedIndex = 0;
+  private readonly getShieldReference: () => ShieldReferenceEntry;
 
-  constructor(parent: HTMLElement) {
+  constructor(parent: HTMLElement, getShieldReference: () => ShieldReferenceEntry) {
+    this.getShieldReference = getShieldReference;
     this.root = document.createElement('div');
     this.root.id = 'move-reference-panel';
     this.root.className = 'move-reference-panel hidden';
@@ -90,5 +92,19 @@ export class MoveReferencePanel {
       `;
       this.listEl.appendChild(row);
     }
+    const shield = this.getShieldReference();
+    const shieldRow = document.createElement('div');
+    shieldRow.className = 'move-reference-row';
+    const name = document.createElement('div');
+    name.className = 'move-reference-name';
+    name.textContent = shield.name;
+    const input = document.createElement('div');
+    input.className = 'move-reference-input';
+    input.textContent = shield.input;
+    const description = document.createElement('div');
+    description.className = 'move-reference-desc';
+    description.textContent = shield.description;
+    shieldRow.append(name, input, description);
+    this.listEl.appendChild(shieldRow);
   }
 }
