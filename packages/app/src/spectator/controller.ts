@@ -8,9 +8,8 @@ import {
   computeFollowCamera,
   computeOverviewCamera,
   SmoothedCamera,
-  type ArenaBounds,
-  type CameraView,
-} from '@bash-fighter/render';
+} from '../../../render/src/spectator-camera.ts';
+import type { ArenaBounds, CameraView } from '../../../render/src/camera.ts';
 import type { MatchAdapter } from './types.ts';
 
 export type SpectatorMode = 'follow' | 'overview';
@@ -30,17 +29,21 @@ const OVERVIEW_MAX_SCALE = 5.5;
 const OVERVIEW_PADDING = 20;
 
 export class SpectatorController {
+  private readonly adapter: MatchAdapter;
+  private readonly localIndex: number;
   private mode: SpectatorMode = 'follow';
   private followIndex: number | null = null;
   private readonly camera: SmoothedCamera;
   private active = false;
 
   constructor(
-    private readonly adapter: MatchAdapter,
+    adapter: MatchAdapter,
     /** The local slot spectating (excluded from follow/cycle targets). */
-    private readonly localIndex: number,
+    localIndex: number,
     initialView: CameraView,
   ) {
+    this.adapter = adapter;
+    this.localIndex = localIndex;
     this.camera = new SmoothedCamera(initialView);
   }
 
