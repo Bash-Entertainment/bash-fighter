@@ -41,6 +41,12 @@ export class FakeElement extends EventTarget {
   children: FakeElement[] = [];
   private _textContent = '';
   classList = new FakeClassList(this);
+  // Data attributes and the few element properties the rating row sets on its own nodes.
+  dataset: Record<string, string> = {};
+  tabIndex = 0;
+  maxLength = 0;
+  placeholder = '';
+  autocomplete = '';
 
   constructor(tagName: string) {
     super();
@@ -58,6 +64,16 @@ export class FakeElement extends EventTarget {
   appendChild(child: FakeElement): FakeElement {
     this.children.push(child);
     return child;
+  }
+
+  append(...nodes: FakeElement[]): void {
+    for (const node of nodes) this.appendChild(node);
+  }
+
+  setAttribute(name: string, value: string): void {
+    if (name === 'class') this.className = value;
+    else if (name === 'type') this.type = value;
+    else (this as unknown as Record<string, unknown>)[name] = value;
   }
 
   set innerHTML(html: string) {
