@@ -680,6 +680,18 @@ html, body {
   display: none;
 }
 
+.local-match-running-warning {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: var(--warn, #e0a030);
+  background: rgba(224, 160, 48, 0.12);
+  border: 1px solid rgba(224, 160, 48, 0.4);
+  border-radius: 4px;
+  padding: 7px 10px;
+  margin-bottom: 12px;
+}
+.local-match-running-warning.hidden { display: none; }
+
 .move-reference-inner {
   width: min(560px, 90vw);
   max-height: 80vh;
