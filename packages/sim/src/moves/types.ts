@@ -6,6 +6,8 @@ export const MoveId = {
   FTILT: 1,
   UAIR: 2,
   DAIR: 3,
+  /** BUTTON_SPECIAL, grounded or airborne: each character's slow, committal signature move. */
+  SPECIAL: 4,
 } as const;
 export type MoveIdValue = (typeof MoveId)[keyof typeof MoveId];
 

@@ -112,6 +112,37 @@ const downAir: MoveDef = {
   ],
 };
 
+// Special (BUTTON_SPECIAL, grounded or airborne). A wound-up straight punch:
+// the all-rounder's honest kill move, readable and punishable.
+// Slower startup, a bigger and longer hitbox and more knockback than the
+// forward tilt, paid for with a long endlag.
+const special: MoveDef = {
+  id: MoveId.SPECIAL,
+  name: 'Haymaker',
+  windows: [
+    { kind: 'startup', duration: 14, hitboxes: [] },
+    {
+      kind: 'active',
+      duration: 4,
+      hitboxes: [
+        {
+          id: 0,
+          offsetX: fromFloat(16),
+          offsetY: fromFloat(3),
+          width: fromFloat(22),
+          height: fromFloat(14),
+          angleIdx: 110,
+          damage: fromInt(11),
+          baseKnockback: fromFloat(9.0),
+          knockbackGrowth: fromFloat(0.95),
+          priority: 3,
+        },
+      ],
+    },
+    { kind: 'endlag', duration: 26, hitboxes: [] },
+  ],
+};
+
 export const PLACEHOLDER_CHARACTER: CharacterData = {
   // Player-facing name. The roster id stays 'placeholder' (it is the wire
   // identity and the protocol's backward-compatibility fallback), but the
@@ -126,5 +157,5 @@ export const PLACEHOLDER_CHARACTER: CharacterData = {
   weight: fromFloat(100),
   hurtboxWidth: fromFloat(16),
   hurtboxHeight: fromFloat(32),
-  moves: [jab, forwardTilt, upAir, downAir],
+  moves: [jab, forwardTilt, upAir, downAir, special],
 };

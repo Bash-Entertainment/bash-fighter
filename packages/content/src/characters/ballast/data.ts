@@ -128,11 +128,42 @@ const downAir: MoveDef = {
   ],
 };
 
+// Special (BUTTON_SPECIAL, grounded or airborne). The heavyweight's full-
+// body swing: the slowest, hardest hit in its kit.
+// Slower startup, a bigger and longer hitbox and more knockback than the
+// forward tilt, paid for with a long endlag.
+const special: MoveDef = {
+  id: MoveId.SPECIAL,
+  name: 'Wrecking Swing',
+  windows: [
+    { kind: 'startup', duration: 18, hitboxes: [] },
+    {
+      kind: 'active',
+      duration: 5,
+      hitboxes: [
+        {
+          id: 0,
+          offsetX: fromFloat(17),
+          offsetY: fromFloat(3),
+          width: fromFloat(26),
+          height: fromFloat(16),
+          angleIdx: 100,
+          damage: fromInt(15),
+          baseKnockback: fromFloat(10.0),
+          knockbackGrowth: fromFloat(1.0),
+          priority: 3,
+        },
+      ],
+    },
+    { kind: 'endlag', duration: 32, hitboxes: [] },
+  ],
+};
+
 export const BALLAST_CHARACTER: CharacterData = {
   name: 'Ballast',
   blurb: 'heavyweight · hits hard',
   weight: fromFloat(140),
   hurtboxWidth: fromFloat(20),
   hurtboxHeight: fromFloat(30),
-  moves: [jab, forwardTilt, upAir, downAir],
+  moves: [jab, forwardTilt, upAir, downAir, special],
 };

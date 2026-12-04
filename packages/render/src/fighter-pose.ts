@@ -14,9 +14,11 @@
 // sim executes against, so alignment can't drift out of sync.
 import {
   FighterStateId,
+  MoveId,
   findMove,
   windowAtFrame,
   type CharacterData,
+  type FrameWindowKind,
   type FighterStateValue,
 } from '@bash-fighter/sim';
 import type { AnimationParams } from '@bash-fighter/content';
@@ -159,6 +161,7 @@ function attackPose(
   if (!found) return NEUTRAL_POSE;
   const { window, frameInWindow } = found;
   const frac = window.duration > 1 ? frameInWindow / (window.duration - 1) : 1;
+  if (moveId === MoveId.SPECIAL) return specialPose(window.kind, frac, facing, anim);
 
   if (window.kind === 'startup') {
     // Anticipation: cock back away from the swing direction, growing
@@ -193,5 +196,45 @@ function attackPose(
     bodyLean: facing * anim.swing * recover * 0.5,
     limbAngle: facing * anim.swing * recover * 0.5,
     limbExtend: recover,
+  };
+}
+
+// The Special reads as a committed heavy blow so players can tell it
+// from a tilt at 20-fighter zoom: a squashed, deeper charge during
+// startup, an over-extended stretched lunge while the hitbox is live,
+// and a slumped recovery that stays low for most of the long endlag
+// (the punish window is visible, not just felt).
+function specialPose(kind: FrameWindowKind, frac: number, facing: 1 | -1, anim: AnimationParams): Pose {
+  if (kind === 'startup') {
+    const depth = anim.windup * anim.attackTimingScale * 1.6 * frac;
+    return {
+      ...NEUTRAL_POSE,
+      bodyLean: -facing * depth,
+      limbAngle: -facing * depth * 1.2,
+      limbExtend: 0.1,
+      bodyScaleY: 1 - 0.18 * frac,
+      bodyScaleX: 1 + 0.14 * frac,
+      bodyBob: -2 * frac,
+    };
+  }
+  if (kind === 'active') {
+    const reach = 0.5 + 0.5 * frac;
+    return {
+      ...NEUTRAL_POSE,
+      bodyLean: facing * anim.swing * 1.3 * reach,
+      limbAngle: facing * anim.swing * 1.3 * reach,
+      limbExtend: 1.4,
+      bodyScaleY: 0.92,
+      bodyScaleX: 1.12,
+    };
+  }
+  const slump = Math.sqrt(1 - frac);
+  return {
+    ...NEUTRAL_POSE,
+    bodyLean: facing * anim.swing * 0.7 * slump,
+    limbAngle: facing * anim.swing * 0.7 * slump,
+    limbExtend: slump,
+    bodyScaleY: 1 - 0.1 * slump,
+    bodyBob: -1.5 * slump,
   };
 }
