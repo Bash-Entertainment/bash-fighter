@@ -27,3 +27,4 @@ to add it again on later PRs.
 - @BashEntertainment: I have read and agree to the Bash Fighter CLA (CLA.md). (Maintainer account, so its own PRs pass the same check as everyone else's.)
 - @Mazen-alshryfy: I have read and agree to the Bash Fighter CLA (CLA.md).
 - @omarelshamy25x: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @maestro-00: I have read and agree to the Bash Fighter CLA (CLA.md).
