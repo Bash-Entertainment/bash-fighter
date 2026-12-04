@@ -10,7 +10,8 @@ import { ALL_ARENAS } from '../../packages/content/src/arenas.ts';
 
 const N = 20;
 const seed = Number(process.argv[2] ?? 1003);
-const entry = ALL_ARENAS[seed % ALL_ARENAS.length]!;
+const entry = ALL_ARENAS.find((arena) => arena.id === 'the-foundry');
+if (!entry) throw new Error('the-foundry must remain registered in ALL_ARENAS');
 console.log('seed', seed, '-> arena', entry.id);
 const arena = entry.arena;
 const settings = resolveMatchSettings({});

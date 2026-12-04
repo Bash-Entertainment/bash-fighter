@@ -3,7 +3,7 @@
 // black -- "unfinished prototype", the single biggest hit to how the
 // game looks in a screenshot or to a first-time player. This module
 // draws a low-contrast, desaturated backdrop *behind* everything else
-// (stageLayer, fighters, HUD) so each of the six arenas reads as a real
+// (stageLayer, fighters, HUD) so each of the seven arenas reads as a real
 // place, while staying strictly out of the way of fighter legibility.
 //
 // THE SEAM: backdrop identity is derived from `ArenaData.name` (already
@@ -31,7 +31,8 @@ export type BackdropId =
   | 'spire'
   | 'foundry'
   | 'atoll'
-  | 'quarry';
+  | 'quarry'
+  | 'rooftops';
 
 /** ArenaData.name -> backdrop. Keyed on the display name already present
  * on every stage's data file (see the seam note above). Falls back to
@@ -45,6 +46,7 @@ const ARENA_NAME_TO_BACKDROP: Record<string, BackdropId> = {
   'The Foundry': 'foundry',
   'The Atoll': 'atoll',
   'The Quarry': 'quarry',
+  'The Rooftops': 'rooftops',
 };
 
 export function backdropIdForArenaName(name: string): BackdropId {
@@ -74,6 +76,10 @@ const TONE = {
   quarryStrata: 0x3d3424,
   quarryStrataDim: 0x2a2418,
   quarryDust: 0x3a3222,
+  rooftopBuilding: 0x211c2b,
+  rooftopBuildingDim: 0x171720,
+  rooftopTrim: 0x30243a,
+  rooftopWindow: 0x49324e,
 } as const;
 
 /** Draws the backdrop for one frame. Called from drawStage(), first
@@ -127,6 +133,9 @@ export function drawBackdrop(
       break;
     case 'quarry':
       drawQuarry(g, viewWidth, viewHeight, parallaxX, parallaxY, t, amp);
+      break;
+    case 'rooftops':
+      drawRooftops(g, viewWidth, viewHeight, parallaxX, parallaxY);
       break;
   }
 }
@@ -291,5 +300,43 @@ function drawQuarry(g: Graphics, vw: number, vh: number, px: number, py: number,
     const y = ((Math.cos(seed * 1.3) * 0.5 + 0.5) * vh + py * 0.1) % vh;
     g.rect(x, y, 3, 3);
     g.fill({ color: TONE.quarryDust, alpha: 0.4 });
+  }
+}
+
+// The Rooftops: a quiet, distant city silhouette with varied rooflines
+// and sparse lit windows. Low contrast keeps the foreground fighters and
+// the stage's own magenta edge as the strongest visual signals.
+function drawRooftops(g: Graphics, vw: number, vh: number, px: number, py: number): void {
+  const skylineBase = vh * 0.82 + py * 0.1;
+  const buildings = [
+    { x: -0.04, width: 0.13, height: 0.24, color: TONE.rooftopBuildingDim },
+    { x: 0.08, width: 0.16, height: 0.37, color: TONE.rooftopBuilding },
+    { x: 0.24, width: 0.11, height: 0.29, color: TONE.rooftopBuildingDim },
+    { x: 0.35, width: 0.18, height: 0.46, color: TONE.rooftopBuilding },
+    { x: 0.53, width: 0.12, height: 0.32, color: TONE.rooftopBuildingDim },
+    { x: 0.65, width: 0.16, height: 0.4, color: TONE.rooftopBuilding },
+    { x: 0.81, width: 0.11, height: 0.27, color: TONE.rooftopBuildingDim },
+    { x: 0.91, width: 0.14, height: 0.36, color: TONE.rooftopBuilding },
+  ];
+
+  for (const [buildingIndex, building] of buildings.entries()) {
+    const x = building.x * vw + px * 0.3;
+    const width = building.width * vw;
+    const height = building.height * vh;
+    const top = skylineBase - height;
+    g.rect(x, top, width, vh - top);
+    g.fill({ color: building.color, alpha: 0.9 });
+    g.rect(x, top, width, 3);
+    g.fill({ color: TONE.rooftopTrim, alpha: 0.7 });
+
+    const columns = Math.max(2, Math.floor(width / 24));
+    const rows = Math.max(2, Math.floor(height / 28));
+    for (let row = 0; row < rows; row++) {
+      for (let column = 0; column < columns; column++) {
+        if ((row * 3 + column * 5 + buildingIndex) % 4 === 0) continue;
+        g.rect(x + 8 + column * 24, top + 12 + row * 28, 4, 6);
+        g.fill({ color: TONE.rooftopWindow, alpha: 0.6 });
+      }
+    }
   }
 }
