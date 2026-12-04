@@ -35,8 +35,6 @@ import { TouchControls } from './ui/touch-controls.ts';
 import { WaitingScreen } from './ui/waiting-screen.ts';
 import { AttractMode } from './attract-mode.ts';
 import { generateJoinCode, buildShareLink } from './join-link.ts';
-import { outboundLinksAllowed } from './portal.ts';
-import { postShareClick, shareMessage, shareResult, withShareRef } from './share-result.ts';
 import { fullyOnScreen, postTitleEvent, titleBeaconBody } from './title-beacon.ts';
 import { sanitiseJoinCode } from '@bash-fighter/net';
 import {
@@ -625,33 +623,6 @@ let requestedSpectate = false;
 // label, exactly once per welcome.
 let spectateFallbackNotice: string | undefined;
 
-// End-screen "Share result" (2026-11-26). It replaced "Copy invite link",
-// which put the copier's next match in a private lobby that waits 60s for
-// bots and was never followed (no ?join= visit in the access logs). A
-// brag needs no lobby: the friend lands in the public queue, tagged
-// ref=share so these arrivals can be counted.
-function endScreenShareLink(): string | null {
-  if (!lastMatchWasOnline || !outboundLinksAllowed()) return null;
-  return withShareRef(`${location.origin}/`);
-}
-
-function markShared(): void {
-  postShareClick();
-}
-
-function inviteLinkAction(placement: number, totalFighters: number): { label: string; onClick: () => void; kind: 'plain' } | null {
-  if (!endScreenShareLink()) return null;
-  return {
-    label: 'Share result',
-    kind: 'plain',
-    onClick: () => {
-      const link = endScreenShareLink();
-      if (!link) return;
-      markShared();
-      void shareResult(shareMessage(placement, totalFighters), link);
-    },
-  };
-}
 // Set the moment our own seat is eliminated online, cleared at the start
 // of each new online match. Distinguishes "the match ended for everyone,
 // I was still playing" from "I was already out and spectating" so
@@ -946,22 +917,9 @@ async function beginOnlineMatch(requeued = false, joinCode?: string, spectate = 
           deathCount: s.deathCount,
         }));
         timedBrawlEndScreen.autoContinueEnabled = playerWasActive;
-        // A tie at the top (winnerIndex null) must not be shared as a win.
-        const localPlace = netMatch ? leaderboard.indexOf(netMatch.localSlot()) + 1 : 0;
-        const tiedAtTop = localPlace === 1 && winnerIndex !== netMatch?.localSlot();
-        timedBrawlEndScreen.setShareText(
-          localPlace > 0 && !tiedAtTop ? shareMessage(localPlace, leaderboard.length) : 'Come fight me in Bash Fighter.',
-        );
-        timedBrawlEndScreen.setInviteLink(endScreenShareLink(), markShared);
         timedBrawlEndScreen.show(winnerIndex, leaderboard, scores, netMatch?.localSlot(), netMatch ? (slot) => netMatch!.nameFor(slot) : undefined);
       } else {
         winScreen.autoContinueEnabled = playerWasActive;
-        winScreen.setShareText(
-          netMatch && winnerIndex === netMatch.localSlot()
-            ? shareMessage(1, netMatch.currentSnapshots().length)
-            : 'Come fight me in Bash Fighter.',
-        );
-        winScreen.setInviteLink(endScreenShareLink(), markShared);
         winScreen.show(winnerIndex, netMatch?.localSlot(), netMatch ? (slot) => netMatch!.nameFor(slot) : undefined);
       }
     },
@@ -992,7 +950,6 @@ async function beginOnlineMatch(requeued = false, joinCode?: string, spectate = 
           // another match rather than the end of the session. Pressing
           // "Keep spectating" cancels it.
           { label: 'Play again', autoAfterSec: 4, onClick: (auto) => void beginOnlineMatch(true, undefined, false, auto === true) },
-          ...(inviteLinkAction(placement, totalFighters) ? [inviteLinkAction(placement, totalFighters)!] : []),
           {
             label: 'Keep spectating',
             onClick: () => {
