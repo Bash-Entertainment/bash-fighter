@@ -48,6 +48,21 @@ export interface MoveReferenceEntry {
   totalFrames: number;
 }
 
+export interface ShieldReferenceEntry {
+  name: string;
+  input: string;
+  description: string;
+}
+
+export function shieldReferenceFor(p1Shield: string, p2Shield: string): ShieldReferenceEntry {
+  return {
+    name: 'Shield',
+    input: `P1: ${p1Shield}, P2: ${p2Shield} (touch: Shield)`,
+    description:
+      'Hold while grounded to block incoming attacks. Each blocked hit drains your shield; a broken shield leaves you stunned.',
+  };
+}
+
 // Exactly how each move is thrown -- read straight out of the real input
 // logic in packages/sim/src/sim.ts (the attack-button branch: grounded +
 // neutral stick = jab, grounded + a held direction = forward tilt,
