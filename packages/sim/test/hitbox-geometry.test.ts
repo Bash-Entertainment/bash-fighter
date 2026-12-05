@@ -15,7 +15,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, FighterField } from '../src/sim.ts';
-import { makeInputFrame, BUTTON_ATTACK } from '../src/types.ts';
+import { makeInputFrame, BUTTON_ATTACK, BUTTON_SPECIAL } from '../src/types.ts';
 import * as fx from '../src/math/fixed.ts';
 import { MoveId, moveTotalDuration, type CharacterData, type MoveDef } from '../src/moves/types.ts';
 import { ALL_CHARACTERS } from '../../content/src/characters.ts';
@@ -49,10 +49,11 @@ function setFighter(
 }
 
 /** Input that starts (and, since we re-issue every tick, sustains) the
- * given move: attack button plus the stick position the sim's move-select
- * logic (sim.ts, `wantsAttack` block) needs to disambiguate jab/ftilt or
- * uair/dair. */
+ * given move: the special button, or the attack button plus the stick
+ * position the sim's move-select logic (sim.ts, `wantsAttack` block) needs
+ * to disambiguate jab/ftilt or uair/dair. */
 function inputFor(moveId: number): ReturnType<typeof makeInputFrame> {
+  if (moveId === MoveId.SPECIAL) return makeInputFrame(BUTTON_SPECIAL, 0, 0);
   if (moveId === MoveId.FTILT) return makeInputFrame(BUTTON_ATTACK, fx.fromFloat(1), 0);
   if (moveId === MoveId.DAIR) return makeInputFrame(BUTTON_ATTACK, 0, fx.fromFloat(-1));
   if (moveId === MoveId.UAIR) return makeInputFrame(BUTTON_ATTACK, 0, fx.fromFloat(1));

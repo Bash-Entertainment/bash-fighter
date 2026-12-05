@@ -13,7 +13,7 @@ import * as fx from './math/fixed.ts';
 import type { Fixed } from './math/fixed.ts';
 import { FighterStateId, type FighterStateValue } from './entities/fighter.ts';
 import { assertTransition } from './state-machine/transitions.ts';
-import { BUTTON_JUMP, BUTTON_ATTACK, BUTTON_SHIELD, type InputFrame } from './types.ts';
+import { BUTTON_JUMP, BUTTON_ATTACK, BUTTON_SPECIAL, BUTTON_SHIELD, type InputFrame } from './types.ts';
 import { seedRng, nextUint32, type RngState } from './math/prng.ts';
 import type { CharacterData, MoveDef, MoveIdValue } from './moves/types.ts';
 import { MoveId, findMove, moveTotalDuration, windowAtFrame } from './moves/types.ts';
@@ -616,6 +616,15 @@ export class Sim {
    * Never mutate the returned object. */
   getArena(): ArenaData {
     return this.arena;
+  }
+
+  /** The character data fighter `index` plays with (moves, hurtbox).
+   * Never mutate the returned object. */
+  getCharacter(index: number): CharacterData {
+    if (index < 0 || index >= this.numFighters) {
+      throw new RangeError(`getCharacter: index out of range: ${index}`);
+    }
+    return this.characters[index] as CharacterData;
   }
 
   private aliveCount(): number {
@@ -1241,6 +1250,18 @@ export class Sim {
       velX = 0;
       this.setState(base, FighterStateId.SHIELD);
       this.writeBack(base, { posX, posY, velX: 0, velY: 0, grounded, facing, moveId: -1, moveFrame: 0, hitstun, shieldStun });
+      return;
+    }
+
+    // The special reads the held button only, with no press buffer: a
+    // buffer would need a new FighterField, and growing the state layout
+    // would change every recorded golden hash for a button those
+    // recordings never press. Like a held attack, a held special repeats.
+    const wantsSpecial = (input.buttons & BUTTON_SPECIAL) !== 0;
+    if (wantsSpecial && findMove(character, MoveId.SPECIAL)) {
+      this.startMove(index, base, MoveId.SPECIAL);
+      d[base + FighterField.ATTACK_BUFFER] = 0;
+      this.writeBack(base, { posX, posY, velX: grounded ? 0 : velX, velY, grounded, facing, moveId: MoveId.SPECIAL, moveFrame: 0, hitstun, shieldStun });
       return;
     }
 
