@@ -1223,7 +1223,7 @@ export class Sim {
       posX = fx.add(posX, velX);
       const wallHalfWidth = fx.div(character.hurtboxWidth, fx.fromInt(2));
       posX = this.clampToWalls(prevX, posX, posY, wallHalfWidth);
-      posX = this.clampToPlatform(posX);
+      posX = this.clampToStageExtent(posX);
       posY = fx.add(posY, velY);
       const dropThroughTimer = d[base + FighterField.DROP_THROUGH_TIMER] as number;
       const landing = this.findLandingPlatform(posX, prevY, posY, dropThroughTimer > 0);
@@ -1343,7 +1343,7 @@ export class Sim {
     posX = fx.add(posX, velX);
     const wallHalfWidth = fx.div(character.hurtboxWidth, fx.fromInt(2));
     posX = this.clampToWalls(prevX, posX, posY, wallHalfWidth);
-    posX = this.clampToPlatform(posX);
+    posX = this.clampToStageExtent(posX);
     posY = fx.add(posY, velY);
 
     const ignorePassThrough = droppingThrough || dropThroughTimer > 0;
@@ -1353,6 +1353,8 @@ export class Sim {
       velY = 0;
       grounded = true;
       dropThroughTimer = 0;
+    } else if (grounded && !this.findStandingPlatform(posX, posY)) {
+      grounded = false; // walked off a slab edge into a gap
     }
     d[base + FighterField.DROP_THROUGH_TIMER] = dropThroughTimer;
 
@@ -1366,22 +1368,19 @@ export class Sim {
     this.writeBack(base, { posX, posY, velX, velY, grounded, facing, moveId: -1, moveFrame: 0, hitstun, shieldStun });
   }
 
-  /** Clamp posX to whichever platform's x-range currently contains it, so
-   * voluntary movement cannot walk off a platform edge under normal
-   * control (only knockback can leave one, matching the original 2-fighter
-   * behavior, generalized to "some platform" rather than "the platform"). */
-  private clampToPlatform(posX: Fixed): Fixed {
-    let best = posX;
-    let bestDist = Number.POSITIVE_INFINITY;
-    for (const p of this.arena.platforms) {
-      const clamped = fx.clamp(posX, p.minX, p.maxX);
-      const dist = Math.abs(fx.toFloat(fx.sub(clamped, posX)));
-      if (dist < bestDist) {
-        bestDist = dist;
-        best = clamped;
-      }
-    }
-    return best;
+  /** Clamp posX to the stage's outer extent (leftmost minX to rightmost
+   * maxX over all platforms), so voluntary movement cannot walk off the
+   * stage's outer edges (only knockback can, matching the original
+   * 2-fighter behavior). Gaps *between* platforms are deliberately not
+   * clamped: a fighter can walk or drift into them and fall. */
+  private clampToStageExtent(posX: Fixed): Fixed {
+    let lo = posX;
+    let hi = posX;
+    this.arena.platforms.forEach((p, i) => {
+      lo = i === 0 ? p.minX : fx.min(lo, p.minX);
+      hi = i === 0 ? p.maxX : fx.max(hi, p.maxX);
+    });
+    return fx.clamp(posX, lo, hi);
   }
 
   /** Short hop: releasing jump inside the window after a grounded takeoff
