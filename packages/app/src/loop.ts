@@ -14,11 +14,13 @@ export class FixedTimestepLoop {
   private lastTimeMs: number | null = null;
   private rafHandle = 0;
   private running = false;
+  private readonly onTick: () => void;
+  private readonly onRender: (alpha: number) => void;
 
-  constructor(
-    private readonly onTick: () => void,
-    private readonly onRender: (alpha: number) => void,
-  ) {}
+  constructor(onTick: () => void, onRender: (alpha: number) => void) {
+    this.onTick = onTick;
+    this.onRender = onRender;
+  }
 
   start(): void {
     if (this.running) return;
