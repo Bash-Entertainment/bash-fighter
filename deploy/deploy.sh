@@ -81,6 +81,11 @@ echo "==> Building (server + client)"
 # so the currently-serving release keeps serving.
 npm run build
 
+# Portal clients served from bashfighter.com (itch.io loads /portal/, CrazyGames
+# iframes /cg/). Built here so they always match this release's protocol.
+echo "==> Building portal clients"
+npm run build:portals
+
 if [ ! -d "$RELEASE_DIR/server/dist" ]; then
   echo "WARNING: $RELEASE_DIR/server/dist not found -- service will fail to start until the server build exists." >&2
 fi
