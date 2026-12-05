@@ -12,6 +12,7 @@ import { makeInputFrame } from '../src/types.ts';
 import { BotController, BotDifficulty, deriveBotSeed } from '../src/ai/bot.ts';
 import type { ArenaData } from '../src/arena/types.ts';
 import * as fx from '../src/math/fixed.ts';
+import { THE_UNDERCROFT_ARENA } from '../../content/src/arenas/the-undercroft/data.ts';
 
 const MATCH_SEED = 12345;
 
@@ -245,5 +246,26 @@ describe('Task #28104: protectedIndices must fade as the field thins', () => {
     // this alive count, plain distance should win and the bot should
     // move toward it (positive stickX).
     assert.ok(fx.toFloat(input.stickX) > 0, `expected bot to move toward the close protected fighter (positive stickX) once the field thinned, got ${fx.toFloat(input.stickX)}`);
+  });
+});
+
+describe('BotController ledge safety', () => {
+  it('bots that never get hit do not walk off the Undercroft chasm edge between decisions', () => {
+    // Default characters have no attacks, so any fall here is a bot walking
+    // off a ledge on its own: the cached stick used to carry it past the
+    // ledge margin before the next reaction-delay decision.
+    for (const seed of [1, 2, 3]) {
+      const sim = new Sim(seed, 20, undefined, THE_UNDERCROFT_ARENA);
+      const bots = Array.from(
+        { length: 20 },
+        (_, i) => new BotController(i, BotDifficulty.EASY, deriveBotSeed(seed, i)),
+      );
+      let falls = 0;
+      for (let t = 0; t < 900; t++) {
+        sim.advance(bots.map((b) => b.nextInput(sim)));
+        falls += sim.eliminationEvents.filter((e) => e.cause === 'fall').length;
+      }
+      assert.equal(falls, 0, `seed ${seed}: bots fell off the stage unprompted`);
+    }
   });
 });

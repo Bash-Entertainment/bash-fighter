@@ -443,7 +443,13 @@ export class BotController {
       // decision to swing was frequently made either too early or too
       // late. This costs one getFighter() lookup and one range check per
       // bot per tick, which is cheap next to the 16.67ms tick budget.
-      return this.refreshAttackTrigger(sim, self);
+      const frame = this.refreshAttackTrigger(sim, self);
+      // A cached walk toward a drop covers far more than the ledge margin
+      // before the bot re-decides, so ledge safety is re-checked every tick.
+      // Only the ledge: the blast-rect retreat stays on the reaction cadence
+      // so a closing ring can still push the last fighters out.
+      const ledge = this.ledgeDirection(self, sim.getArena().platforms);
+      return ledge === 0 ? frame : { buttons: frame.buttons, stickX: ledge, stickY: frame.stickY };
     }
     const tuning = TUNING[this.difficulty];
     const jitter =
@@ -806,6 +812,15 @@ export class BotController {
       // toward center X so at least horizontal drift helps a recovery.
       return self.posX > 0 ? fx.neg(ONE) : ONE;
     }
+    return this.ledgeDirection(self, platforms);
+  }
+
+  /** Returns -1/0/1 (fixed ONE units) for "step back from the drop under
+   * your feet", or 0 when not grounded near a solid platform's edge. */
+  private ledgeDirection(
+    self: FighterSnapshot,
+    platforms: readonly { minX: Fixed; maxX: Fixed; y: Fixed; kind?: string }[],
+  ): Fixed {
     // Minimal ledge awareness (2026-09-10, see wiki 'Opening-Seconds Eliminations: Falls
     // Misreported as Knockouts'): a grounded bot standing near the edge of the solid ground
     // platform it is actually on (e.g. the-undercroft's central chasm, or either end of a
