@@ -363,6 +363,7 @@ function setNetStatus(state: ConnectionState, detail?: string): void {
     disconnected: 'Disconnected',
     reconnecting: 'Reconnecting…',
     error: 'Connection error',
+    outdated: 'Out of date',
   };
   netStatus.textContent = detail ? `${label[state]} — ${detail}` : label[state];
   netStatus.dataset.state = state;
@@ -778,7 +779,14 @@ async function beginOnlineMatch(requeued = false, joinCode?: string, spectate = 
       if (state === 'waiting') waitingScreen.show();
       else if (state === 'connecting') waitingScreen.showConnecting();
       else waitingScreen.hide();
-      if (state === 'disconnected' || state === 'error') {
+      if (state === 'outdated') {
+        matchOverlay.show({
+          title: 'This copy of Bash Fighter is out of date',
+          message: 'The game was updated and this copy can no longer join matches. Reload to get the latest version. If it still fails, the site hosting it has not picked up the update yet.',
+          tone: 'danger',
+          actions: [{ label: 'Reload', onClick: () => location.reload() }],
+        });
+      } else if (state === 'disconnected' || state === 'error') {
         matchOverlay.show({
           title: state === 'error' ? 'Could not reach the match server' : 'Disconnected from the match',
           message: 'The connection dropped and could not be resumed automatically. Your last match is over, but you can jump straight back into a new one.',
