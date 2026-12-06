@@ -74,7 +74,8 @@ export type ConnectionState =
   | 'match-complete'
   | 'disconnected'
   | 'reconnecting'
-  | 'error';
+  | 'error'
+  | 'outdated';
 
 // Resume-token storage: sessionStorage, not localStorage, so a token never
 // outlives the browser tab -- a stale token surviving into a brand new tab
@@ -788,6 +789,15 @@ export class NetMatch {
         this.events.onMatchOver?.(msg.winner, msg.resolved, msg.leaderboard, this.matchSettings ?? undefined);
         break;
       case 'error':
+        if (msg.code === 'protocol_mismatch') {
+          // A stale portal copy (built before a protocol bump): retrying can
+          // never work, so stop here instead of falling through to the
+          // generic disconnect screen when the socket closes.
+          this.stopped = true;
+          this.events.onStateChange?.('outdated');
+          this.ws?.close();
+          break;
+        }
         if (msg.code === 'resume_invalid' || msg.code === 'resume_expired') {
           // Our token no longer gets us back in (grace period lapsed, or
           // someone/something else already reclaimed the seat) -- stop
@@ -1140,7 +1150,6 @@ export class NetMatch {
       attackOrSpecialPressed: this.attackOrSpecialPressed,
       enemyInRange,
       tookDamage: me.percent > 0,
-      weaponDrop: this.matchSettings?.weaponSlots.includes(this.mySlot) ?? false,
     };
   }
 
