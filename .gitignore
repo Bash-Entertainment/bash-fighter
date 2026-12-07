@@ -8,3 +8,5 @@ dist-itch/
 dist-itch.zip
 dist-itch-loader.zip
 dist-portal-loader/
+out/
+__pycache__/
