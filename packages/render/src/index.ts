@@ -41,7 +41,7 @@ import {
   type FollowedBadge,
   type BodyBox,
 } from './badge-layout.ts';
-import { computePopulationAwareFramingFloor } from './framing.ts';
+import { matchCameraConfig } from './framing.ts';
 
 /** Minimal shape layoutBadges hands to drawLocalPointer/text placement
  * after re-anchoring a cached decision to this frame's fighter
@@ -187,18 +187,6 @@ export interface RenderFrame {
 // old framingFloor() adapter here was dropped once the population-aware
 // variant became the only caller.
 
-// Fighters spread by roughly a screen-width during normal play; a
-// paddingWorld a bit smaller than the arena keeps the baseline "whole
-// fought-over space" framing as the default rather than the exception.
-// minScale keeps fighters legible even on a wide arena; maxScale stops
-// the camera slamming in when fighters stand still.
-//
-// `livingCount` shrinks the arena floor itself as fighters are
-// eliminated (framing.ts's computePopulationAwareFramingFloor, empty-sky
-// pass 2026-09-12) -- see that function's doc comment for why this can
-// never crop a living fighter off-screen. Defaults to a count high
-// enough to never shrink (full-floor behaviour unchanged) for any
-// caller that doesn't pass one.
 // Dev/QA only: raises the camera's min-fighter-size legibility floor so the
 // follow path can be watched in a real browser. Untouched in normal play.
 let devMinFighterPx: number | undefined;
@@ -206,34 +194,6 @@ let devMinFighterPx: number | undefined;
 /** Set from the app layer when ?minFighterPx= is present. Dev/QA only. */
 export function setDevMinFighterPx(px: number | undefined): void {
   devMinFighterPx = px !== undefined && Number.isFinite(px) && px > 0 ? px : undefined;
-}
-
-function cameraConfig(
-  stage: StageBounds,
-  viewWidth: number,
-  viewHeight: number,
-  livingCount = 20,
-  fighterSpanXHint?: number,
-): CameraConfig {
-  return {
-    viewWidth,
-    viewHeight,
-    minScale: 1.6,
-    maxScale: 5.5,
-    paddingWorld: 20,
-    minFighterPx: devMinFighterPx,
-    arena: computePopulationAwareFramingFloor(stage, viewWidth, viewHeight, livingCount, fighterSpanXHint),
-    // Clamp centering to the true (live, possibly-shrunk) blast rect, not
-    // the padded/aspect-corrected floor box above -- see camera.ts's
-    // CameraConfig.clampBounds doc comment for why using the floor here
-    // pins a ground-hugging crowd to the bottom of the screen.
-    clampBounds: {
-      minX: stage.blastMinX,
-      maxX: stage.blastMaxX,
-      minY: stage.blastMinY,
-      maxY: stage.blastMaxY,
-    },
-  };
 }
 
 // Attract mode's framing (see Renderer.setAttractFraming): the demo on
@@ -1174,7 +1134,7 @@ export class Renderer {
         fighterPositions,
         this.attractFraming
           ? attractCameraConfig(stageForDraw, vw, vh, fighterPositions)
-          : cameraConfig(stageForDraw, vw, vh, liveFighters.length, fighterSpanXHint),
+          : matchCameraConfig(stageForDraw, vw, vh, liveFighters.length, fighterSpanXHint, devMinFighterPx),
         // Real elapsed time between draws, so the camera's follow damping
         // runs on the same wall clock on a phone managing 15fps as on a
         // 60fps desktop.

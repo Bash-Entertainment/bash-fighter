@@ -11,7 +11,7 @@ import * as fx from '../packages/sim/src/math/fixed.ts';
 import { ALL_ARENAS } from '../packages/content/src/arenas.ts';
 import { arenaDataToStageBounds } from '../packages/render/src/arena-adapter.ts';
 import { computeCamera, resetCameraSmoothing } from '../packages/render/src/camera.ts';
-import { computePopulationAwareFramingFloor } from '../packages/render/src/framing.ts';
+import { matchCameraConfig } from '../packages/render/src/framing.ts';
 import { assignServerCharacters } from './lib/bot-character-assignment.mjs';
 
 const SECONDS = parseInt(process.argv[2] || '60', 10);
@@ -20,14 +20,6 @@ const VW = 1080;
 const VH = 720;
 const DT = 1000 / 60;
 const JERK_PX_S = 1000;
-
-function cameraConfig(stage, livingCount, spanHint) {
-  return {
-    viewWidth: VW, viewHeight: VH, minScale: 1.6, maxScale: 5.5, paddingWorld: 20,
-    arena: computePopulationAwareFramingFloor(stage, VW, VH, livingCount, spanHint),
-    clampBounds: { minX: stage.blastMinX, maxX: stage.blastMaxX, minY: stage.blastMinY, maxY: stage.blastMaxY },
-  };
-}
 
 function pct(sorted, p) { return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]; }
 
@@ -51,7 +43,7 @@ function runStage(entry, seed) {
     }
     if (pos.length === 0) continue;
     const span = Math.max(...pos.map((p) => p.x)) - Math.min(...pos.map((p) => p.x)) + 40;
-    const cfg = cameraConfig(stage, pos.length, span);
+    const cfg = matchCameraConfig(stage, VW, VH, pos.length, span);
     const cam = computeCamera(pos, cfg, DT, pos[0]);
     const off = (p) => Math.abs(p.x - cam.centerX) * cam.scale > VW / 2 || Math.abs(p.y - cam.centerY) * cam.scale > VH / 2;
     frames++;
