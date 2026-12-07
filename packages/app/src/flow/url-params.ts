@@ -48,6 +48,16 @@ export function devMinFighterPx(search: string): number | null {
   return Number.isFinite(px) && px > 0 ? px : null;
 }
 
+// URLSearchParams.get() gives null for a missing param and '' for an empty
+// one, and Number() turns both into a finite 0 -- so a bare ?mode=timedKO
+// used to start a 0-tick match and a bare ?mode=stocks a 0-stock fighter
+// (issue #141). Only a finite positive number may override the sim default.
+function positiveNumber(raw: string | null): number | null {
+  if (raw === null || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 export interface LocalMatchParams {
   crowd20: boolean;
   seed: number;
@@ -89,19 +99,21 @@ export function localMatchParams(search: string, nowMs: number): LocalMatchParam
   // instead. ?stocks=<n> overrides the starting life count (default: the
   // sim's own stocks default, 2).
   const stocksParam = params.get('stocks');
+  const timeLimitSeconds = positiveNumber(timeLimitParam);
+  const stocksCount = positiveNumber(stocksParam);
   const settingsOverride: Partial<MatchSettings> | undefined =
     modeParam === 'timedKO'
       ? {
           winCondition: 'timedKO',
-          ...(Number.isFinite(Number(timeLimitParam))
-            ? { timeLimitTicks: Math.round(Number(timeLimitParam) * 60) }
+          ...(timeLimitSeconds !== null
+            ? { timeLimitTicks: Math.round(timeLimitSeconds * 60) }
             : {}),
         }
       : modeParam === 'stocks'
         ? {
             winCondition: 'stocks',
-            ...(Number.isFinite(Number(stocksParam))
-              ? { startingStocks: Math.round(Number(stocksParam)) }
+            ...(stocksCount !== null
+              ? { startingStocks: Math.round(stocksCount) }
               : {}),
           }
         : undefined;

@@ -567,3 +567,18 @@ test('the follow-the-local-player floor keeps the local fighter on screen and of
   assert.ok(sx >= 0 && sx <= c.viewWidth, `local screen x ${sx}`);
   assert.ok(sy / c.viewHeight <= GROUND_LINE_MAX_FRAC, `local screen y frac ${sy / c.viewHeight}`);
 });
+
+test('a sudden jump in the arena floor (a knockout shrinking the framing box) eases the zoom in instead of snapping', () => {
+  const crowd = [{ x: -20, y: 0 }, { x: 0, y: 0 }, { x: 20, y: 0 }];
+  const wide = cfg({ minScale: 10, arena: { minX: -640, maxX: 640, minY: 0, maxY: 360 } });
+  const tight = cfg({ minScale: 10, arena: { minX: -320, maxX: 320, minY: 0, maxY: 180 } });
+  const before = computeCamera(crowd, wide, 1000 / 60);
+  for (let i = 0; i < 120; i++) computeCamera(crowd, wide, 1000 / 60);
+  const settled = computeCamera(crowd, wide, 1000 / 60);
+  assert.ok(Math.abs(settled.scale - before.scale) < EPS, 'stable floor holds a steady zoom');
+  const next = computeCamera(crowd, tight, 1000 / 60);
+  assert.ok(next.scale < settled.scale * 1.1, `one frame after the floor doubles the zoom moved ${(next.scale / settled.scale).toFixed(3)}x`);
+  let cam = next;
+  for (let i = 0; i < 600; i++) cam = computeCamera(crowd, tight, 1000 / 60);
+  assert.ok(cam.scale > settled.scale * 1.9, 'zoom still reaches the new framing within ten seconds');
+});
