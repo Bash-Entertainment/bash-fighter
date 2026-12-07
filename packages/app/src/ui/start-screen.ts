@@ -10,7 +10,7 @@ import { outboundLinksAllowed } from '../portal.ts';
 
 /** localStorage key the chosen display name is persisted under, so a
  *  returning player never has to retype it. Deliberately separate from
- *  the key-binding/reduced-motion persistence keys in main.ts -- this
+ *  the key-binding/reduced-motion persistence keys in flow/preferences.ts -- this
  *  file owns its own read/write of this one value. */
 const NAME_STORAGE_KEY = 'bash-fighter-name';
 
@@ -178,7 +178,7 @@ export class StartScreen {
 
   /** Player 1's chosen character id, from @bash-fighter/content's roster.
    *  Player 2 (and any bot-filled slot) stays the default character --
-   *  see main.ts's beginMatch for why that's the deliberately simple
+   *  see LocalMatchFlow.begin (flow/local-match.ts) for why that's the deliberately simple
    *  choice for this local 2-player test harness. */
   get selectedCharacterId(): string {
     return this.characterSelect.value;

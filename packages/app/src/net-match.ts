@@ -222,7 +222,7 @@ export class NetMatch {
   })();
   // True when this match was entered by clicking "Play again" on the
   // elimination/match-end overlay or win screen, rather than the start
-  // screen -- see main.ts's beginOnlineMatch(requeued) callers. Fixed at
+  // screen -- see OnlineMatchFlow.begin(requeued) callers. Fixed at
   // construction, like sessionDevicePixelRatio above, since it describes
   // how THIS session began, not anything that can change mid-match.
   private readonly requeued: boolean;
@@ -1163,7 +1163,7 @@ export class NetMatch {
   }
 
   /** True once the server's matchEnd control message has been processed
-   * (see handleControl's 'matchEnd' case). The HUD tick loop in main.ts
+   * (see handleControl's 'matchEnd' case). The HUD tick loop in flow/online-match.ts
    * must stop re-showing the HUD once this flips -- see the "stale
    * survivor counter at match end" fix: onMatchOver's hud.hide() was
    * being undone on the very next animation frame because the tick loop

@@ -49,7 +49,7 @@ const ITEM_STATE_ARMED = 3;
 // (BODY_WIDTH=14), not a pixel-exact readout of the sim's hazard hitbox.
 const HAZARD_MARKER_HALF_WIDTH = 11;
 
-// Kept for callers (main.ts's spectator fallback arena) that need a
+// Kept for callers (flow/online-match.ts's spectator fallback arena) that need a
 // StageBounds before any Match/Sim exists. The Match instance itself
 // always derives its Renderer's StageBounds from the actual Sim's arena
 // below (this.sim.getArena()), never from this constant, so a match built
@@ -148,14 +148,14 @@ export class Match {
     // match seed exactly like the server does (see server/src/match.ts),
     // so a crowd match is reproducible for a given seed.
     humanSlotCount: number = 2,
-    // Dev/QA override only (see ?arena=<id> in main.ts and issue #19):
+    // Dev/QA override only (see ?arena=<id> in flow/url-params.ts and issue #19):
     // pins this local match's stage instead of deriving it from the seed.
     // Ignored (stays seed-derived) when omitted/null, so this changes
     // nothing about ordinary local play or online play (which threads its
     // own server-assigned arenaId through a different path entirely).
     arenaIdOverride?: string | null,
     // Dev/QA override only (local-crowd Timed Brawl testing, see
-    // ?mode=timedKO&timeLimit=<seconds> in main.ts and
+    // ?mode=timedKO&timeLimit=<seconds> in flow/url-params.ts and
     // docs/LOCAL_CROWD_TESTING.md): lets a local match run any
     // MatchSettings the sim supports instead of always defaulting to
     // battleRoyale. Ignored (stays battleRoyale) when omitted, so this
@@ -229,7 +229,7 @@ export class Match {
       // If onContextLost already fired for this renderer, that is the
       // same underlying failure by a different route -- do not also fire
       // onRenderStalled and do not show a second overlay for it (see
-      // main.ts's showContextLostOverlay callers).
+      // flow/renderer-failure.ts's showContextLostOverlay).
       if (this.renderer.isContextLost()) return;
       if (this.renderer.getFramesPresented() === 0) this.events.onRenderStalled?.();
     }, Match.RENDER_WATCHDOG_MS);
@@ -443,7 +443,7 @@ export class Match {
   }
 
   /** True once tick() has fired onMatchOver -- see NetMatch.isOver() for
-   * why the hud tick loop in main.ts must check this instead of relying
+   * why the hud tick loop in flow/local-match.ts must check this instead of relying
    * on a "has it started" flag that never reverts. */
   isOver(): boolean {
     return this.over;
