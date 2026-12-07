@@ -1,7 +1,7 @@
 // The Spire: a narrow, tall vertical tower. Where Bash Colosseum spreads
 // wide and The Undercroft is a flat brawl with a hole in the floor, The
 // Spire is deliberately cramped horizontally and stretched vertically --
-// four stacked platform tiers above a modest ground floor, all narrow
+// three stacked platform tiers above a modest ground floor, all narrow
 // enough that there is nowhere to run and the fight is forced upward:
 // juggles, edgeguards off the tiers, and contested high ground replace the
 // horizontal spacing game the wider stages reward.
