@@ -31,7 +31,10 @@ jobs:
           set -euo pipefail
           echo "Checking CLA-SIGNATURES.md at $HEAD_SHA for @$AUTHOR"
 
-          CONTENT=$(gh api "repos/$REPO/contents/CLA-SIGNATURES.md?ref=$HEAD_SHA" --jq .content | base64 -d || true)
+          # Read the PR head and main: a signature merged to main after the
+          # PR branched (e.g. from a comment, or another PR) still counts.
+          CONTENT=$( { gh api "repos/$REPO/contents/CLA-SIGNATURES.md?ref=$HEAD_SHA" --jq .content | base64 -d || true; \
+                       gh api "repos/$REPO/contents/CLA-SIGNATURES.md" --jq .content | base64 -d || true; } )
 
           # Use fgrep-style fixed-string matching for the username portion:
           # GitHub bot accounts (e.g. "andonos[bot]") contain "[" and "]",
@@ -75,6 +78,9 @@ jobs:
             '```' \
             "- @$AUTHOR: I have read and agree to the Bash Fighter CLA (CLA.md)." \
             '```' \
+            "" \
+            "Or post that exact line as a comment on this pull request; a maintainer" \
+            "copies it into CLA-SIGNATURES.md on main and re-runs the check." \
             "" \
             "You only need to do this once - it covers all your future contributions." \
             "The \`CLA Check\` status below turns green automatically once the line is in.")

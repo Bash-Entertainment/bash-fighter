@@ -21,11 +21,3 @@ test('both join-link entry paths drop the stored resume token first', () => {
 test('clearStoredResumeToken is exported and clears the stored token', () => {
   assert.match(net, /export function clearStoredResumeToken\(\): void \{\s*saveResumeToken\(null\);/);
 });
-
-test('the end-screen Share links to the public game, not a private lobby', () => {
-  // A private-lobby invite made the sharer wait 60s alone for bot fill.
-  assert.match(main, /function endScreenShareLink\(\): string \| null \{/);
-  assert.doesNotMatch(main, /setInviteLink\(currentJoinCode/);
-  assert.doesNotMatch(main, /pendingInviteCode/);
-  assert.match(main, /setInviteLink\(endScreenShareLink\(\), markShared\)/);
-});

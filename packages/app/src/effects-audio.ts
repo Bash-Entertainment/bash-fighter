@@ -20,7 +20,11 @@ export class EffectsAudioBridge {
    * as "other". */
   private localFighterIndex = 0;
 
-  constructor(private readonly audio: AudioManager) {}
+  private readonly audio: AudioManager;
+
+  constructor(audio: AudioManager) {
+    this.audio = audio;
+  }
 
   /** Called once the caller knows its character roster / local slot
    * (immediately for a local Match; on server confirmation for
