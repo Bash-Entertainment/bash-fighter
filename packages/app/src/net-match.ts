@@ -941,7 +941,7 @@ export class NetMatch {
       // adds a poll or touches the sim's inputs array.
       const hadInput = local.buttons !== 0 || local.stickX !== 0 || local.stickY !== 0;
       if ((local.buttons & (BUTTON_ATTACK | BUTTON_SPECIAL)) !== 0) this.attackOrSpecialPressed = true;
-      if (!this.attackAnnounced && (local.buttons & BUTTON_ATTACK) !== 0) {
+      if (!this.attackAnnounced && (local.buttons & (BUTTON_ATTACK | BUTTON_SPECIAL)) !== 0) {
         this.attackAnnounced = true;
         window.dispatchEvent(new Event(LOCAL_ATTACK_EVENT));
       }
