@@ -9,7 +9,7 @@
 import { ALL_ARENAS } from '../packages/content/src/arenas.ts';
 import { arenaDataToStageBounds } from '../packages/render/src/arena-adapter.ts';
 import { computeRawCamera, computeFitEveryoneCamera, computeCamera, resetCameraSmoothing, worldToScreen } from '../packages/render/src/camera.ts';
-import { computePopulationAwareFramingFloor } from '../packages/render/src/framing.ts';
+import { computePopulationAwareFramingFloor, matchCameraConfig } from '../packages/render/src/framing.ts';
 import { FIGHTER_WORLD_HEIGHT, MIN_FIGHTER_PX } from '../packages/render/src/fighter-scale.ts';
 
 function scatteredPositions(stage, count) {
@@ -44,25 +44,8 @@ function clusteredPositions(stage, count) {
   return positions;
 }
 
-function cameraConfigLike(stage, viewWidth, viewHeight, livingCount) {
-  return {
-    viewWidth,
-    viewHeight,
-    minScale: 1.6,
-    maxScale: 5.5,
-    paddingWorld: 20,
-    arena: computePopulationAwareFramingFloor(stage, viewWidth, viewHeight, livingCount),
-    clampBounds: {
-      minX: stage.blastMinX,
-      maxX: stage.blastMaxX,
-      minY: stage.blastMinY,
-      maxY: stage.blastMaxY,
-    },
-  };
-}
-
 function measure(stage, positions, viewWidth, viewHeight) {
-  const cfg = cameraConfigLike(stage, viewWidth, viewHeight, positions.length);
+  const cfg = matchCameraConfig(stage, viewWidth, viewHeight, positions.length);
   // A stand-in local player, so the min-fighter-size floor's "follow the
   // local player" branch is exercised the same way it will be in a real
   // match (not just its spectator/centroid fallback).
