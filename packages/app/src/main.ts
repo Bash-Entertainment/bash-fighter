@@ -1182,23 +1182,44 @@ async function beginMatch(): Promise<void> {
   // unconditional default with neither present.
   const __DEBUG_MODE_PARAM = __DEBUG_PARAMS.get('mode');
   const __DEBUG_TIME_LIMIT_PARAM = __DEBUG_PARAMS.get('timeLimit');
+  // URLSearchParams.get() returns null for a missing param and '' for an
+  // empty one, and Number(null) / Number('') are both 0, which is finite --
+  // so a bare ?mode=timedKO used to set timeLimitTicks: 0 and start an
+  // instantly-over match (issue #141). Only a non-empty param that parses
+  // to a finite positive number may override the sim default.
+  const __DEBUG_TIME_LIMIT_SECONDS =
+    __DEBUG_TIME_LIMIT_PARAM !== null &&
+    __DEBUG_TIME_LIMIT_PARAM !== '' &&
+    Number.isFinite(Number(__DEBUG_TIME_LIMIT_PARAM)) &&
+    Number(__DEBUG_TIME_LIMIT_PARAM) > 0
+      ? Number(__DEBUG_TIME_LIMIT_PARAM)
+      : null;
   // ?mode=stocks&stocks=<n> drives the same local harness through Stocks
   // instead -- see docs/LOCAL_CROWD_TESTING.md. ?stocks=<n> overrides the
   // starting life count (default: the sim's own stocks default, 2).
   const __DEBUG_STOCKS_PARAM = __DEBUG_PARAMS.get('stocks');
+  // Same null/'' trap as timeLimit above: a bare ?mode=stocks used to build
+  // a 0-stock fighter (issue #141).
+  const __DEBUG_STOCKS_COUNT =
+    __DEBUG_STOCKS_PARAM !== null &&
+    __DEBUG_STOCKS_PARAM !== '' &&
+    Number.isFinite(Number(__DEBUG_STOCKS_PARAM)) &&
+    Number(__DEBUG_STOCKS_PARAM) > 0
+      ? Math.round(Number(__DEBUG_STOCKS_PARAM))
+      : null;
   const localSettingsOverride: Partial<MatchSettings> | undefined =
     __DEBUG_MODE_PARAM === 'timedKO'
       ? {
           winCondition: 'timedKO',
-          ...(Number.isFinite(Number(__DEBUG_TIME_LIMIT_PARAM))
-            ? { timeLimitTicks: Math.round(Number(__DEBUG_TIME_LIMIT_PARAM) * 60) }
+          ...(__DEBUG_TIME_LIMIT_SECONDS !== null
+            ? { timeLimitTicks: Math.round(__DEBUG_TIME_LIMIT_SECONDS * 60) }
             : {}),
         }
       : __DEBUG_MODE_PARAM === 'stocks'
         ? {
             winCondition: 'stocks',
-            ...(Number.isFinite(Number(__DEBUG_STOCKS_PARAM))
-              ? { startingStocks: Math.round(Number(__DEBUG_STOCKS_PARAM)) }
+            ...(__DEBUG_STOCKS_COUNT !== null
+              ? { startingStocks: __DEBUG_STOCKS_COUNT }
               : {}),
           }
         : undefined;
