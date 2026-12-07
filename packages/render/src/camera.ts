@@ -142,6 +142,7 @@ export function setCameraReducedMotion(reduced: boolean): void {
   // fresh from wherever the camera actually is, rather than blending
   // from a stale, possibly far-away point.
   smoothedView = null;
+  smoothedScaleFloor = null;
 }
 
 export function isCameraReducedMotion(): boolean {
@@ -178,6 +179,7 @@ export function computeCamera(
     jumpY > cfg.viewHeight * SNAP_DISTANCE_VIEWS
   ) {
     smoothedView = raw;
+    smoothedScaleFloor = null;
     return raw;
   }
   smoothedView = containFighters(
