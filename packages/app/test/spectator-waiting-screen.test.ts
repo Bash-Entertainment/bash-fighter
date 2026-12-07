@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const waiting = readFileSync(new URL('../src/ui/waiting-screen.ts', import.meta.url), 'utf8');
-const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const online = readFileSync(new URL('../src/flow/online-match.ts', import.meta.url), 'utf8');
 
 test('a spectator gets no Start now button and no share link', () => {
   assert.match(waiting, /setSpectating\(spectating: boolean\): void \{/);
@@ -17,10 +17,10 @@ test('a spectator gets no Start now button and no share link', () => {
   assert.match(waiting, /#waiting-hint'\) as HTMLDivElement\)\.classList\.add\('hidden'\)/);
 });
 
-test('main wires spectating from the seatless local slot', () => {
-  assert.match(main, /const watching = \(netMatch\?\.localSlot\(\) \?\? 0\) < 0;/);
-  assert.match(main, /waitingScreen\.setSpectating\(watching\);/);
-  assert.match(main, /!watching && currentJoinCode \? buildShareLink/);
+test('the online flow wires spectating from the seatless local slot', () => {
+  assert.match(online, /const watching = \(this\.ctx\.session\.netMatch\?\.localSlot\(\) \?\? 0\) < 0;/);
+  assert.match(online, /waitingScreen\.setSpectating\(watching\);/);
+  assert.match(online, /!watching && this\.currentJoinCode \? buildShareLink/);
 });
 
 test('the Timed Brawl objective line does not say "you" to a spectator', async () => {

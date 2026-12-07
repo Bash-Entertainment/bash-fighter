@@ -23,7 +23,8 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const hudSrc = readFileSync(join(here, '../src/ui/hud.ts'), 'utf8');
-const mainSrc = readFileSync(join(here, '../src/main.ts'), 'utf8');
+const onlineSrc = readFileSync(join(here, '../src/flow/online-match.ts'), 'utf8');
+const localSrc = readFileSync(join(here, '../src/flow/local-match.ts'), 'utf8');
 
 test('modeLabelText names all three win conditions', () => {
   assert.equal(modeLabelText('battleRoyale'), 'Battle Royale');
@@ -131,8 +132,10 @@ test('the chip name element uses chipDisplayName, not the raw (possibly "CPU "-p
 });
 
 test('the match-status block gets real match settings on both online and local paths', () => {
-  assert.match(mainSrc, /winCondition:\s*onlineSettings\.winCondition/, 'online hud.update() call must pass the real win condition');
-  assert.match(mainSrc, /winCondition:\s*localSettings\.winCondition/, 'local hud.update() call must pass the real win condition');
+  // Both HUD loops derive the block from hudClockInfo (pinned in
+  // hud-status.test.ts), which must be fed the match's real settings.
+  assert.match(onlineSrc, /hudClockInfo\(onlineSettings, netMatch\.currentTick\)/, 'online hud.update() call must pass the real win condition');
+  assert.match(localSrc, /hudClockInfo\(localMatch\.getMatchSettings\(\), localMatch\.currentTick\)/, 'local hud.update() call must pass the real win condition');
 });
 
 

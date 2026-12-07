@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const mainSrc = readFileSync(join(here, '../src/main.ts'), 'utf8');
+const onlineSrc = readFileSync(join(here, '../src/flow/online-match.ts'), 'utf8');
+const netStatusSrc = readFileSync(join(here, '../src/flow/net-status.ts'), 'utf8');
 const netMatchSrc = readFileSync(join(here, '../src/net-match.ts'), 'utf8');
 const protocolSrc = readFileSync(join(here, '../../net/src/protocol.ts'), 'utf8');
 
@@ -31,27 +32,27 @@ test('net-match.ts forwards modeName from the lobby message to onLobby', () => {
   );
 });
 
-test('main.ts renders modeName into a dedicated mode line and hides it when absent', () => {
-  assert.ok(mainSrc.includes('net-mode-line'), 'a dedicated mode-line element must exist');
+test('the app renders modeName into a dedicated mode line and hides it when absent', () => {
+  assert.ok(netStatusSrc.includes('net-mode-line'), 'a dedicated mode-line element must exist');
   assert.match(
-    mainSrc,
+    onlineSrc,
     /onLobby:\s*\([^)]*modeName[^)]*\)\s*=>/,
     'the onLobby callback must accept modeName',
   );
   assert.ok(
-    mainSrc.includes('netModeLine.textContent = modeName'),
+    netStatusSrc.includes('this.netModeLine.textContent = modeName'),
     'the mode line must render the server-provided plain-language text verbatim',
   );
 });
 
-test('main.ts never hardcodes the internal winCondition identifiers into player-facing text', () => {
+test('the online flow never hardcodes the internal winCondition identifiers into player-facing text', () => {
   // Regression guard for the exact mistake the brief calls out: printing
   // 'timedKO' at the player instead of a human-readable line. The
   // identifiers may appear in code (e.g. type unions, comments) but must
   // never be embedded directly in a rendered string literal that could
   // reach the DOM as-is.
   assert.ok(
-    !/textContent\s*=\s*['"`][^'"`]*timedKO/.test(mainSrc),
+    !/textContent\s*=\s*['"`][^'"`]*timedKO/.test(onlineSrc + netStatusSrc),
     'must not assign a string containing the raw "timedKO" identifier to textContent',
   );
 });

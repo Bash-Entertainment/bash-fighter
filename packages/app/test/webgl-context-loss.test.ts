@@ -12,7 +12,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const renderer = readFileSync(new URL('../../render/src/index.ts', import.meta.url), 'utf8');
-const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const rendererFailure = readFileSync(new URL('../src/flow/renderer-failure.ts', import.meta.url), 'utf8');
+// Both match flows (online and local) take their renderer callbacks from
+// the one shared handler; read them together.
+const flows =
+  readFileSync(new URL('../src/flow/online-match.ts', import.meta.url), 'utf8') +
+  readFileSync(new URL('../src/flow/local-match.ts', import.meta.url), 'utf8');
 const match = readFileSync(new URL('../src/match.ts', import.meta.url), 'utf8');
 const netMatch = readFileSync(new URL('../src/net-match.ts', import.meta.url), 'utf8');
 const protocol = readFileSync(new URL('../../net/src/protocol.ts', import.meta.url), 'utf8');
@@ -51,9 +56,9 @@ test('both Match and NetMatch wire the renderer context events to their own even
   }
 });
 
-test('main.ts shows a calm, jargon-free message with a Reload action, and replaces it on restore', () => {
-  const idx = main.indexOf('function showContextLostOverlay()');
-  const body = main.slice(idx, idx + 700);
+test('the app shows a calm, jargon-free message with a Reload action, and replaces it on restore', () => {
+  const idx = rendererFailure.indexOf('function showContextLostOverlay()');
+  const body = rendererFailure.slice(idx, idx + 700);
   assert.match(body, /title: 'The game stopped drawing'/);
   // An uppercase micro-caps eyebrow label above the heading is banned by
   // this project's design language, and this is the only caller that has
@@ -64,14 +69,15 @@ test('main.ts shows a calm, jargon-free message with a Reload action, and replac
   assert.match(body, /label: 'Reload'/);
   assert.match(body, /location\.reload\(\)/);
 
-  const restoreIdx = main.indexOf('function onRendererContextRestored()');
-  const restoreBody = main.slice(restoreIdx, restoreIdx + 300);
+  const restoreIdx = rendererFailure.indexOf('function onRendererContextRestored()');
+  const restoreBody = rendererFailure.slice(restoreIdx, restoreIdx + 300);
   assert.match(restoreBody, /matchOverlay\.hide\(\)/);
 });
 
 test('the online-match and local-match constructors both hook the shared context-lost/restored callbacks', () => {
-  assert.equal(main.match(/onContextLost: onRendererContextLost/g)?.length, 2);
-  assert.equal(main.match(/onContextRestored: onRendererContextRestored/g)?.length, 2);
+  assert.match(rendererFailure, /onContextLost: onRendererContextLost,/);
+  assert.match(rendererFailure, /onContextRestored: onRendererContextRestored,/);
+  assert.equal(flows.match(/\.\.\.this\.ctx\.rendererFailure\.events,/g)?.length, 2);
 });
 
 test('SessionReportMessage.contextLostCount is optional, clamped, and rounded like the other counters', () => {
@@ -120,11 +126,12 @@ test('Match and NetMatch both arm a render watchdog when a match starts, and dis
 });
 
 test('onRenderStalled uses the same overlay as onContextLost and never stacks a second one', () => {
-  const idx = main.indexOf('function onRendererRenderStalled()');
-  const body = main.slice(idx, idx + 300);
+  const idx = rendererFailure.indexOf('function onRendererRenderStalled()');
+  const body = rendererFailure.slice(idx, idx + 300);
   assert.match(body, /if \(contextLostOverlayShowing\) return;/);
   assert.match(body, /showContextLostOverlay\(\);/);
-  assert.equal(main.match(/onRenderStalled: onRendererRenderStalled/g)?.length, 2);
+  assert.match(rendererFailure, /onRenderStalled: onRendererRenderStalled,/);
+  assert.equal(flows.match(/\.\.\.this\.ctx\.rendererFailure\.events,/g)?.length, 2);
 });
 
 test('SessionReportMessage.renderStalled is optional, a plain boolean, validated server-side, and carries no new personal data', () => {
