@@ -164,6 +164,21 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+/** Shape returned by NetMatch.qaState(); see tools/playtest/README.md. */
+export interface QaMatchState {
+  localSlot: number;
+  blast: { minX: number; maxX: number; minY: number; maxY: number };
+  fighters: {
+    x: number;
+    y: number;
+    percent: number;
+    stocks: number;
+    deathCount: number;
+    eliminated: boolean;
+    lastAttacker: number;
+  }[];
+}
+
 function snapshotToRenderFighter(s: FighterSnapshot): RenderFighterState {
   return {
     x: fx.toFloat(s.posX),
@@ -461,6 +476,9 @@ export class NetMatch {
     // Renderer.debugForceContextLoss/Restore. Inert for a real player:
     // nothing in this codebase reads this global on its own.
     if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugRenderer = this.renderer;
+    // Second QA/automation hook, same convention: tools/playtest reads fighter
+    // positions and the local slot through it. Read-only, inert for players.
+    if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugMatchState = () => this.qaState();
     this.input.attach(window);
     this.input.setAliases(0, ONLINE_ALIASES);
     this.detachCanvasMouse = this.input.attachCanvasMouse(parent);
@@ -1110,6 +1128,27 @@ export class NetMatch {
    * Used by the HUD to mark the local player's card distinctly. */
   localSlot(): number {
     return !this.spectating && this.mySlot >= 0 ? this.mySlot : -1;
+  }
+
+  /** QA-only read-only view for tools/playtest (window.__debugMatchState):
+   *  local slot, current blast rect and every fighter as plain floats.
+   *  Presentation-only; never fed back into the sim. */
+  qaState(): QaMatchState | null {
+    if (!this.localSim || !this.renderSim) return null;
+    const rect = this.renderSim.getCurrentBlastRect();
+    return {
+      localSlot: this.localSlot(),
+      blast: { minX: fx.toFloat(rect.minX), maxX: fx.toFloat(rect.maxX), minY: fx.toFloat(rect.minY), maxY: fx.toFloat(rect.maxY) },
+      fighters: this.currentSnapshots().map((f) => ({
+        x: fx.toFloat(f.posX),
+        y: fx.toFloat(f.posY),
+        percent: fx.toFloat(f.percent),
+        stocks: f.stocks,
+        deathCount: f.deathCount,
+        eliminated: f.eliminated,
+        lastAttacker: f.lastAttacker,
+      })),
+    };
   }
 
   /** Per-slot display names as last broadcast by the server (lobby, then
