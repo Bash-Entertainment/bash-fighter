@@ -18,6 +18,7 @@ import type { MatchSummary } from './match.ts';
 import { computeDerivedPlayMetrics, type SessionEndConnLike } from './session-telemetry.ts';
 import type { Match } from './match.ts';
 import type { TraceEntry } from './session-trace.ts';
+import { isKnownCharacterId, DEFAULT_CHARACTER_ID } from '@bash-fighter/content/src/index.ts';
 
 /** Default log path: next to production's other shared-state files
  *  (/srv/bash-fighter/shared, see feedback.ts and match-defaults.ts) but
@@ -311,7 +312,8 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       source: profile?.source ?? null,
       matchIndex: profile?.matchIndex ?? null,
       qa: seat.qa,
-      characterId: seat.characterId ?? null,
+      // Unknown ids play as the default fighter (match.ts resolveCharacterId), so record that.
+      characterId: isKnownCharacterId(seat.characterId) ? seat.characterId : DEFAULT_CHARACTER_ID,
       hwConcurrencyBucket: profile?.hwConcurrencyBucket ?? null,
       deviceMemoryBucket: profile?.deviceMemoryBucket ?? null,
       dprBucket: profile?.dprBucket ?? null,
