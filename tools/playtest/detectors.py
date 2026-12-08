@@ -19,6 +19,7 @@ class StateDetectors:
         self.outside_since = {}
         self.overlay_since = None
         self.stuck_anchor = None  # (time_s, x, y) while a move key has been held continuously
+        self.fall_through_platform = None
 
     def check(self, now_s, state, move_held, panels):
         bugs = []
@@ -26,6 +27,7 @@ class StateDetectors:
         bugs += self._bad_positions(now_s, state)
         bugs += self._overlay(now_s, me, panels)
         bugs += self._stuck(now_s, me, move_held)
+        bugs += self._fall_through(me, state["platforms"])
         return bugs
 
     def _bad_positions(self, now_s, state):
@@ -64,4 +66,27 @@ class StateDetectors:
         if now_s - self.stuck_anchor[0] > STUCK_SECONDS:
             self.stuck_anchor = (now_s, me["x"], me["y"])
             return [("local_fighter_stuck", f"no movement for {STUCK_SECONDS}s while a move key was held, at ({me['x']:.0f}, {me['y']:.0f})")]
+        return []
+
+    def _fall_through(self, me, platforms):
+        if me is None or me["eliminated"]:
+            self.fall_through_platform = None
+            return []
+
+        if me["grounded"]:
+            self.fall_through_platform = next(
+                (p for p in platforms
+                 if p["kind"] == "solid" and p["minX"] <= me["x"] <= p["maxX"] and me["y"] == p["y"]),
+                None,
+            )
+            return []
+
+        platform = self.fall_through_platform
+        if platform is None:
+            return []
+        if me["y"] < platform["y"] and platform["minX"] <= me["x"] <= platform["maxX"]:
+            self.fall_through_platform = None
+            return [("fall_through", f"local fighter fell below solid platform at y={platform['y']:.0f}")]
+        if me["y"] > platform["y"] or not platform["minX"] <= me["x"] <= platform["maxX"]:
+            self.fall_through_platform = None
         return []

@@ -50,8 +50,9 @@ Each match uses a fresh browser context, so every match is a first-time visitor.
 - **Confusion**: time to first input, time to first hit landed by the local player, damage taken and deaths
   before that first hit, deaths per match, whether the next match started on its own after this one ended.
 - **Bugs**: console/page errors, NaN positions, a fighter outside the blast zone for over 2 s without being
-  eliminated, local fighter stuck (no movement for 5 s while a move key was held), a full-screen panel
-  covering play, blank canvas (screenshot with at most 2 distinct colours), websocket closing during play.
+  eliminated, local fighter stuck (no movement for 5 s while a move key was held), falling through a solid
+  platform after standing on it, a full-screen panel covering play, blank canvas (screenshot with at most 2
+  distinct colours), websocket closing during play.
 
 Fighter positions come from `window.__debugMatchState()` (see `NetMatch.qaState` in
 `packages/app/src/net-match.ts`), a read-only QA hook next to `__debugRenderer`.
@@ -62,5 +63,4 @@ Fighter positions come from `window.__debugMatchState()` (see `NetMatch.qaState`
   are coarse (the summary warns when frame p50 > 100 ms). Only compare runs from the same machine.
 - A "hit landed" is inferred: another fighter's percent rose, its `lastAttacker` is the local slot, and the
   local player pressed attack in the previous 1.5 s. Ring damage to a fighter you hit earlier can look like a hit.
-- Falling through a solid platform is not detected (platform geometry is not exposed to the page).
 - Opponents are the server's bots; the harness is the only human in the lobby.

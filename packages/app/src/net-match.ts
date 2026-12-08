@@ -168,9 +168,11 @@ function lerp(a: number, b: number, t: number): number {
 export interface QaMatchState {
   localSlot: number;
   blast: { minX: number; maxX: number; minY: number; maxY: number };
+  platforms: { minX: number; maxX: number; y: number; kind: 'solid' | 'pass-through' }[];
   fighters: {
     x: number;
     y: number;
+    grounded: boolean;
     percent: number;
     stocks: number;
     deathCount: number;
@@ -1139,9 +1141,16 @@ export class NetMatch {
     return {
       localSlot: this.localSlot(),
       blast: { minX: fx.toFloat(rect.minX), maxX: fx.toFloat(rect.maxX), minY: fx.toFloat(rect.minY), maxY: fx.toFloat(rect.maxY) },
+      platforms: this.renderSim.getArena().platforms.map((p) => ({
+        minX: fx.toFloat(p.minX),
+        maxX: fx.toFloat(p.maxX),
+        y: fx.toFloat(p.y),
+        kind: p.kind ?? 'solid',
+      })),
       fighters: this.currentSnapshots().map((f) => ({
         x: fx.toFloat(f.posX),
         y: fx.toFloat(f.posY),
+        grounded: f.grounded,
         percent: fx.toFloat(f.percent),
         stocks: f.stocks,
         deathCount: f.deathCount,
