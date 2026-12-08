@@ -79,6 +79,8 @@ export interface StoredSessionEndRecord {
    *  absent from records written before this field existed, which the
    *  report treats as "unknown", not as false. */
   qa: boolean;
+  /** Seat.characterId: the fighter this seat played (2026-12-08). */
+  characterId?: string | null;
   /** ClientSessionProfile.source (2026-10-08); null when none. */
   source?: string | null;
   /** ClientSessionProfile.matchIndex (2026-10-11); null when unknown. */
@@ -309,6 +311,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       source: profile?.source ?? null,
       matchIndex: profile?.matchIndex ?? null,
       qa: seat.qa,
+      characterId: seat.characterId ?? null,
       hwConcurrencyBucket: profile?.hwConcurrencyBucket ?? null,
       deviceMemoryBucket: profile?.deviceMemoryBucket ?? null,
       dprBucket: profile?.dprBucket ?? null,
