@@ -127,11 +127,42 @@ const downAir: MoveDef = {
   ],
 };
 
+// Special (BUTTON_SPECIAL, grounded or airborne). A committed lunging hook:
+// the brawler trades its usual speed for one heavy hit.
+// Slower startup, a bigger and longer hitbox and more knockback than the
+// forward tilt, paid for with a long endlag.
+const special: MoveDef = {
+  id: MoveId.SPECIAL,
+  name: "Brawler's Rush",
+  windows: [
+    { kind: 'startup', duration: 12, hitboxes: [] },
+    {
+      kind: 'active',
+      duration: 5,
+      hitboxes: [
+        {
+          id: 0,
+          offsetX: fromFloat(14),
+          offsetY: fromFloat(2),
+          width: fromFloat(20),
+          height: fromFloat(12),
+          angleIdx: 100,
+          damage: fromInt(9),
+          baseKnockback: fromFloat(8.0),
+          knockbackGrowth: fromFloat(0.85),
+          priority: 3,
+        },
+      ],
+    },
+    { kind: 'endlag', duration: 20, hitboxes: [] },
+  ],
+};
+
 export const SCRAPPER_CHARACTER: CharacterData = {
   name: 'Scrapper',
   blurb: 'brawler · fastest jab',
   weight: fromFloat(95),
   hurtboxWidth: fromFloat(18),
   hurtboxHeight: fromFloat(28),
-  moves: [jab, forwardTilt, upAir, downAir],
+  moves: [jab, forwardTilt, upAir, downAir, special],
 };

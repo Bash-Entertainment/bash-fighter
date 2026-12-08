@@ -1,7 +1,6 @@
 // Lobby/room manager: assigns connecting clients to a filling match, starts
 // matches, and garbage-collects ended ones. Many independent Match objects;
 // this class never runs a sim itself.
-import { weaponDropForMatch } from './weapon-arm.ts';
 import { Match, TICK_HZ, seedFromMatchId, type MatchEvents } from './match.ts';
 import { botName } from '@bash-fighter/sim/src/ai/bot.ts';
 import { seedRng, nextBounded } from '@bash-fighter/sim/src/math/prng.ts';
@@ -189,7 +188,6 @@ export class RoomManager {
     match.plannedWinCondition = decision.winCondition;
     match.plannedTimeLimitTicks = decision.timeLimitTicks;
     match.plannedStartingStocks = decision.startingStocks;
-    match.weaponDrop = weaponDropForMatch(matchNumber);
     // forcedForFirstTimeVisitor: true when this match's mode was chosen
     // by the first-time-visitor rule (decideMatchModeForJoin), not by
     // the rotation -- distinguishes the two causes in the log rather

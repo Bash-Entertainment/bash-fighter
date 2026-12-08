@@ -15,7 +15,8 @@
 import * as fx from '../math/fixed.ts';
 import type { Fixed } from '../math/fixed.ts';
 import { seedRng, nextBounded, type RngState } from '../math/prng.ts';
-import { BUTTON_JUMP, BUTTON_ATTACK, BUTTON_SHIELD, makeInputFrame, type InputFrame } from '../types.ts';
+import { BUTTON_JUMP, BUTTON_ATTACK, BUTTON_SPECIAL, BUTTON_SHIELD, makeInputFrame, type InputFrame } from '../types.ts';
+import { MoveId, findMove } from '../moves/types.ts';
 import type { Sim, FighterSnapshot } from '../sim.ts';
 import { MAX_JUMPS } from '../sim.ts';
 
@@ -182,6 +183,13 @@ const TUNING: Record<BotDifficultyValue, DifficultyTuning> = {
 // and hurtboxWidth 10-24 across the roster).
 const ATTACK_RANGE_X: Fixed = fx.fromFloat(16.0);
 const ATTACK_RANGE_Y: Fixed = fx.fromFloat(15.0);
+/** Probability in [0,1000) that an attack a bot has already decided to
+ * throw becomes its special instead, when the special would actually
+ * reach the target. Kept low on purpose: the special replaces a swing the
+ * bot was taking anyway (it never adds one), and its slow startup and
+ * long endlag make it a riskier choice, so bots get variety without
+ * getting harder. */
+const SPECIAL_CHANCE_PER_MILLE = 150;
 const ITEM_SEEK_RANGE_X: Fixed = fx.fromFloat(60.0);
 /** How close (fixed units) to the current, possibly-shrunk blast rect edge
  * before the bot treats "stand your ground" as unsafe and prioritises
@@ -435,7 +443,13 @@ export class BotController {
       // decision to swing was frequently made either too early or too
       // late. This costs one getFighter() lookup and one range check per
       // bot per tick, which is cheap next to the 16.67ms tick budget.
-      return this.refreshAttackTrigger(sim, self);
+      const frame = this.refreshAttackTrigger(sim, self);
+      // A cached walk toward a drop covers far more than the ledge margin
+      // before the bot re-decides, so ledge safety is re-checked every tick.
+      // Only the ledge: the blast-rect retreat stays on the reaction cadence
+      // so a closing ring can still push the last fighters out.
+      const ledge = this.ledgeDirection(self, sim.getArena().platforms);
+      return ledge === 0 ? frame : { buttons: frame.buttons, stickX: ledge, stickY: frame.stickY };
     }
     const tuning = TUNING[this.difficulty];
     const jitter =
@@ -443,8 +457,11 @@ export class BotController {
         ? nextBounded(this.rng, tuning.reactionJitterTicks * 2 + 1).value - tuning.reactionJitterTicks
         : 0;
     this.decisionCooldown = Math.max(1, tuning.reactionTicks + jitter);
-    this.cached = this.decide(sim, self, tuning);
-    return this.cached;
+    const decided = this.decide(sim, self, tuning);
+    // A special is a one-tick press: replaying it from the cache for the
+    // whole reaction window would fire it again the moment it ends.
+    this.cached = { buttons: decided.buttons & ~BUTTON_SPECIAL, stickX: decided.stickX, stickY: decided.stickY };
+    return decided;
   }
 
   /** Between full decisions: keep the cached movement stick, but
@@ -559,7 +576,11 @@ export class BotController {
         const lateGameHesitation = finishHesitationPerMille(tuning, countAlive(sim), this.isVulnerable(target), baseHesitation);
         const hesitation = lateGameHesitation + earlyEngagementHesitationBonus(sim.getTick());
         if (this.inAttackRange(self, target) && this.rollPerMille() >= hesitation) {
-          buttons |= BUTTON_ATTACK;
+          if (this.specialReaches(sim, self, target) && this.rollPerMille() < SPECIAL_CHANCE_PER_MILLE) {
+            buttons |= BUTTON_SPECIAL;
+          } else {
+            buttons |= BUTTON_ATTACK;
+          }
           // Aim: grounded jab/ftilt picked by |stickX| threshold in
           // sim.ts, airborne uair/dair picked by stickY sign — steer the
           // stick to request the appropriate move for the target's
@@ -585,7 +606,7 @@ export class BotController {
     if (unsafe === 0 && self.grounded && this.rollPerMille() < 25) {
       if (target && this.inAttackRange(self, target)) {
         buttons |= BUTTON_SHIELD;
-        buttons &= ~BUTTON_ATTACK;
+        buttons &= ~(BUTTON_ATTACK | BUTTON_SPECIAL);
       }
     }
 
@@ -791,6 +812,15 @@ export class BotController {
       // toward center X so at least horizontal drift helps a recovery.
       return self.posX > 0 ? fx.neg(ONE) : ONE;
     }
+    return this.ledgeDirection(self, platforms);
+  }
+
+  /** Returns -1/0/1 (fixed ONE units) for "step back from the drop under
+   * your feet", or 0 when not grounded near a solid platform's edge. */
+  private ledgeDirection(
+    self: FighterSnapshot,
+    platforms: readonly { minX: Fixed; maxX: Fixed; y: Fixed; kind?: string }[],
+  ): Fixed {
     // Minimal ledge awareness (2026-09-10, see wiki 'Opening-Seconds Eliminations: Falls
     // Misreported as Knockouts'): a grounded bot standing near the edge of the solid ground
     // platform it is actually on (e.g. the-undercroft's central chasm, or either end of a
@@ -821,6 +851,25 @@ export class BotController {
     if (target.hitstun > 0) return true;
     if (!target.grounded && fx.add(fx.abs(target.velX), fx.abs(target.velY)) > fx.fromFloat(3.0)) return true;
     if (fx.toFloat(target.percent) >= 100) return true;
+    return false;
+  }
+
+  /** Whether this bot's special, thrown right now in the direction it
+   * faces, would overlap the target's hurtbox at any point of the move. */
+  private specialReaches(sim: Sim, self: FighterSnapshot, target: FighterSnapshot & { index: number }): boolean {
+    const special = findMove(sim.getCharacter(this.fighterIndex), MoveId.SPECIAL);
+    if (!special) return false;
+    const targetChar = sim.getCharacter(target.index);
+    const ahead = self.facing > 0 ? fx.sub(target.posX, self.posX) : fx.sub(self.posX, target.posX);
+    const above = fx.sub(target.posY, self.posY);
+    const two = fx.fromInt(2);
+    for (const frameWindow of special.windows) {
+      for (const hb of frameWindow.hitboxes) {
+        const reachX = fx.div(fx.add(hb.width, targetChar.hurtboxWidth), two);
+        const reachY = fx.div(fx.add(hb.height, targetChar.hurtboxHeight), two);
+        if (fx.abs(fx.sub(ahead, hb.offsetX)) <= reachX && fx.abs(fx.sub(above, hb.offsetY)) <= reachY) return true;
+      }
+    }
     return false;
   }
 

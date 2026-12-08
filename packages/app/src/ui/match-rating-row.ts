@@ -7,7 +7,13 @@ import { mountQuickRating } from './quick-rating.ts';
  * never disturb the rematch flow: see keepsCountdown in ui/quick-rating.ts.
  */
 export class MatchRatingRow {
-  constructor(private readonly slot: HTMLElement) {}
+  private readonly slot: HTMLElement;
+
+  // An explicit field, not a constructor parameter property: the test runner loads TypeScript with
+  // Node's type stripping, which refuses parameter properties, so no test could import this class.
+  constructor(slot: HTMLElement) {
+    this.slot = slot;
+  }
 
   /** Call each time the end screen is shown. */
   open(mode: string): void {

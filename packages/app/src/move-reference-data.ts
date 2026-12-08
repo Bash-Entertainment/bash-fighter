@@ -61,6 +61,7 @@ const INPUT_TEXT: Record<number, { keyboard: string; touch: string }> = {
   [MoveId.FTILT]: { keyboard: 'A or D + F, on the ground', touch: 'Attack while holding a side on the stick, on the ground' },
   [MoveId.UAIR]: { keyboard: 'F in the air, no direction (or up) held', touch: 'Attack in the air, no direction (or up) held' },
   [MoveId.DAIR]: { keyboard: 'S + F, in the air', touch: 'Attack while holding down on the stick, in the air' },
+  [MoveId.SPECIAL]: { keyboard: 'G, on the ground or in the air', touch: 'Special, on the ground or in the air' },
 };
 
 function startupOf(move: MoveDef): number {
@@ -93,7 +94,7 @@ interface Stat {
   reach: number;
 }
 
-// Describe a move relative to *that character's own other three moves*,
+// Describe a move relative to *that character's own other moves*,
 // not the whole roster. Rationale (see wiki writeup, 2026-09-09 revision):
 // comparing against the roster put almost every character's move in the
 // same "medium/moderate" middle bucket, since most characters cluster
@@ -101,7 +102,7 @@ interface Stat {
 // taught a reader nothing and read as obviously auto-generated. A move
 // is genuinely worth calling out when it's the fastest, slowest,
 // hardest-hitting, weakest, longest-reaching, or shortest-reaching of
-// that *specific* character's four moves -- that's the comparison a
+// that *specific* character's own moves -- that's the comparison a
 // player actually makes when choosing which button to press. If a move
 // isn't the extreme on any axis, we say so plainly instead of forcing an
 // adjective that isn't true.
@@ -127,16 +128,16 @@ function describe(move: MoveDef, ownStats: Stat[]): string {
   const notes: string[] = [`${dmg} damage`];
 
   const speedNote = isExtreme(byStartup, move.id, 'startup');
-  if (speedNote === 'min') notes.push('the fastest of the four to come out');
-  else if (speedNote === 'max') notes.push('the slowest of the four to come out');
+  if (speedNote === 'min') notes.push('the fastest of its moves to come out');
+  else if (speedNote === 'max') notes.push('the slowest of its moves to come out');
 
   const kbNote = isExtreme(byKb, move.id, 'kb');
-  if (kbNote === 'max') notes.push('hits hardest of the four');
-  else if (kbNote === 'min') notes.push('the weakest knockback of the four');
+  if (kbNote === 'max') notes.push('hits hardest of its moves');
+  else if (kbNote === 'min') notes.push('the weakest knockback of its moves');
 
   const reachNote = isExtreme(byReach, move.id, 'reach');
-  if (reachNote === 'max') notes.push('the longest reach of the four');
-  else if (reachNote === 'min') notes.push('the shortest reach of the four');
+  if (reachNote === 'max') notes.push('the longest reach of its moves');
+  else if (reachNote === 'min') notes.push('the shortest reach of its moves');
 
   // Every move always states damage; it adds at most the traits that are
   // actually distinctive for it, so a move that isn't extreme on any

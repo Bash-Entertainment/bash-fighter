@@ -141,11 +141,42 @@ const downAir: MoveDef = {
   ],
 };
 
+// Special (BUTTON_SPECIAL, grounded or airborne). A long, thin committed
+// thrust: the poker's one real launcher, still weak by roster standards.
+// Slower startup, a bigger and longer hitbox and more knockback than the
+// forward tilt, paid for with a long endlag.
+const special: MoveDef = {
+  id: MoveId.SPECIAL,
+  name: 'Needle Lunge',
+  windows: [
+    { kind: 'startup', duration: 12, hitboxes: [] },
+    {
+      kind: 'active',
+      duration: 5,
+      hitboxes: [
+        {
+          id: 0,
+          offsetX: fromFloat(24),
+          offsetY: fromFloat(2),
+          width: fromFloat(22),
+          height: fromFloat(6),
+          angleIdx: 90,
+          damage: fromInt(6),
+          baseKnockback: fromFloat(6.5),
+          knockbackGrowth: fromFloat(0.6),
+          priority: 3,
+        },
+      ],
+    },
+    { kind: 'endlag', duration: 22, hitboxes: [] },
+  ],
+};
+
 export const WISP_CHARACTER: CharacterData = {
   name: 'Wisp',
   blurb: 'poker · fast, weak hits',
   weight: fromFloat(65),
   hurtboxWidth: fromFloat(11),
   hurtboxHeight: fromFloat(30),
-  moves: [jab, forwardTilt, upAir, downAir],
+  moves: [jab, forwardTilt, upAir, downAir, special],
 };

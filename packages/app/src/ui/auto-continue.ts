@@ -18,6 +18,9 @@ export const CANCEL_GRACE_MS = 1500;
 export const KEEPS_COUNTDOWN_SELECTOR = '[data-keeps-countdown]';
 
 export class AutoContinue {
+  private readonly root: HTMLElement;
+  private readonly button: HTMLButtonElement;
+  private readonly seconds: number;
   private timer: ReturnType<typeof setInterval> | null = null;
   private startedAt = 0;
   private readonly label: string;
@@ -29,10 +32,13 @@ export class AutoContinue {
   };
 
   constructor(
-    private readonly root: HTMLElement,
-    private readonly button: HTMLButtonElement,
-    private readonly seconds = DEFAULT_SECONDS,
+    root: HTMLElement,
+    button: HTMLButtonElement,
+    seconds = DEFAULT_SECONDS,
   ) {
+    this.root = root;
+    this.button = button;
+    this.seconds = seconds;
     this.label = button.textContent ?? 'Play again';
   }
 

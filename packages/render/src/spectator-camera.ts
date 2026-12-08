@@ -46,13 +46,15 @@ export function computeOverviewCamera(
  * rate, so it's equally smooth on a stuttering machine or a 240Hz one. */
 export class SmoothedCamera {
   current: CameraView;
+  private readonly rate: number;
 
   constructor(
     initial: CameraView,
     /** Higher = snappier. ~6-10 feels like a deliberate glide; much
      * higher starts to feel like a snap again. */
-    private readonly rate = 7,
+    rate = 7,
   ) {
+    this.rate = rate;
     this.current = { ...initial };
   }
 

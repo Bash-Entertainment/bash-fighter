@@ -74,7 +74,8 @@ export type ConnectionState =
   | 'match-complete'
   | 'disconnected'
   | 'reconnecting'
-  | 'error';
+  | 'error'
+  | 'outdated';
 
 // Resume-token storage: sessionStorage, not localStorage, so a token never
 // outlives the browser tab -- a stale token surviving into a brand new tab
@@ -163,6 +164,23 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+/** Shape returned by NetMatch.qaState(); see tools/playtest/README.md. */
+export interface QaMatchState {
+  localSlot: number;
+  blast: { minX: number; maxX: number; minY: number; maxY: number };
+  platforms: { minX: number; maxX: number; y: number; kind: 'solid' | 'pass-through' }[];
+  fighters: {
+    x: number;
+    y: number;
+    grounded: boolean;
+    percent: number;
+    stocks: number;
+    deathCount: number;
+    eliminated: boolean;
+    lastAttacker: number;
+  }[];
+}
+
 function snapshotToRenderFighter(s: FighterSnapshot): RenderFighterState {
   return {
     x: fx.toFloat(s.posX),
@@ -221,7 +239,7 @@ export class NetMatch {
   })();
   // True when this match was entered by clicking "Play again" on the
   // elimination/match-end overlay or win screen, rather than the start
-  // screen -- see main.ts's beginOnlineMatch(requeued) callers. Fixed at
+  // screen -- see OnlineMatchFlow.begin(requeued) callers. Fixed at
   // construction, like sessionDevicePixelRatio above, since it describes
   // how THIS session began, not anything that can change mid-match.
   private readonly requeued: boolean;
@@ -460,6 +478,9 @@ export class NetMatch {
     // Renderer.debugForceContextLoss/Restore. Inert for a real player:
     // nothing in this codebase reads this global on its own.
     if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugRenderer = this.renderer;
+    // Second QA/automation hook, same convention: tools/playtest reads fighter
+    // positions and the local slot through it. Read-only, inert for players.
+    if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugMatchState = () => this.qaState();
     this.input.attach(window);
     this.input.setAliases(0, ONLINE_ALIASES);
     this.detachCanvasMouse = this.input.attachCanvasMouse(parent);
@@ -788,6 +809,15 @@ export class NetMatch {
         this.events.onMatchOver?.(msg.winner, msg.resolved, msg.leaderboard, this.matchSettings ?? undefined);
         break;
       case 'error':
+        if (msg.code === 'protocol_mismatch') {
+          // A stale portal copy (built before a protocol bump): retrying can
+          // never work, so stop here instead of falling through to the
+          // generic disconnect screen when the socket closes.
+          this.stopped = true;
+          this.events.onStateChange?.('outdated');
+          this.ws?.close();
+          break;
+        }
         if (msg.code === 'resume_invalid' || msg.code === 'resume_expired') {
           // Our token no longer gets us back in (grace period lapsed, or
           // someone/something else already reclaimed the seat) -- stop
@@ -1102,6 +1132,34 @@ export class NetMatch {
     return !this.spectating && this.mySlot >= 0 ? this.mySlot : -1;
   }
 
+  /** QA-only read-only view for tools/playtest (window.__debugMatchState):
+   *  local slot, current blast rect and every fighter as plain floats.
+   *  Presentation-only; never fed back into the sim. */
+  qaState(): QaMatchState | null {
+    if (!this.localSim || !this.renderSim) return null;
+    const rect = this.renderSim.getCurrentBlastRect();
+    return {
+      localSlot: this.localSlot(),
+      blast: { minX: fx.toFloat(rect.minX), maxX: fx.toFloat(rect.maxX), minY: fx.toFloat(rect.minY), maxY: fx.toFloat(rect.maxY) },
+      platforms: this.renderSim.getArena().platforms.map((p) => ({
+        minX: fx.toFloat(p.minX),
+        maxX: fx.toFloat(p.maxX),
+        y: fx.toFloat(p.y),
+        kind: p.kind ?? 'solid',
+      })),
+      fighters: this.currentSnapshots().map((f) => ({
+        x: fx.toFloat(f.posX),
+        y: fx.toFloat(f.posY),
+        grounded: f.grounded,
+        percent: fx.toFloat(f.percent),
+        stocks: f.stocks,
+        deathCount: f.deathCount,
+        eliminated: f.eliminated,
+        lastAttacker: f.lastAttacker,
+      })),
+    };
+  }
+
   /** Per-slot display names as last broadcast by the server (lobby, then
    *  matchStart). Presentation-only, never simulation state -- see the
    *  field comment. Callers should use nameFor() rather than indexing this
@@ -1140,7 +1198,6 @@ export class NetMatch {
       attackOrSpecialPressed: this.attackOrSpecialPressed,
       enemyInRange,
       tookDamage: me.percent > 0,
-      weaponDrop: this.matchSettings?.weaponSlots.includes(this.mySlot) ?? false,
     };
   }
 
@@ -1154,7 +1211,7 @@ export class NetMatch {
   }
 
   /** True once the server's matchEnd control message has been processed
-   * (see handleControl's 'matchEnd' case). The HUD tick loop in main.ts
+   * (see handleControl's 'matchEnd' case). The HUD tick loop in flow/online-match.ts
    * must stop re-showing the HUD once this flips -- see the "stale
    * survivor counter at match end" fix: onMatchOver's hud.hide() was
    * being undone on the very next animation frame because the tick loop

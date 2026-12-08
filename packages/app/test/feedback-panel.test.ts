@@ -10,7 +10,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const panel = readFileSync(new URL('../src/ui/feedback-panel.ts', import.meta.url), 'utf8');
-const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const titleMenu = readFileSync(new URL('../src/flow/title-menu.ts', import.meta.url), 'utf8');
+const topRight = readFileSync(new URL('../src/flow/top-right-controls.ts', import.meta.url), 'utf8');
+const endScreens = readFileSync(new URL('../src/flow/end-screens.ts', import.meta.url), 'utf8');
 const winScreen = readFileSync(new URL('../src/ui/win-screen.ts', import.meta.url), 'utf8');
 const timedBrawlEndScreen = readFileSync(new URL('../src/ui/timed-brawl-end-screen.ts', import.meta.url), 'utf8');
 const keyboard = readFileSync(new URL('../../input/src/keyboard.ts', import.meta.url), 'utf8');
@@ -76,18 +78,18 @@ test('submit posts to /api/feedback and surfaces both success and failure plainl
 });
 
 test('start screen and in-match HUD both get a Feedback entry point, and it is a plain unobtrusive control', () => {
-  assert.match(main, /feedbackButton\.textContent = 'Feedback'/);
-  assert.match(main, /feedbackButton\.className = 'btn btn-plain'/);
-  assert.match(main, /inMatchFeedbackButton\.className = 'in-match-moves-btn feedback-link-btn hidden'/);
-  assert.match(main, /inMatchFeedbackButton\.textContent = 'Feedback'/);
+  assert.match(titleMenu, /feedbackButton\.textContent = 'Feedback'/);
+  assert.match(titleMenu, /feedbackButton\.className = 'btn btn-plain'/);
+  assert.match(topRight, /inMatchFeedbackButton\.className = 'in-match-moves-btn feedback-link-btn hidden'/);
+  assert.match(topRight, /inMatchFeedbackButton\.textContent = 'Feedback'/);
 });
 
 test('the in-match Feedback button follows the same show/hide lifecycle as Controls/Moves, avoiding overlap with debug-hint/spectate-chip by staying out of their corner entirely', () => {
-  const hideBlocks = main.match(/inMatchMovesButton\.classList\.add\('hidden'\);\n\s*inMatchSettingsButton\.classList\.add\('hidden'\);\n\s*inMatchFeedbackButton\.classList\.add\('hidden'\);/g);
-  const showBlocks = main.match(/inMatchMovesButton\.classList\.remove\('hidden'\);\n\s*inMatchSettingsButton\.classList\.remove\('hidden'\);\n\s*inMatchFeedbackButton\.classList\.remove\('hidden'\);/g);
+  const hideBlocks = topRight.match(/this\.inMatchMovesButton\.classList\.add\('hidden'\);\n\s*this\.inMatchSettingsButton\.classList\.add\('hidden'\);\n\s*this\.inMatchFeedbackButton\.classList\.add\('hidden'\);/g);
+  const showBlocks = topRight.match(/this\.inMatchMovesButton\.classList\.remove\('hidden'\);\n\s*this\.inMatchSettingsButton\.classList\.remove\('hidden'\);\n\s*this\.inMatchFeedbackButton\.classList\.remove\('hidden'\);/g);
   assert.ok(hideBlocks && hideBlocks.length >= 1);
   assert.ok(showBlocks && showBlocks.length >= 1);
-  assert.match(main, /topRightControls\.appendChild\(inMatchFeedbackButton\)/);
+  assert.match(topRight, /topRightControls\.appendChild\(inMatchFeedbackButton\)/);
 });
 
 test('win screen and Timed Brawl end screen each carry one prominent-but-not-pushy feedback block wired to the shared panel', () => {
@@ -95,6 +97,6 @@ test('win screen and Timed Brawl end screen each carry one prominent-but-not-pus
   assert.match(winScreen, /onOpenFeedback\?\.\(this\.lastResult\)/);
   assert.match(timedBrawlEndScreen, /feedback-end-screen-block/);
   assert.match(timedBrawlEndScreen, /onOpenFeedback\?\.\(this\.lastResult\)/);
-  assert.match(main, /new WinScreen\(/);
-  assert.match(main, /feedbackPanel\.show\(\{/);
+  assert.match(endScreens, /new WinScreen\(/);
+  assert.match(endScreens, /feedbackPanel\.show\(\{/);
 });

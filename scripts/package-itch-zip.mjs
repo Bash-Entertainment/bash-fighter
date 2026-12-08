@@ -14,12 +14,14 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, relative } from 'node:path';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-const distDir = join(repoRoot, 'packages', 'app', 'dist-itch');
-const zipPath = join(repoRoot, 'dist-itch.zip');
+// Optional args: <dist dir> <zip name>, relative to the repo root (default: the full itch build).
+const [distArg = 'packages/app/dist-itch', zipArg = 'dist-itch.zip'] = process.argv.slice(2);
+const distDir = join(repoRoot, distArg);
+const zipPath = join(repoRoot, zipArg);
 
 if (!existsSync(join(distDir, 'index.html'))) {
   console.error(
-    `Missing ${join(distDir, 'index.html')}. Run "npm run build:itch -w @bash-fighter/app" first.`,
+    `Missing ${join(distDir, 'index.html')}. Build it first (see docs/ITCH_BUILD.md).`,
   );
   process.exit(1);
 }

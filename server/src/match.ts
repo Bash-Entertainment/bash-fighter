@@ -266,8 +266,9 @@ export class Match {
   plannedWinCondition?: WinCondition;
   plannedTimeLimitTicks?: number;
   plannedStartingStocks?: number;
-  /** Weapon Drop arm for this match (weapon-arm.ts); decided by RoomManager. */
-  weaponDrop = true;
+  /** Weapon Drop (the starting bat). Off since the 2026-12-04 A/B readout:
+   * players without it landed hits and KOs far more often. */
+  weaponDrop = false;
 
   /** Dev-only stage pin request (issue #19): the arena id a client asked
    *  for via the hello handshake's `arena` field (see HelloMessage.arena).

@@ -35,7 +35,7 @@ function randomSeed(): number {
 
 /** True when either the OS-level `prefers-reduced-motion` or the game's
  * own "Reduce screen shake" setting says to avoid animation. Read fresh
- * each time rather than cached: main.ts's reducedMotionPref can change
+ * each time rather than cached: the reduced-motion preference (flow/preferences.ts) can change
  * any time the settings panel is open, including while the start screen
  * (and this decision) is on screen. */
 export type ReducedMotionSource = () => boolean;

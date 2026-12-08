@@ -17,6 +17,8 @@ to add it again on later PRs.
 
 ## Signed
 
+- @samersade: I have read and agree to the Bash Fighter CLA (CLA.md).
+
 <!-- Add your line below this comment, one per contributor, alphabetically is fine but not required. -->
 
 - @ericseandevlin: I have read and agree to the Bash Fighter CLA (CLA.md).
@@ -24,4 +26,11 @@ to add it again on later PRs.
 - @Aadithya-kl: I have read and agree to the Bash Fighter CLA (CLA.md).
 - @BashEntertainment: I have read and agree to the Bash Fighter CLA (CLA.md). (Maintainer account, so its own PRs pass the same check as everyone else's.)
 - @Mazen-alshryfy: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @omarelshamy25x: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @maestro-00: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @Berserker-GM: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @Divyanshgupta2580: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @hedigrrr1: I have read and agree to the Bash Fighter CLA (CLA.md).
 - @aadvik93: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @etolip: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @lb1192176991-lab: I have read and agree to the Bash Fighter CLA (CLA.md).
