@@ -12,6 +12,7 @@ export { WISP_CHARACTER } from './characters/wisp/data.ts';
 export { ZEPHYR_CHARACTER } from './characters/zephyr/data.ts';
 export { ANCHOR_CHARACTER } from './characters/anchor/data.ts';
 export { SCRAPPER_CHARACTER } from './characters/scrapper/data.ts';
+export { LANCER_CHARACTER } from './characters/lancer/data.ts';
 export {
   ALL_CHARACTERS,
   DEFAULT_CHARACTER_ID,
@@ -42,4 +43,5 @@ export { WISP_ANIMATION } from './characters/wisp/animation.ts';
 export { ZEPHYR_ANIMATION } from './characters/zephyr/animation.ts';
 export { ANCHOR_ANIMATION } from './characters/anchor/animation.ts';
 export { SCRAPPER_ANIMATION } from './characters/scrapper/animation.ts';
+export { LANCER_ANIMATION } from './characters/lancer/animation.ts';
 export { ANIMATION_BY_CHARACTER_NAME, resolveAnimation } from './animation-registry.ts';
