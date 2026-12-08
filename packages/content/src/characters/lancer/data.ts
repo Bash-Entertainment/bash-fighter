@@ -112,11 +112,41 @@ const downAir: MoveDef = {
   ],
 };
 
+// Special (BUTTON_SPECIAL, grounded or airborne). A full-commitment lunge:
+// the spear's tip reaches past the forward tilt and hits harder, paid for
+// with slow startup and a long recovery that a nearby opponent can punish.
+const special: MoveDef = {
+  id: MoveId.SPECIAL,
+  name: 'Spear Lunge',
+  windows: [
+    { kind: 'startup', duration: 16, hitboxes: [] },
+    {
+      kind: 'active',
+      duration: 6,
+      hitboxes: [
+        {
+          id: 0,
+          offsetX: fromFloat(34),
+          offsetY: fromFloat(3),
+          width: fromFloat(26),
+          height: fromFloat(10),
+          angleIdx: 100,
+          damage: fromInt(10),
+          baseKnockback: fromFloat(8.5),
+          knockbackGrowth: fromFloat(0.8),
+          priority: 3,
+        },
+      ],
+    },
+    { kind: 'endlag', duration: 30, hitboxes: [] },
+  ],
+};
+
 export const LANCER_CHARACTER: CharacterData = {
   name: 'Lancer',
   blurb: 'duelist · long forward tilt',
   weight: fromFloat(100),
   hurtboxWidth: fromFloat(14),
   hurtboxHeight: fromFloat(32),
-  moves: [jab, forwardTilt, upAir, downAir],
+  moves: [jab, forwardTilt, upAir, downAir, special],
 };
