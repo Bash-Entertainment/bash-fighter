@@ -14,7 +14,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const ATTRACT = readFileSync(new URL('../src/attract-mode.ts', import.meta.url), 'utf8');
-const MAIN = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const RENDERER_FAILURE = readFileSync(new URL('../src/flow/renderer-failure.ts', import.meta.url), 'utf8');
+const ONLINE = readFileSync(new URL('../src/flow/online-match.ts', import.meta.url), 'utf8');
+const LOCAL = readFileSync(new URL('../src/flow/local-match.ts', import.meta.url), 'utf8');
 
 test('attract mode carries a generation token that stop() invalidates', () => {
   assert.match(ATTRACT, /private generation = 0;/);
@@ -48,24 +50,24 @@ test('a spawn cancelled during init tears itself down instead of drawing', () =>
 });
 
 test('a renderer that fails to initialise says so instead of showing a black screen', () => {
-  assert.match(MAIN, /function onRendererInitFailed\(/);
-  const handler = MAIN.slice(MAIN.indexOf('function onRendererInitFailed('));
+  assert.match(RENDERER_FAILURE, /function onRendererInitFailed\(/);
+  const handler = RENDERER_FAILURE.slice(RENDERER_FAILURE.indexOf('function onRendererInitFailed('));
   assert.match(handler.slice(0, 400), /showContextLostOverlay\(\)/);
   assert.match(handler.slice(0, 400), /if \(contextLostOverlayShowing\) return;/);
 });
 
 test('both match start paths go through the timed init and bail on failure', () => {
-  assert.match(MAIN, /initWithTimeout\(net\.init\(canvasRoot\), 'online match'\)\)\) return;/);
-  assert.match(MAIN, /initWithTimeout\(localMatch\.init\(canvasRoot\), 'local match'\)\)\) return;/);
+  assert.match(ONLINE, /initWithTimeout\(net\.init\(canvasRoot\), 'online match'\)\)\) return;/);
+  assert.match(LOCAL, /initWithTimeout\(localMatch\.init\(canvasRoot\), 'local match'\)\)\) return;/);
 });
 
 test('an init that never settles is treated as a failure, not waited on forever', () => {
-  const fn = MAIN.slice(MAIN.indexOf('async function initWithTimeout'));
+  const fn = RENDERER_FAILURE.slice(RENDERER_FAILURE.indexOf('async function initWithTimeout'));
   const body = fn.slice(0, 900);
   assert.match(body, /Promise\.race/);
   assert.match(body, /onRendererInitFailed\(where, error\)/);
   assert.match(body, /clearTimeout\(timer\)/);
-  assert.match(MAIN, /const RENDERER_INIT_TIMEOUT_MS = 8000;/);
+  assert.match(RENDERER_FAILURE, /const RENDERER_INIT_TIMEOUT_MS = 8000;/);
 });
 
 test('demo teardown can never break the match that triggered it', () => {

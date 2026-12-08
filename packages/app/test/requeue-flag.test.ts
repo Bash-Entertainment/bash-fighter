@@ -8,31 +8,36 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), 'utf8');
+const main = read('../src/main.ts');
+const online = read('../src/flow/online-match.ts');
+const endScreens = read('../src/flow/end-screens.ts');
 const netMatch = readFileSync(new URL('../src/net-match.ts', import.meta.url), 'utf8');
 
 test('beginOnlineMatch defaults requeued to false for the start-screen path', () => {
-  assert.match(main, /async function beginOnlineMatch\(requeued = false, joinCode\?: string, spectate = false, autoContinued = false\): Promise<void>/);
-  const startScreenIdx = main.indexOf("void beginOnlineMatch();");
-  assert.notEqual(startScreenIdx, -1, 'start screen must call beginOnlineMatch() with no argument');
+  assert.match(online, /async begin\(requeued = false, joinCode\?: string, spectate = false, autoContinued = false\): Promise<void>/);
+  const startScreenIdx = main.indexOf("() => void online.begin());");
+  assert.notEqual(startScreenIdx, -1, 'start screen must call online.begin() with no argument');
 });
 
 test('every "Play again" style action passes requeued=true into beginOnlineMatch', () => {
-  const playAgainCallSites = [...main.matchAll(/label: 'Play again',[^}]*?onClick: (?:\(\)|\(auto\)) => void beginOnlineMatch\((true)(?:, undefined, false, auto === true)?\)/g)];
+  const playAgainCallSites = [...online.matchAll(/label: 'Play again',[^}]*?onClick: (?:\(\)|\(auto\)) => void this\.begin\((true)(?:, undefined, false, auto === true)?\)/g)];
   assert.ok(playAgainCallSites.length >= 2, 'expected the elimination overlay and match-end overlay Play again buttons');
   for (const m of playAgainCallSites) {
-    assert.equal(m[1], 'true', 'a Play again button must call beginOnlineMatch(true)');
+    assert.equal(m[1], 'true', 'a Play again button must call begin(true)');
   }
 
   // The win screen / timed-brawl-end-screen rematch callback, and the
   // spectate-stall chip's own "Play again" control.
-  assert.match(main, /new SpectateChip\(appRoot, \(\) => void beginOnlineMatch\(true\)\)/);
-  const rematchCalls = [...main.matchAll(/void beginOnlineMatch\(true(, undefined, false, autoContinued === true)?\);/g)];
-  assert.ok(rematchCalls.length >= 2, 'expected the win screen and timed-brawl end screen rematch callbacks to pass true');
+  assert.match(main, /new SpectateChip\(appRoot, \(\) => void online\.begin\(true\)\)/);
+  // Both end screens share one onRematch callback (see flow/end-screens.ts).
+  assert.match(endScreens, /new WinScreen\(parent, onRematch, onOpenFeedback\)/);
+  assert.match(endScreens, /new TimedBrawlEndScreen\(parent, onRematch, onOpenFeedback\)/);
+  assert.match(main, /online: \(autoContinued\) => void online\.begin\(true, undefined, false, autoContinued\),/);
 });
 
 test('beginOnlineMatch forwards requeued into the NetMatch constructor', () => {
-  assert.match(main, /}, audio, isQaSession\(\), requestedArenaId\(\), requeued, requestedJoinCode, requestedSpectate, autoContinued\);/);
+  assert.match(online, /isQaSession\(location\.search\),\s*requestedArenaId\(location\.search\),\s*requeued,\s*this\.requestedJoinCode,\s*this\.requestedSpectate,\s*autoContinued,\s*\);/);
 });
 
 test('NetMatch accepts a requeued constructor param and carries it into the session report', () => {
@@ -51,6 +56,6 @@ test('only the countdown paths mark a match autoContinued; clicks leave it false
   const overlay = readFileSync(new URL('../src/ui/match-overlay.ts', import.meta.url), 'utf8');
   assert.match(overlay, /btn\.textContent = action\.label;\s*action\.onClick\(true\);/);
   assert.match(overlay, /this\.cancelCountdown\(\);\s*action\.onClick\(\);/);
-  assert.match(main, /\(autoContinued\) => \{\s*if \(lastMatchWasOnline\) \{\s*void beginOnlineMatch\(true, undefined, false, autoContinued === true\);/);
+  assert.match(endScreens, /\(autoContinued\?: boolean\): void => \{\s*if \(session\.lastMatchWasOnline\) \{\s*rematch\.online\(autoContinued === true\);/);
   assert.match(netMatch, /autoContinued: this\.autoContinued,/);
 });

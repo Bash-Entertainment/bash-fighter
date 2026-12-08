@@ -49,7 +49,8 @@ import { ALL_ARENAS } from '../../content/src/arenas.ts';
 const here = dirname(fileURLToPath(import.meta.url));
 const matchSrc = readFileSync(join(here, '../src/match.ts'), 'utf8');
 const netMatchSrc = readFileSync(join(here, '../src/net-match.ts'), 'utf8');
-const mainSrc = readFileSync(join(here, '../src/main.ts'), 'utf8');
+const localFlowSrc = readFileSync(join(here, '../src/flow/local-match.ts'), 'utf8');
+const onlineFlowSrc = readFileSync(join(here, '../src/flow/online-match.ts'), 'utf8');
 
 test('local play calls playRingDamage, gated on inRingDanger', () => {
   assert.match(
@@ -67,12 +68,10 @@ test('online play calls playRingDamage, gated on inRingDanger', () => {
   );
 });
 
-test('main.ts plays the match_end cue when a match resolves', () => {
-  assert.match(
-    mainSrc,
-    /play\(\s*['"]match_end['"]\s*\)/,
-    "main.ts's onMatchOver handling must call audio.play('match_end')",
-  );
+test('both match flows play the match_end cue when a match resolves', () => {
+  for (const [name, src] of [['local', localFlowSrc], ['online', onlineFlowSrc]] as const) {
+    assert.match(src, /play\(\s*['"]match_end['"]\s*\)/, `${name} onMatchOver handling must call audio.play('match_end')`);
+  }
 });
 
 test('reproduction: a fighter parked outside the shrunk safe rect is eventually eliminated with cause "ring"', () => {

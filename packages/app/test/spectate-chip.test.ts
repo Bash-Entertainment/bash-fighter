@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const online = readFileSync(new URL('../src/flow/online-match.ts', import.meta.url), 'utf8');
 const chip = readFileSync(new URL('../src/ui/spectate-chip.ts', import.meta.url), 'utf8');
 
 test('the chip offers exactly one Play again control and starts hidden', () => {
@@ -20,16 +20,16 @@ test('the chip offers exactly one Play again control and starts hidden', () => {
 });
 
 test('the spectate stall timer shows the chip, never the placement overlay', () => {
-  const timer = main.slice(main.indexOf('spectateStallTimer = setInterval'));
+  const timer = online.slice(online.indexOf('spectateStallTimer = setInterval'));
   const body = timer.slice(0, timer.indexOf('SPECTATE_STALL_MS)'));
   assert.match(body, /spectateChip\.show\(\)/);
   assert.doesNotMatch(body, /matchOverlay\.show/);
 });
 
 test('choosing to keep spectating hides the overlay and reveals the chip', () => {
-  const idx = main.indexOf("label: 'Keep spectating'");
+  const idx = online.indexOf("label: 'Keep spectating'");
   assert.ok(idx > 0);
-  const action = main.slice(idx, idx + 260);
+  const action = online.slice(idx, idx + 260);
   assert.match(action, /matchOverlay\.hide\(\)/);
   assert.match(action, /spectateChip\.show\(\)/);
 });
@@ -38,7 +38,7 @@ test('the chip is cleared whenever a match starts or ends', () => {
   // Starting a new online match, a resolved match, and the unresolved
   // "Match ended" path must all take the chip away: it is only meaningful
   // while a match the player was eliminated from is still running.
-  assert.ok(main.match(/spectateChip\.hide\(\)/g)!.length >= 4);
-  const begin = main.slice(main.indexOf('async function beginOnlineMatch'));
+  assert.ok(online.match(/spectateChip\.hide\(\)/g)!.length >= 4);
+  const begin = online.slice(online.indexOf('async begin('));
   assert.match(begin.slice(0, 600), /spectateChip\.hide\(\)/);
 });

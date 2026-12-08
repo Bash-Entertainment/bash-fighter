@@ -24,6 +24,25 @@ them together. This means a contributor adding a character can work
 entirely inside `packages/content` without reading `sim` internals, and
 `sim` can be unit-tested and hashed in CI without a browser DOM.
 
+Inside `packages/app`, `src/main.ts` is thin wiring only: it builds the
+DOM, constructs the screens and panels, and hands them to the match
+flows in `src/flow/`:
+
+- `local-match.ts` / `online-match.ts`: starting, running and ending a
+  local or online match (including spectating), with the shared
+  `MatchContext` in `match-context.ts` and the current-match state in
+  `match-session.ts`.
+- `renderer-failure.ts`, `end-screens.ts`, `invite-links.ts`,
+  `shortcuts.ts`, `lobby-music.ts`: one concern each, shared by both
+  flows.
+- `title-screen.ts`, `title-menu.ts`, `top-right-controls.ts`,
+  `net-status.ts`, `preferences.ts`: start screen, buttons, status line
+  and persisted player preferences.
+- `url-params.ts`, `hud-status.ts`: pure functions (query-string
+  switches, HUD clock text), unit-tested directly.
+
+Reusable UI components (screens, overlays, panels) live in `src/ui/`.
+
 ## The simulation is deterministic on purpose
 
 `packages/sim` advances in a fixed 60Hz timestep, decoupled from render

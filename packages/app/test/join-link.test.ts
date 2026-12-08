@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { generateJoinCode, buildShareLink } from '../src/join-link.ts';
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, sanitiseJoinCode } from '@bash-fighter/net';
 
-const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const online = readFileSync(new URL('../src/flow/online-match.ts', import.meta.url), 'utf8');
+const inviteLinks = readFileSync(new URL('../src/flow/invite-links.ts', import.meta.url), 'utf8');
 const netMatch = readFileSync(new URL('../src/net-match.ts', import.meta.url), 'utf8');
 
 test('generateJoinCode only emits characters from the shared alphabet, at the shared length', () => {
@@ -28,19 +29,19 @@ test('buildShareLink is built from the given origin, never a hardcoded domain', 
   assert.equal(buildShareLink('http://localhost:5199', 'ZZZZ'), 'http://localhost:5199/?join=ZZZZ');
 });
 
-test('main.ts sources join codes from location.origin, not a literal domain', () => {
-  assert.match(main, /buildShareLink\(location\.origin, /);
-  assert.doesNotMatch(main, /buildShareLink\(['"]https?:\/\//);
+test('the online flow sources join codes from location.origin, not a literal domain', () => {
+  assert.match(online, /buildShareLink\(location\.origin, /);
+  assert.doesNotMatch(online, /buildShareLink\(['"]https?:\/\//);
 });
 
-test('main.ts sanitises a ?join= URL param through the shared validator before using it', () => {
-  assert.match(main, /sanitiseJoinCode\(rawJoin\)/);
-  assert.match(main, /import \{ sanitiseJoinCode \} from '@bash-fighter\/net';/);
+test('invite links sanitise a ?join= URL param through the shared validator before using it', () => {
+  assert.match(inviteLinks, /sanitiseJoinCode\(rawJoin\)/);
+  assert.match(inviteLinks, /import \{ sanitiseJoinCode \} from '@bash-fighter\/net';/);
 });
 
-test('main.ts falls back to an ordinary public match when the code is malformed', () => {
-  assert.match(main, /if \(!sanitised\) \{/);
-  assert.match(main, /void beginOnlineMatch\(false, sanitised\);/);
+test('invite links fall back to an ordinary public match when the code is malformed', () => {
+  assert.match(inviteLinks, /if \(!sanitised\) \{/);
+  assert.match(inviteLinks, /void online\.begin\(false, sanitised\);/);
 });
 
 test('net-match.ts sends the join code only on a fresh hello, never alongside a resume token', () => {

@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs';
 
 // No jsdom in this repo, so the hint's behaviour is pinned at source level.
 const hint = readFileSync(new URL('../src/ui/controls-hint.ts', import.meta.url), 'utf8');
-const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+// Both match flows (local and online) show the hint; read them together.
+const flows =
+  readFileSync(new URL('../src/flow/local-match.ts', import.meta.url), 'utf8') +
+  readFileSync(new URL('../src/flow/online-match.ts', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
 
 // The defect this pins: the hint used to mark itself "seen" the moment it
@@ -32,8 +35,8 @@ test('the hint listens for real input and stops listening once it sees some', ()
 test('touch players are pointed at the on-screen controls, not at keys', () => {
   assert.match(hint, /const TOUCH_TEXT = '[^']*stick[^']*'/);
   assert.ok(!hint.includes("TOUCH_TEXT = 'A/D"));
-  assert.equal(main.split('controlsHint.maybeShow(touchCapable)').length - 1, 2);
-  assert.ok(!main.includes('controlsHint.maybeShow()'));
+  assert.equal(flows.split('controlsHint.maybeShow(this.ctx.isTouchActive())').length - 1, 2);
+  assert.ok(!flows.includes('controlsHint.maybeShow()'));
 });
 
 // The touch buttons own the bottom-centre of a phone screen.

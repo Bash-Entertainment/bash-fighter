@@ -2,7 +2,7 @@
 // real player feedback ("sound in lobby is bad. instead a funcky
 // chiptune is good" -- see wiki "Player Feedback Channel 2026-09-13").
 //
-// No jsdom here, so this is source-level: it greps main.ts for the
+// No jsdom here, so this is source-level: it greps the app flow modules for the
 // call sites that must exist, the same technique used by
 // ring-damage-and-match-end-audio.test.ts. It also unit-tests the
 // synthesis maths in packages/audio/scripts/generate-sounds.mjs's
@@ -16,55 +16,52 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const mainSrc = readFileSync(join(here, '../src/main.ts'), 'utf8');
+const musicSrc = readFileSync(join(here, '../src/flow/lobby-music.ts'), 'utf8');
+const localSrc = readFileSync(join(here, '../src/flow/local-match.ts'), 'utf8');
+const onlineSrc = readFileSync(join(here, '../src/flow/online-match.ts'), 'utf8');
 const audioSrc = readFileSync(join(here, '../../audio/src/index.ts'), 'utf8');
+
+const PAUSE_THEN_START = /pauseLobbyMusic\(audio\);\s*\n\s*audio\.play\(\s*['"]match_start['"]\s*\)/g;
 
 test('lobby music starts on the same first-gesture listener that inits audio', () => {
   assert.match(
-    mainSrc,
+    musicSrc,
     /initOnGesture\(\);[\s\S]{0,800}startLobbyMusic\(\)/,
-    'main.ts must call audio.startLobbyMusic() from the same pointerdown-once listener as initOnGesture, ' +
+    'unlockAudioOnFirstGesture must call audio.startLobbyMusic() from the same pointerdown-once listener as initOnGesture, ' +
       'so the loop begins on the very first user gesture rather than requiring a second dedicated click',
   );
 });
 
 test('starting a local match pauses lobby music before the match_start cue', () => {
-  assert.match(
-    mainSrc,
-    /pauseLobbyMusic\(\);\s*\n\s*audio\.play\(\s*['"]match_start['"]\s*\)/,
-    'beginMatch() must call pauseLobbyMusic() immediately before audio.play(\'match_start\')',
+  assert.equal(
+    (localSrc.match(PAUSE_THEN_START) ?? []).length,
+    1,
+    'LocalMatchFlow.begin() must call pauseLobbyMusic() immediately before audio.play(\'match_start\')',
   );
 });
 
 test('the online match_start announcement pauses lobby music first', () => {
-  assert.match(
-    mainSrc,
-    /pauseLobbyMusic\(\);\s*\n\s*audio\.play\(\s*['"]match_start['"]\s*\)/,
-    'onlineHudTick\'s announcedStart branch must call pauseLobbyMusic() right before audio.play(\'match_start\')',
+  assert.equal(
+    (onlineSrc.match(PAUSE_THEN_START) ?? []).length,
+    1,
+    'the online HUD loop\'s announcedStart branch must call pauseLobbyMusic() right before audio.play(\'match_start\')',
   );
-  // Distinguish the two call sites exist (local + online), not just one
-  // shared regex match: count occurrences of the pause-then-start pair.
-  const matches = mainSrc.match(/pauseLobbyMusic\(\);\s*\n\s*audio\.play\(\s*['"]match_start['"]\s*\)/g) ?? [];
-  assert.equal(matches.length, 2, 'expected exactly two pauseLobbyMusic->match_start pairs (local beginMatch + online announcedStart)');
 });
 
 test('both onMatchOver handlers resume lobby music', () => {
-  const matches = mainSrc.match(/resumeLobbyMusic\(\)/g) ?? [];
-  assert.ok(
-    matches.length >= 2,
-    `expected at least 2 resumeLobbyMusic() call sites (local + online onMatchOver), found ${matches.length}`,
-  );
+  assert.match(localSrc, /resumeLobbyMusic\(audio\)/, 'local onMatchOver must resume lobby music');
+  assert.match(onlineSrc, /resumeLobbyMusic\(audio\)/, 'online onMatchOver must resume lobby music');
 });
 
 test('pauseLobbyMusic/resumeLobbyMusic are thin wrappers with no sim access', () => {
   assert.match(
-    mainSrc,
-    /function pauseLobbyMusic\(\): void \{\s*audio\.stopLobbyMusic\(\);\s*\}/,
+    musicSrc,
+    /function pauseLobbyMusic\(audio: AudioManager\): void \{\s*audio\.stopLobbyMusic\(\);\s*\}/,
     'pauseLobbyMusic must do nothing but call audio.stopLobbyMusic() -- presentation-only, no sim reads',
   );
   assert.match(
-    mainSrc,
-    /function resumeLobbyMusic\(\): void \{\s*audio\.startLobbyMusic\(\);\s*\}/,
+    musicSrc,
+    /function resumeLobbyMusic\(audio: AudioManager\): void \{\s*audio\.startLobbyMusic\(\);\s*\}/,
     'resumeLobbyMusic must do nothing but call audio.startLobbyMusic() -- presentation-only, no sim reads',
   );
 });

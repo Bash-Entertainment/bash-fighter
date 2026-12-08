@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 // UI tests in this directory).
 const startScreen = readFileSync(new URL('../src/ui/start-screen.ts', import.meta.url), 'utf8');
 const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const titleScreen = readFileSync(new URL('../src/flow/title-screen.ts', import.meta.url), 'utf8');
 
 test('the start screen can replace its keyboard control line with touch wording', () => {
   assert.match(startScreen, /useTouchControls\(\): void \{/);
@@ -20,5 +21,5 @@ test('main.ts calls it for touch-capable devices only', () => {
 test('the attract background is hidden when attract mode cannot run', () => {
   assert.match(startScreen, /setAttractVisible\(visible: boolean\): void \{/);
   assert.match(startScreen, /#attract-frame/);
-  assert.match(main, /startScreen\.setAttractVisible\(supported\);/);
+  assert.match(titleScreen, /this\.startScreen\.setAttractVisible\(supported\);/);
 });
