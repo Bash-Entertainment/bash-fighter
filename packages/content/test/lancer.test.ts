@@ -34,7 +34,7 @@ describe('Lancer character data', () => {
   it('is selectable and has a baseline-weight duelist profile', () => {
     assert.ok(ALL_CHARACTERS.some((entry) => entry.id === 'lancer' && entry.character === LANCER_CHARACTER));
     assert.equal(fx.toFloat(LANCER_CHARACTER.weight), 100);
-    assert.equal(LANCER_CHARACTER.moves.length, 4);
+    assert.equal(LANCER_CHARACTER.moves.length, 5);
   });
 
   it('has a long forward tilt while its other moves reach less far than Reed', () => {
