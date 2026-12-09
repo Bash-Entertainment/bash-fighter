@@ -25,10 +25,7 @@ import type { AnimationParams } from '@bash-fighter/content';
 
 export interface PoseInput {
   state: FighterStateValue;
-  /** Ticks spent continuously in the current `state`, tracked by the
-   *  caller (FighterSprite) purely for animation phase -- render-side
-   *  bookkeeping, never read by or derived from the sim beyond noticing
-   *  when `state` itself changes. */
+  /** 60Hz-equivalent render ticks spent continuously in the current state. */
   stateTicks: number;
   moveId: number; // -1 when not attacking
   moveFrame: number;
