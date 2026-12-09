@@ -25,6 +25,14 @@ function verticalReach(hitbox: ReturnType<typeof activeHitbox>): number {
   return Math.abs(fx.toFloat(hitbox.offsetY)) + fx.toFloat(hitbox.height) / 2;
 }
 
+function startupFrames(character: typeof LANCER_CHARACTER, moveId: number): number {
+  const move = character.moves.find((candidate) => candidate.id === moveId);
+  assert.ok(move, `missing move ${moveId}`);
+  return move.windows
+    .filter((window) => window.kind === 'startup')
+    .reduce((total, window) => total + window.duration, 0);
+}
+
 describe('Lancer character data', () => {
   it('passes content validation', () => {
     assert.deepEqual(validateCharacter(LANCER_CHARACTER), []);
@@ -46,5 +54,12 @@ describe('Lancer character data', () => {
       verticalReach(activeHitbox(REED_CHARACTER, MoveId.UAIR)));
     assert.ok(verticalReach(activeHitbox(LANCER_CHARACTER, MoveId.DAIR)) <
       verticalReach(activeHitbox(REED_CHARACTER, MoveId.DAIR)));
+  });
+
+  it('has a Special (Spear Lunge) that out-reaches its forward tilt with a slower startup', () => {
+    assert.ok(horizontalReach(activeHitbox(LANCER_CHARACTER, MoveId.SPECIAL)) >
+      horizontalReach(activeHitbox(LANCER_CHARACTER, MoveId.FTILT)));
+    assert.ok(startupFrames(LANCER_CHARACTER, MoveId.SPECIAL) >
+      startupFrames(LANCER_CHARACTER, MoveId.FTILT));
   });
 });
