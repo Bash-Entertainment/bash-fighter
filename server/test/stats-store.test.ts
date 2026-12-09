@@ -148,7 +148,7 @@ test('recordSessionEnd: appends one sessionEnd record derived from the real Matc
   const { logPath, cleanup } = scratchDir();
   try {
     const match = new Match('stats-session-test-1', 2, 1, noopEvents());
-    match.addSeat('human-a', false, 'lancer');
+    match.addSeat('human-a', false, 'ballast');
     match.addSeat('bot-1', true, undefined as unknown as string);
     match.start();
 
@@ -175,7 +175,7 @@ test('recordSessionEnd: appends one sessionEnd record derived from the real Matc
     assert.equal(record.requeued, true);
     // 2026-12-08: the fighter a seat played must reach stats.jsonl so a new
     // character's pick rate and KOs can be read from real sessions.
-    assert.equal(record.characterId, 'lancer');
+    assert.equal(record.characterId, 'ballast');
 
     const serialised = JSON.stringify(record).toLowerCase();
     assert.ok(!('ip' in record));
