@@ -132,6 +132,7 @@ installExitIntentPrompt({
   matchAgeSec: () => (session.liveMatchBeganAtMs > 0 ? (performance.now() - session.liveMatchBeganAtMs) / 1000 : 0),
   matchIndex: () => getMatchesPlayed(),
   isTouchActive: () => touchCapable,
+  standing: () => hud.standing,
 });
 if (shouldShowLeavePrompt()) {
   mountLeavePrompt(startScreen.root.querySelector('#secondary-actions') ?? onlineButton, () => touchCapable);

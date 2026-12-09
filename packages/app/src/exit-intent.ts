@@ -10,6 +10,8 @@ export function wasFeedbackPrompted(): boolean {
   }
 }
 
+import { ordinal } from './ui/hud-text.ts';
+
 export const EXIT_INTENT_SHOWN_KEY = 'bash-fighter:exit-intent-shown';
 export const EXIT_INTENT_MIN_MATCH_AGE_SEC = 3;
 
@@ -29,4 +31,18 @@ export function shouldShowExitIntent(s: ExitIntentState): boolean {
     s.matchAgeSec >= EXIT_INTENT_MIN_MATCH_AGE_SEC &&
     !s.alreadyShown
   );
+}
+
+export interface MatchStanding {
+  clockText: string;
+  rank: number;
+  total: number;
+}
+
+/** First-match leave prompt headline: how close the end is and where the
+ * player stands, so leaving reads as giving up a placing. Null outside a
+ * first match or without a Timed Brawl standing. */
+export function stayTitle(matchIndex: number, standing: MatchStanding | null): string | null {
+  if (matchIndex !== 1 || !standing) return null;
+  return `${standing.clockText} left. You're ${ordinal(standing.rank)} of ${standing.total}.`;
 }

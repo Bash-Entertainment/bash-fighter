@@ -8,6 +8,7 @@
 import { fixed as fx, FighterStateId, crownHolderOf, type FighterSnapshot } from '@bash-fighter/sim';
 import { PALETTE } from '@bash-fighter/render';
 import { survivorsLineText, objectiveLineText, koStandingLineText, eliminationFeedLine, chipDisplayName, sortFeedEntriesNewestFirst, hudFocusSlots, hudFocusTop, battleRoyaleRank, OBJECTIVE_LINE_VISIBLE_MS, type EliminationFeedEntry } from './hud-text.ts';
+import type { MatchStanding } from '../exit-intent.ts';
 import { koStandingInfo, standingsFromScores, type TimedBrawlScore } from '../timed-brawl.ts';
 
 export interface HudFighterExtra {
@@ -54,6 +55,8 @@ export class Hud {
   private objectiveShownAt: number | null = null;
   private readonly matchClockLine: HTMLDivElement;
   private readonly koStandingLine: HTMLDivElement;
+  /** Latest Timed Brawl clock and own rank, for the first-match leave prompt. */
+  standing: MatchStanding | null = null;
   private readonly eliminationFeed: HTMLDivElement;
   /** Tracks which slots we have already emitted a feed line for, reset
    * whenever a new match starts (see show()) so a rematch doesn't carry
@@ -273,6 +276,7 @@ export class Hud {
     if (matchInfo.winCondition === 'timedKO' && localIndex >= 0 && localIndex < snapshots.length) {
       const scores: TimedBrawlScore[] = snapshots.map((s, i) => ({ slot: i, koCount: s.koCount, deathCount: s.deathCount }));
       const info = koStandingInfo(scores, localIndex);
+      this.standing = info ? { clockText: matchInfo.clockText, rank: info.ownRank, total: info.totalFighters } : null;
       if (info) {
         this.koStandingLine.textContent = koStandingLineText(info.ownKo, info.ownRank, info.totalFighters, info.leaderKo, crownHolderOf(snapshots.map((x) => x.koCount)), localIndex);
         this.koStandingLine.style.display = '';
@@ -280,6 +284,7 @@ export class Hud {
         this.koStandingLine.style.display = 'none';
       }
     } else {
+      this.standing = null;
       this.koStandingLine.style.display = 'none';
     }
     for (let i = 0; i < snapshots.length; i++) {
