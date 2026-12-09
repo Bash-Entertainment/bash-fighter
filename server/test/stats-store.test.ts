@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createStatsRecorder, appendStatsLine, defaultStatsLogPath, parseTitleBeacon } from '../src/stats-store.ts';
+import { DEFAULT_CHARACTER_ID } from '@bash-fighter/content/src/index.ts';
 import { Match, type MatchEvents, type MatchSummary } from '../src/match.ts';
 import type { SessionEndConnLike } from '../src/session-telemetry.ts';
 
@@ -551,6 +552,22 @@ test('recordTitle: appends one title record', () => {
     const event = { event: 'play' as const, qa: true, w: 390, h: 844, touch: true, playVisible: true, source: null };
     recorder.recordTitle(event);
     assert.deepEqual(readLines(logPath), [{ type: 'title', ts: new Date(1_700_000_000_000).toISOString(), ...event }]);
+  } finally {
+    cleanup();
+  }
+});
+
+test('recordSessionEnd: an unknown characterId is recorded as the default fighter it actually played', () => {
+  const { logPath, cleanup } = scratchDir();
+  try {
+    const match = new Match('stats-session-test-unknown-char', 2, 1, noopEvents());
+    match.addSeat('human-a', false, 'x'.repeat(400));
+    match.addSeat('bot-1', true);
+    match.start();
+    const recorder = createStatsRecorder({ logPath, now: () => 1_700_000_010_000 });
+    recorder.recordSessionEnd(fakeConn({ slot: 0 }), match);
+    match.stop();
+    assert.equal(readLines(logPath)[0]!.characterId, DEFAULT_CHARACTER_ID);
   } finally {
     cleanup();
   }

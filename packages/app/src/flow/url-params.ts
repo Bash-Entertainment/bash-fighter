@@ -101,19 +101,25 @@ export function localMatchParams(search: string, nowMs: number): LocalMatchParam
   const stocksParam = params.get('stocks');
   const timeLimitSeconds = positiveNumber(timeLimitParam);
   const stocksCount = positiveNumber(stocksParam);
+  // #152: a param can pass positiveNumber() and still round to 0 in the
+  // derived units -- ?timeLimit=0.001 -> 0 ticks, ?stocks=0.4 -> 0 stocks.
+  // Treat those exactly like a missing param: fall back to the sim default
+  // instead of starting a 0-tick or 0-stock match.
+  const timeLimitTicks = timeLimitSeconds === null ? null : Math.round(timeLimitSeconds * 60);
+  const startingStocks = stocksCount === null ? null : Math.round(stocksCount);
   const settingsOverride: Partial<MatchSettings> | undefined =
     modeParam === 'timedKO'
       ? {
           winCondition: 'timedKO',
-          ...(timeLimitSeconds !== null
-            ? { timeLimitTicks: Math.round(timeLimitSeconds * 60) }
+          ...(timeLimitTicks !== null && timeLimitTicks > 0
+            ? { timeLimitTicks }
             : {}),
         }
       : modeParam === 'stocks'
         ? {
             winCondition: 'stocks',
-            ...(stocksCount !== null
-              ? { startingStocks: Math.round(stocksCount) }
+            ...(startingStocks !== null && startingStocks > 0
+              ? { startingStocks }
               : {}),
           }
         : undefined;
