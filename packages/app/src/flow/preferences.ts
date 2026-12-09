@@ -15,9 +15,14 @@ import { setReducedMotion } from '@bash-fighter/render';
 // find and flip an in-game toggle before their first match.
 const REDUCED_MOTION_KEY = 'bash-fighter-reduced-motion';
 function loadReducedMotionPref(): boolean {
-  const stored = localStorage.getItem(REDUCED_MOTION_KEY);
-  if (stored === 'true') return true;
-  if (stored === 'false') return false;
+  try {
+    const stored = localStorage.getItem(REDUCED_MOTION_KEY);
+    if (stored === 'true') return true;
+    if (stored === 'false') return false;
+  } catch {
+    // Storage blocked (strict cookie settings or embedded webviews):
+    // fall back to the OS-level query instead of failing the page boot.
+  }
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 }
 
@@ -59,7 +64,11 @@ export class PlayerPreferences {
 
   setReducedMotion(reduced: boolean): void {
     this.reducedMotionPref = reduced;
-    localStorage.setItem(REDUCED_MOTION_KEY, String(reduced));
+    try {
+      localStorage.setItem(REDUCED_MOTION_KEY, String(reduced));
+    } catch {
+      // Storage blocked: keep the in-memory value for this session.
+    }
     setReducedMotion(reduced);
   }
 

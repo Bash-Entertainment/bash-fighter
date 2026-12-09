@@ -31,6 +31,19 @@ function memoryStorage(initial: Record<string, string> = {}): FakeStorage & { da
   };
 }
 
+/** A storage whose getter-level denial is simulated by throwing on every
+ *  call, matching a browser that blocks storage outright. */
+function throwingStorage(): FakeStorage {
+  return {
+    getItem: () => {
+      throw new Error('storage denied');
+    },
+    setItem: () => {
+      throw new Error('storage denied');
+    },
+  };
+}
+
 /** Runs `fn` with `localStorage` and `window.matchMedia` stubbed on
  *  globalThis, then restores whatever was there before. */
 function withBrowser(
@@ -94,6 +107,26 @@ test('setReducedMotion persists the new value under the right key', () => {
     prefs.setReducedMotion(true);
     assert.equal(prefs.reducedMotion, true);
     assert.equal(storage.getItem(REDUCED_MOTION_KEY), 'true');
+  });
+});
+
+test('blocked storage falls back to the OS query instead of failing the boot', () => {
+  withBrowser(throwingStorage(), true, ({ mediaQueries }) => {
+    const prefs = new PlayerPreferences();
+    assert.equal(prefs.reducedMotion, true);
+    assert.deepEqual(mediaQueries, ['(prefers-reduced-motion: reduce)']);
+  });
+});
+
+test('blocked storage keeps an in-memory reduced-motion choice', () => {
+  withBrowser(throwingStorage(), false, () => {
+    const prefs = new PlayerPreferences();
+    assert.equal(prefs.reducedMotion, false);
+    // Must not throw, and the in-memory value still flips.
+    prefs.setReducedMotion(true);
+    assert.equal(prefs.reducedMotion, true);
+    prefs.setReducedMotion(false);
+    assert.equal(prefs.reducedMotion, false);
   });
 });
 
