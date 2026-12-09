@@ -119,6 +119,16 @@ export class LocalMatchFlow {
     });
 
     if (!(await this.ctx.rendererFailure.initWithTimeout(localMatch.init(canvasRoot), 'local match'))) return;
+    if (!session.isCurrent(generation)) {
+      // Superseded while init() was pending (#150): same reasoning as
+      // OnlineMatchFlow.begin(). The newer begin()'s stop()/destroy() came
+      // before init() attached input and built the renderer, so repeat
+      // them (both are safe to call twice) and never start the loop.
+      localMatch.stop();
+      localMatch.renderer.destroy();
+      if (session.match === localMatch) session.match = null;
+      return;
+    }
     localMatch.start();
     // Local two-player harness: touch, if available, always drives slot 0
     // (the local human) same as online mode -- P2 stays keyboard/gamepad
