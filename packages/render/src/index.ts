@@ -1286,7 +1286,7 @@ export class Renderer {
         anim: char ? resolveAnimation(char.name) : undefined,
         isLocalPlayer,
         edgeDangerFrac: isLocalPlayer ? computeEdgeDangerFrac(f.x, f.y, stageForDraw) : undefined,
-      });
+      }, dtMs);
       const headY = screen.y - clampHeadOffsetPx(FighterSprite.HEAD_TOP_OFFSET_WORLD * cam.scale);
       badgeCandidates.push({
         slot: i,
