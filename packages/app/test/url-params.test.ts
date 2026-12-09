@@ -46,3 +46,19 @@ test('?mode= switches the local harness to Timed Brawl or Stocks', () => {
   assert.deepEqual(localMatchParams('?mode=stocks&stocks=3', 0).settingsOverride, { winCondition: 'stocks', startingStocks: 3 });
   assert.equal(localMatchParams('?mode=bogus', 0).settingsOverride, undefined);
 });
+
+test('?mode= params that round to 0 fall back to the sim default (#152)', () => {
+  assert.deepEqual(
+    localMatchParams('?mode=timedKO&timeLimit=0.001', 0).settingsOverride,
+    { winCondition: 'timedKO' },
+  );
+  assert.deepEqual(
+    localMatchParams('?mode=stocks&stocks=0.4', 0).settingsOverride,
+    { winCondition: 'stocks' },
+  );
+  // A value that rounds to something positive still overrides.
+  assert.deepEqual(
+    localMatchParams('?mode=stocks&stocks=1.4', 0).settingsOverride,
+    { winCondition: 'stocks', startingStocks: 1 },
+  );
+});
