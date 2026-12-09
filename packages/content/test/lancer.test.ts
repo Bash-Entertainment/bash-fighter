@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { MoveId } from '../../sim/src/moves/types.ts';
 import * as fx from '../../sim/src/math/fixed.ts';
-import { ALL_CHARACTERS } from '../src/characters.ts';
+import { ALL_CHARACTERS, LANCER_IN_ROSTER } from '../src/characters.ts';
 import { LANCER_CHARACTER } from '../src/characters/lancer/data.ts';
 import { REED_CHARACTER } from '../src/characters/reed/data.ts';
 import { assertValidCharacter, validateCharacter } from '../src/validate.ts';
@@ -31,8 +31,8 @@ describe('Lancer character data', () => {
     assert.doesNotThrow(() => assertValidCharacter(LANCER_CHARACTER));
   });
 
-  it('is selectable and has a baseline-weight duelist profile', () => {
-    assert.ok(ALL_CHARACTERS.some((entry) => entry.id === 'lancer' && entry.character === LANCER_CHARACTER));
+  it('is in the roster exactly when LANCER_IN_ROSTER, and has a baseline-weight duelist profile', () => {
+    assert.equal(ALL_CHARACTERS.some((entry) => entry.id === 'lancer' && entry.character === LANCER_CHARACTER), LANCER_IN_ROSTER);
     assert.equal(fx.toFloat(LANCER_CHARACTER.weight), 100);
     assert.equal(LANCER_CHARACTER.moves.length, 5);
   });
