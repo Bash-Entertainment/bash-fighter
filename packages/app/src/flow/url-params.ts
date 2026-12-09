@@ -101,20 +101,18 @@ export function localMatchParams(search: string, nowMs: number): LocalMatchParam
   const stocksParam = params.get('stocks');
   const timeLimitSeconds = positiveNumber(timeLimitParam);
   const stocksCount = positiveNumber(stocksParam);
+  const timeLimitTicks = timeLimitSeconds !== null ? Math.round(timeLimitSeconds * 60) : 0;
+  const startingStocks = stocksCount !== null ? Math.round(stocksCount) : 0;
   const settingsOverride: Partial<MatchSettings> | undefined =
     modeParam === 'timedKO'
       ? {
           winCondition: 'timedKO',
-          ...(timeLimitSeconds !== null
-            ? { timeLimitTicks: Math.round(timeLimitSeconds * 60) }
-            : {}),
+          ...(timeLimitTicks > 0 ? { timeLimitTicks } : {}),
         }
       : modeParam === 'stocks'
         ? {
             winCondition: 'stocks',
-            ...(stocksCount !== null
-              ? { startingStocks: Math.round(stocksCount) }
-              : {}),
+            ...(startingStocks > 0 ? { startingStocks } : {}),
           }
         : undefined;
   return { crowd20, seed, arenaOverride, settingsOverride };
