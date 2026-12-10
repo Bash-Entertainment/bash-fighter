@@ -17,7 +17,7 @@ test('reconcile resets the smoother on a new life and eases only real correction
   const body = src.slice(idx, src.indexOf('\n  }\n', idx));
   assert.match(body, /lifeChanged\(before, after\)/);
   assert.match(body, /lifeChanged\(this\.lastReconciledLife, after\)/);
-  assert.match(body, /if \(newLife\) this\.predictionSmoother\.reset\(\);\s*else this\.predictionSmoother\.onReconcile\(beforePos, afterPos\);/);
+  assert.match(body, /if \(newLife\) \{\s*this\.predictionSmoother\.reset\(\);\s*\} else \{\s*this\.predictionSmoother\.onReconcile\(beforePos, afterPos\);\s*this\.predictionCorrections\.record\(/);
 });
 
 test('the last reconciled life is cleared when a new match starts', () => {

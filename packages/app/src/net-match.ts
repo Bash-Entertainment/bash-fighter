@@ -1146,10 +1146,13 @@ export class NetMatch {
     // A KO, respawn or elimination moves the fighter to a new life: draw it
     // there at once instead of gliding across the stage.
     const newLife = lifeChanged(before, after) || (this.lastReconciledLife !== null && lifeChanged(this.lastReconciledLife, after));
-    if (newLife) this.predictionSmoother.reset();
-    else this.predictionSmoother.onReconcile(beforePos, afterPos);
     this.lastReconciledLife = after;
-    this.predictionCorrections.record(Math.hypot(afterPos.x - beforePos.x, afterPos.y - beforePos.y));
+    if (newLife) {
+      this.predictionSmoother.reset();
+    } else {
+      this.predictionSmoother.onReconcile(beforePos, afterPos);
+      this.predictionCorrections.record(Math.hypot(afterPos.x - beforePos.x, afterPos.y - beforePos.y));
+    }
     this.inputAckRtt.onSnapshotAck(snap.ackedInputTick, this.currSnapAt);
   }
 
