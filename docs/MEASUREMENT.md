@@ -1109,7 +1109,7 @@ authoritative state and replays its unacknowledged inputs
 and after that replay is a *correction*. Since 2026-12-10 the gap is no longer
 drawn as a jump: `packages/app/src/prediction-smoothing.ts` keeps it as a
 visual offset that decays with a 66 ms time constant (95% gone within ~200 ms).
-Gaps over 100 units (respawn, teleport) snap. The simulation state is never
+A single gap over 100 units snaps, and so does any KO, respawn or elimination; a run of smaller gaps is capped at 100 units of offset. The simulation state is never
 touched — only the drawn position of the local fighter.
 
 ### Telemetry (on `[sessionEnd]` and the stats store)
