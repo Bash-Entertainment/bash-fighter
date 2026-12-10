@@ -37,7 +37,7 @@ import { BUTTON_ATTACK, BUTTON_JUMP, makeInputFrame, resolveMatchSettings, fixed
 import { PROTOCOL_VERSION, SnapshotStreamDecoder, encodeInput } from '../packages/net/src/protocol.ts';
 import { reconcilePrediction } from '../packages/app/src/prediction-replay.ts';
 import { resyncLocalTickAfterSnapshot } from '../packages/app/src/reconnect-resync.ts';
-import { CORRECTION_DECAY_TAU_MS, PredictionSmoother } from '../packages/app/src/prediction-smoothing.ts';
+import { CORRECTION_DECAY_TAU_MS, PredictionSmoother, lifeChanged } from '../packages/app/src/prediction-smoothing.ts';
 import { SIM_DT_MS } from '../packages/app/src/loop.ts';
 import { mulberry32 } from './lib/human-analog-controller.mjs';
 
@@ -160,6 +160,7 @@ function playOneMatch() {
     let controller = null;
     let alive = false;
     let lastQueueOffset = null;
+    let lastLife = null;
     // Per-frame accumulators (reset each rendered frame).
     let physX = 0, physY = 0, corrX = 0, corrY = 0;
     let lastRaw = null, lastSmoothed = null; // lastSmoothed: one point per tau
@@ -245,7 +246,12 @@ function playOneMatch() {
       reconcilePrediction(localSim, snap.state, history, snap.ackedInputTick, slot, numFighters);
       const afterF = localSim.getFighter(slot);
       const after = pos(afterF);
-      for (const s of smoothers) s.onReconcile(before, after);
+      const newLife = lifeChanged(beforeF, afterF) || (lastLife !== null && lifeChanged(lastLife, afterF));
+      lastLife = afterF;
+      for (const s of smoothers) {
+        if (newLife) s.reset();
+        else s.onReconcile(before, after);
+      }
       corrX += after.x - before.x;
       corrY += after.y - before.y;
 

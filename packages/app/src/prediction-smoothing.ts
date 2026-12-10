@@ -6,6 +6,8 @@
 // that decays to zero over ~200ms. The sim is never touched: this only
 // shifts where the fighter is drawn.
 
+import { FighterStateId } from '@bash-fighter/sim';
+
 /** Exponential decay time constant: ~95% of a correction is gone after
  * three of these (~200ms). Chosen with scripts/prediction-correction-metrics.mjs
  * --taus: 33ms still left >5-unit single-frame steps at 75ms one-way
@@ -37,20 +39,28 @@ export class PredictionSmoother {
   /** Call around each reconcile with the predicted position just before
    * and just after it. Keeps the drawn position where it was. */
   onReconcile(before: Point, after: Point): void {
-    const x = this.offsetX + before.x - after.x;
-    const y = this.offsetY + before.y - after.y;
-    if (Math.hypot(x, y) > CORRECTION_SNAP_DISTANCE) {
+    if (![before.x, before.y, after.x, after.y].every(Number.isFinite)) return;
+    const dx = before.x - after.x;
+    const dy = before.y - after.y;
+    if (Math.hypot(dx, dy) > CORRECTION_SNAP_DISTANCE) {
       this.reset();
       return;
     }
-    this.offsetX = x;
-    this.offsetY = y;
+    // Several corrections in a row can add up; never let the drawn fighter
+    // trail by more than one snap distance.
+    const x = this.offsetX + dx;
+    const y = this.offsetY + dy;
+    const length = Math.hypot(x, y);
+    const scale = length > CORRECTION_SNAP_DISTANCE ? CORRECTION_SNAP_DISTANCE / length : 1;
+    this.offsetX = x * scale;
+    this.offsetY = y * scale;
   }
 
   /** Decays the offset by `dtMs` of wall-clock time and returns where to
    * draw a fighter whose predicted position is `predicted`. */
   apply(predicted: Point, dtMs: number): Point {
-    const keep = Math.exp(-Math.max(0, dtMs) / this.tauMs);
+    const dt = Number.isFinite(dtMs) ? Math.max(0, dtMs) : 0;
+    const keep = Math.exp(-dt / this.tauMs);
     this.offsetX *= keep;
     this.offsetY *= keep;
     return { x: predicted.x + this.offsetX, y: predicted.y + this.offsetY };
@@ -60,4 +70,27 @@ export class PredictionSmoother {
     this.offsetX = 0;
     this.offsetY = 0;
   }
+}
+
+/** The parts of a fighter that change when it is knocked out, respawns or
+ * is eliminated. */
+export interface FighterLife {
+  eliminated: boolean;
+  stocks: number;
+  deathCount: number;
+  state: number;
+}
+
+const OUT_OF_PLAY_STATES: ReadonlySet<number> = new Set([FighterStateId.DEAD, FighterStateId.RESPAWN]);
+
+/** True when the fighter was knocked out, respawned or eliminated between
+ * `a` and `b`. The position jump that goes with it is a new life, not a
+ * correction, so the caller resets the smoother rather than easing it. */
+export function lifeChanged(a: FighterLife, b: FighterLife): boolean {
+  return (
+    a.eliminated !== b.eliminated ||
+    a.stocks !== b.stocks ||
+    a.deathCount !== b.deathCount ||
+    OUT_OF_PLAY_STATES.has(a.state) !== OUT_OF_PLAY_STATES.has(b.state)
+  );
 }

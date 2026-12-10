@@ -35,7 +35,7 @@ import {
 import { currentArenaBounds, previewArenaBounds } from './arena-preview.ts';
 import { resyncLocalTickAfterSnapshot } from './reconnect-resync.ts';
 import { reconcilePrediction } from './prediction-replay.ts';
-import { PredictionSmoother } from './prediction-smoothing.ts';
+import { PredictionSmoother, lifeChanged, type FighterLife } from './prediction-smoothing.ts';
 import { PredictionCorrectionTracker, InputAckRttTracker } from './prediction-telemetry.ts';
 import { getMatchesPlayed, recordMatchPlayed } from './matches-played.ts';
 
@@ -402,6 +402,9 @@ export class NetMatch {
   // Eases the local fighter's drawn position across reconcile corrections
   // (prediction-smoothing.ts). Presentation only: never touches localSim.
   private readonly predictionSmoother = new PredictionSmoother();
+  // Local fighter's life state at the last reconcile, to catch a respawn
+  // that happened between two snapshots.
+  private lastReconciledLife: FighterLife | null = null;
   // Wall-clock time an elimination/match-transition effect was last
   // queued, for SlowFrameTracker's transitionRecent check. null means
   // "none yet this match".
@@ -920,6 +923,7 @@ export class NetMatch {
     this.predictionCorrections = new PredictionCorrectionTracker();
     this.inputAckRtt = new InputAckRttTracker();
     this.predictionSmoother.reset();
+    this.lastReconciledLife = null;
     this.lastTransitionEffectAtMs = null;
     this.contextLostCount = 0;
     this.renderStalled = false;
@@ -1139,7 +1143,12 @@ export class NetMatch {
     const after = this.localSim.getFighter(slot);
     const beforePos = { x: fx.toFloat(before.posX), y: fx.toFloat(before.posY) };
     const afterPos = { x: fx.toFloat(after.posX), y: fx.toFloat(after.posY) };
-    this.predictionSmoother.onReconcile(beforePos, afterPos);
+    // A KO, respawn or elimination moves the fighter to a new life: draw it
+    // there at once instead of gliding across the stage.
+    const newLife = lifeChanged(before, after) || (this.lastReconciledLife !== null && lifeChanged(this.lastReconciledLife, after));
+    if (newLife) this.predictionSmoother.reset();
+    else this.predictionSmoother.onReconcile(beforePos, afterPos);
+    this.lastReconciledLife = after;
     this.predictionCorrections.record(Math.hypot(afterPos.x - beforePos.x, afterPos.y - beforePos.y));
     this.inputAckRtt.onSnapshotAck(snap.ackedInputTick, this.currSnapAt);
   }

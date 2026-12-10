@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { FighterStateId } from '@bash-fighter/sim';
 import {
   PredictionSmoother,
   CORRECTION_DECAY_TAU_MS,
   CORRECTION_SNAP_DISTANCE,
+  lifeChanged,
 } from '../src/prediction-smoothing.ts';
 
 test('a reconcile correction does not move the drawn fighter at the moment it lands', () => {
@@ -61,4 +63,31 @@ test('a longer time constant keeps more of the correction', () => {
   fast.onReconcile({ x: 10, y: 0 }, { x: 0, y: 0 });
   slow.onReconcile({ x: 10, y: 0 }, { x: 0, y: 0 });
   assert.ok(slow.apply({ x: 0, y: 0 }, 50).x > fast.apply({ x: 0, y: 0 }, 50).x);
+});
+
+test('accumulated small corrections are clamped to the snap distance, not dropped', () => {
+  const smoother = new PredictionSmoother();
+  const step = CORRECTION_SNAP_DISTANCE * 0.6;
+  smoother.onReconcile({ x: 0, y: 0 }, { x: -step, y: 0 });
+  smoother.onReconcile({ x: -step, y: 0 }, { x: -2 * step, y: 0 });
+  // Offset would be 1.2x the snap distance; it is kept at exactly 1x.
+  const drawn = smoother.apply({ x: -2 * step, y: 0 }, 0);
+  assert.ok(Math.abs(drawn.x - (-2 * step + CORRECTION_SNAP_DISTANCE)) < 1e-9);
+});
+
+test('non-finite input never poisons the offset', () => {
+  const smoother = new PredictionSmoother();
+  smoother.onReconcile({ x: 10, y: 0 }, { x: 0, y: 0 });
+  smoother.onReconcile({ x: Number.NaN, y: 0 }, { x: 0, y: 0 });
+  smoother.onReconcile({ x: 0, y: 0 }, { x: Number.POSITIVE_INFINITY, y: 0 });
+  assert.deepEqual(smoother.apply({ x: 0, y: 0 }, Number.NaN), { x: 10, y: 0 });
+  assert.deepEqual(smoother.apply({ x: 0, y: 0 }, Number.POSITIVE_INFINITY), { x: 10, y: 0 });
+});
+
+test('a knockout, respawn or elimination counts as a new life', () => {
+  const alive = { eliminated: false, stocks: 3, deathCount: 0, state: FighterStateId.RUN };
+  assert.equal(lifeChanged(alive, { ...alive, state: FighterStateId.JUMP }), false);
+  assert.equal(lifeChanged(alive, { ...alive, stocks: 2, deathCount: 1 }), true);
+  assert.equal(lifeChanged({ ...alive, state: FighterStateId.RESPAWN }, alive), true);
+  assert.equal(lifeChanged(alive, { ...alive, eliminated: true, state: FighterStateId.DEAD }), true);
 });
