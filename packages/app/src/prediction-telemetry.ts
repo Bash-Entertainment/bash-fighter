@@ -34,6 +34,10 @@ export class PredictionCorrectionTracker {
 /** Most recent round-trip samples kept for the median. */
 const RTT_WINDOW = 200;
 
+/** Unacknowledged sends remembered. Bounds memory if acks stop arriving
+ * (stalled socket, spectating); at 60Hz this is ~4s of inputs. */
+export const MAX_PENDING_INPUT_SENDS = 256;
+
 /** Input round trip: time from sending the input for a client tick to
  * receiving the first snapshot that acknowledges it. That is the latency
  * prediction must hide, including the server's input backlog, so it runs a
@@ -44,6 +48,10 @@ export class InputAckRttTracker {
 
   onInputSent(tick: number, atMs: number): void {
     this.sentAtMs.set(tick, atMs);
+    // Map iteration is insertion order, so the first key is the oldest.
+    while (this.sentAtMs.size > MAX_PENDING_INPUT_SENDS) {
+      this.sentAtMs.delete(this.sentAtMs.keys().next().value as number);
+    }
   }
 
   onSnapshotAck(ackedTick: number, atMs: number): void {

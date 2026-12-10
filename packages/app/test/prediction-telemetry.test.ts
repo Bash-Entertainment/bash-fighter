@@ -4,6 +4,7 @@ import {
   PredictionCorrectionTracker,
   InputAckRttTracker,
   PREDICTION_CORRECTION_MEDIUM_UNITS,
+  MAX_PENDING_INPUT_SENDS,
 } from '../src/prediction-telemetry.ts';
 
 test('only corrections above the medium threshold are counted; max tracks every correction', () => {
@@ -31,4 +32,15 @@ test('input ack round trip is measured from send to the acking snapshot', () => 
   rtt.onInputSent(4, 1050);
   rtt.onSnapshotAck(4, 1190); // 140ms
   assert.equal(rtt.getMedianMs(), 120);
+});
+
+test('unacknowledged sends are capped, dropping the oldest first', () => {
+  const tracker = new InputAckRttTracker();
+  const sends = MAX_PENDING_INPUT_SENDS + 44;
+  for (let tick = 0; tick < sends; tick++) tracker.onInputSent(tick, tick * 10);
+  const oldestKept = sends - MAX_PENDING_INPUT_SENDS;
+  tracker.onSnapshotAck(oldestKept - 1, 100_000);
+  assert.equal(tracker.getMedianMs(), null, 'a dropped send yields no sample');
+  tracker.onSnapshotAck(oldestKept, 100_000);
+  assert.equal(tracker.getMedianMs(), 100_000 - oldestKept * 10);
 });
