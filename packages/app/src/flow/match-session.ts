@@ -38,4 +38,15 @@ export class MatchSession {
   isLocalMatchRunning(): boolean {
     return Boolean(this.match && !this.netMatch);
   }
+
+  /** Stops and clears the current online match before another flow takes
+   * ownership of the canvas. Clear the reference first so callbacks during
+   * teardown cannot make the session look online-active. */
+  stopNetMatch(): void {
+    const netMatch = this.netMatch;
+    this.netMatch = null;
+    if (!netMatch) return;
+    netMatch.stop();
+    netMatch.renderer.destroy();
+  }
 }

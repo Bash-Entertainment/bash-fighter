@@ -28,6 +28,10 @@ import { modeDisplayName } from './mode-rotation.ts';
 import { SNAPSHOT_EVERY_N_TICKS, type Match } from './match.ts';
 import { createFeedbackHandler } from './feedback.ts';
 import { allowPortalOrigin } from './portal-cors.ts';
+import type { ClientConn, PendingSessionEnd } from './client-conn.ts';
+import type { HandlerDeps } from './handlers/deps.ts';
+import { handleResume } from './handlers/resume.ts';
+import { handleSpectateHello } from './handlers/spectate.ts';
 
 export interface ServerOptions {
   port?: number;
@@ -35,56 +39,7 @@ export interface ServerOptions {
   minimum?: number;
 }
 
-export interface ClientConn {
-  id: string;
-  ws: WebSocket;
-  match: Match | null;
-  slot: number; // -1 = pure spectator / not yet assigned
-  spectating: boolean;
-  helloed: boolean;
-  /** Set when this connection's seat has been handed to a newer connection
-   *  via the stale-incumbent self-heal in handleResume (see retireConn).
-   *  Once set, this connection's own eventual `close` event must NOT call
-   *  markDisconnected again -- that seat may already be live under a
-   *  different ClientConn by then, and re-marking it disconnected would
-   *  invalidate a resume token that a currently-connected player still
-   *  needs. A belated close from a socket the server has already retired
-   *  is expected, not an error. */
-  superseded: boolean;
-  /** Per-connection delta-compression state for the snapshot broadcast --
-   *  see [[Bandwidth Reduction Pass 2026-09-11]]. Deliberately per
-   *  connection, not per match/slot: a fresh connection (new socket, incl.
-   *  a resumed reconnect) always starts with a fresh encoder, so its very
-   *  first snapshot is a full keyframe -- there is no way for a client to
-   *  receive a delta against a baseline it could not possibly have. */
-  snapshotEncoder: SnapshotStreamEncoder;
-  /** Small, non-identifying client environment snapshot from `hello`, see
-   *  ClientSessionProfile -- null until a hello with one arrives (an
-   *  older client, or a resume, may never send one). Engagement-
-   *  telemetry only, see docs/MEASUREMENT.md; never touches match state. */
-  profile: ClientSessionProfile | null;
-  /** Most recent `sessionReport` this connection has sent, or null if it
-   *  never has. Overwritten in place -- only the latest matters, since
-   *  `[sessionEnd]` logs a snapshot of "how things stood" when the
-   *  session ended, not a full history. */
-  lastReport: SessionReportMessage | null;
-  /** Wall-clock time this connection was accepted, for the engagement-
-   *  telemetry `[sessionEnd]` line's own bookkeeping (distinct from
-   *  Seat.joinedAt, which survives a reconnect; this is this socket's own
-   *  lifetime). */
-  connectedAt: number;
-  /** How many times this connection's seat has been resumed from a prior
-   *  disconnect within this same match (see handleResume) -- 0 until a
-   *  resume actually happens onto this seat. Carried onto the sessionEnd
-   *  record so double-counted-vs-genuine-reconnect is visible in stats,
-   *  see server/src/session-telemetry.ts's SessionEndConnLike. */
-  reconnectCount: number;
-  /** True when the client said at join that this connection came from a
-   *  "Play again"/rematch action rather than the start screen. Kept on the
-   *  connection because an auto-requeued player often never unloads the page
-   *  and so sends no end-of-session report to carry the same flag. */
-  requeuedAtJoin: boolean;
-}
+export type { ClientConn } from './client-conn.ts';
 
 const clients = new Map<string, ClientConn>();
 
@@ -107,12 +62,6 @@ const clients = new Map<string, ClientConn>();
 //     record, so no code path (including a connection that resumes into
 //     an already-ended match, which never held a live seat to begin with)
 //     can ever produce a second record for the same seat/match.
-interface PendingSessionEnd {
-  profile: ClientSessionProfile | null;
-  lastReport: SessionReportMessage | null;
-  reconnectCount: number;
-  requeuedAtJoin: boolean;
-}
 const pendingSessionEnds = new Map<string, PendingSessionEnd>();
 const emittedSessionEnds = new Set<string>();
 /** 20 seats x plenty of concurrent matches, with a wide margin. */
@@ -613,13 +562,6 @@ const heartbeatTimer = setInterval(() => {
 }, HEARTBEAT_INTERVAL_MS);
 heartbeatTimer.unref?.();
 
-/** Handles a `hello` that carries a `resume` token instead of joining a
- *  fresh lobby. Presenting a token is the ONLY path that can hand a
- *  connection someone else's seat -- there is no lookup by matchId+slot
- *  alone -- and a wrong/expired/already-connected token always fails with
- *  an explicit `error` frame rather than silently falling back to a new
- *  join, so a client bug can't accidentally end up spectating or dropped
- *  into a random lobby without knowing why. */
 /** Finds the ClientConn that currently occupies a given match+slot, if
  *  any -- used only to check whether that connection's own socket is
  *  actually still open before we trust the seat's `connected` flag. */
@@ -664,199 +606,22 @@ function retireConn(conn: ClientConn): void {
   }
 }
 
-/** Spectate-by-link (see [[Spectate by link]], ?watch=CODE): never
- *  creates or occupies a seat. `code` (sanitised HelloMessage.joinCode,
- *  read here as "the coded match to watch") is looked up across lobby
- *  and in-progress matches alike; an unknown/ended code, or no code at
- *  all, falls back to the current public match so the link never dead-
- *  ends in a blank screen. Only truly no live match anywhere closes the
- *  connection with an error. */
-function handleSpectateHello(conn: ClientConn, code: string | undefined): void {
-  let match = code ? manager.findMatchByCode(code) : undefined;
-  const fellBack = !match;
-  if (!match) match = manager.currentPublicMatch();
-  if (!match) {
-    closeWithError(conn, 'no_match_to_spectate', 'no match is currently available to spectate');
-    return;
-  }
-  conn.match = match;
-  conn.slot = -1;
-  conn.spectating = true;
-  watcherSet(match.id).add(conn.id);
-  syncWatcherCount(match);
-  logConn(conn, 'spectate_joined', { matchId: match.id, requestedCode: code, fellBack });
-  send(conn, {
-    t: 'welcome',
-    protocolVersion: PROTOCOL_VERSION,
-    clientId: conn.id,
-    slot: -1,
-    matchId: match.id,
-    resumeToken: null,
-    resumed: false,
-    ...(match.joinCode ? { joinCode: match.joinCode } : {}),
-  });
-  if (match.phase === 'lobby') {
-    broadcastLobby(match);
-  } else {
-    // Mirrors handleResume's rejoin-into-started-match path below: a
-    // fresh spectator arriving mid-match needs the same one-time
-    // matchStart snapshot everyone else got at the real start, sent
-    // directly rather than waiting for a broadcast that already
-    // happened before this connection existed.
-    send(conn, {
-      t: 'matchStart',
-      matchId: match.id,
-      seed: match.seed,
-      numFighters: match.seats.length,
-      slot: -1,
-      settings: match.getClientSettings() ?? {},
-      arenaId: match.arenaId,
-      names: match.seats.map((s) => s.name),
-      characterIds: match.seats.map((s) => s.characterId),
-    });
-  }
-}
-
-function handleResume(conn: ClientConn, token: string): void {
-  let found = manager.findReclaim(token);
-  if (!found) {
-    const held = manager.findByAnyToken(token);
-    if (held) {
-      // Valid token, and the seat's bookkeeping says it's still connected.
-      // That bookkeeping is only updated by the incumbent's own `close`
-      // event though, which can lag well behind reality on a flaky mobile
-      // connection. Check the incumbent's actual socket state before
-      // trusting it -- if it is provably no longer OPEN, self-heal instead
-      // of making this legitimately reconnecting player wait out someone
-      // else's dead TCP session (which can take minutes).
-      const incumbent = findIncumbentConn(held.match.id, held.slot);
-      if (incumbent && incumbent.ws.readyState !== WebSocket.OPEN) {
-        logConn(conn, 'stale_incumbent_retired', {
-          matchId: held.match.id,
-          slot: held.slot,
-          staleReadyState: incumbent.ws.readyState,
-        });
-        retireConn(incumbent);
-        found = manager.findReclaim(token);
-      }
-    }
-  }
-  if (!found) {
-    if (manager.isTokenForConnectedSeat(token)) {
-      // Valid token, but that seat already has a live socket -- reject the
-      // newcomer, never kick the incumbent.
-      logConn(conn, 'resume_rejected', { reason: 'resume_seat_taken' });
-      closeWithError(conn, 'resume_seat_taken', 'this seat already has an active connection');
-    } else {
-      logConn(conn, 'resume_rejected', { reason: 'resume_invalid' });
-      closeWithError(conn, 'resume_invalid', 'resume token not recognised or expired');
-    }
-    return;
-  }
-  const { match, slot } = found;
-  const seat = match.seats[slot];
-
-  if (match.phase === 'ended') {
-    logConn(conn, 'resume_after_match_ended', { matchId: match.id, slot });
-    // Told the outcome instead of erroring (edge case: reconnect after the
-    // match already ended). The seat is not re-marked connected -- there is
-    // no sim ticking any more to reconnect *to* -- this is purely informing
-    // the client so it can show a result screen instead of hanging.
-    conn.match = match;
-    conn.slot = slot;
-    // Never treat this as holding a live seat: there is nothing left to
-    // disconnect from, and without this the ws 'close' handler's
-    // hadLiveSeat check (`conn.match && !conn.spectating && conn.slot >= 0`)
-    // would be true and emit a second, all-null sessionEnd record for a
-    // seat that already produced one on its real disconnect -- the bug
-    // fixed 2026-09-20. emitSessionEndOnce's own de-dup guards the same
-    // case defensively even if this flag is ever missed.
-    conn.spectating = true;
-    watcherSet(match.id).add(conn.id);
-    syncWatcherCount(match);
-    send(conn, {
-      t: 'welcome',
-      protocolVersion: PROTOCOL_VERSION,
-      clientId: conn.id,
-      slot,
-      matchId: match.id,
-      resumeToken: null,
-      resumed: true,
-    });
-    const sim = match.sim;
-    const resumeWinner = sim ? sim.getWinner() : null;
-    console.log(`[matchEnd] ${JSON.stringify({ matchId: match.id, winner: resumeWinner, tick: match.tick, resolved: true, path: 'resume-into-ended' })}`);
-    send(conn, {
-      t: 'matchEnd',
-      winner: resumeWinner,
-      leaderboard: sim ? sim.getLeaderboard() : [],
-      tick: match.tick,
-      // Rejoining a match that's already over: we don't know here whether
-      // it finished naturally or was torn down early, but by the time a
-      // client is asking to rejoin, either way there's a real leaderboard
-      // to show -- treat as resolved so the client gives a result screen
-      // instead of silently hanging.
-      resolved: true,
-    });
-    return;
-  }
-
-  if (!match.reclaimSeat(slot)) {
-    // Lost a race (e.g. grace timer fired between findReclaim and here, or
-    // someone else's connection beat us to it) -- fail cleanly rather than
-    // handing over a seat that is no longer actually reclaimable.
-    logConn(conn, 'resume_rejected', { reason: 'resume_expired', matchId: match.id, slot });
-    closeWithError(conn, 'resume_expired', 'seat is no longer reclaimable');
-    return;
-  }
-
-  conn.match = match;
-  conn.slot = slot;
-  // Adopt whatever telemetry context the previous connection for this
-  // seat had stashed on disconnect (see pendingSessionEnds docs above), so
-  // the eventual single sessionEnd record for this seat's whole stay still
-  // reflects its profile/report rather than starting blank, and cancel
-  // that pending emission -- this connection now owns telling the seat's
-  // story. joinedAt is untouched (Match keeps the original), so the
-  // eventual sessionDurationSec still spans the whole stay including the
-  // disconnected gap.
-  const resumedKey = seatKey(match.id, slot);
-  const stashed = pendingSessionEnds.get(resumedKey);
-  if (stashed) {
-    pendingSessionEnds.delete(resumedKey);
-    conn.profile = stashed.profile;
-    conn.lastReport = stashed.lastReport;
-    conn.reconnectCount = stashed.reconnectCount + 1;
-    conn.requeuedAtJoin = stashed.requeuedAtJoin;
-  }
-  watcherSet(match.id).add(conn.id);
-  syncWatcherCount(match);
-  logConn(conn, 'resume_succeeded');
-  send(conn, {
-    t: 'welcome',
-    protocolVersion: PROTOCOL_VERSION,
-    clientId: conn.id,
-    slot,
-    matchId: match.id,
-    resumeToken: seat.resumeToken,
-    resumed: true,
-  });
-  // Re-tell the reconnecting client the match parameters (seed, arena,
-  // names) so it can rebuild its sim from scratch rather than trusting any
-  // stale client-side state -- it will resync from the very next
-  // authoritative snapshot regardless.
-  send(conn, {
-    t: 'matchStart',
-    matchId: match.id,
-    seed: match.seed,
-    numFighters: match.seats.length,
-    slot,
-    settings: match.getClientSettings() ?? {},
-    arenaId: match.arenaId,
-    names: match.seats.map((s) => s.name),
-    characterIds: match.seats.map((s) => s.characterId),
-  });
-}
+// Everything the hello handlers in ./handlers/ need from this module,
+// passed in explicitly so those files never import index.ts (which
+// starts the HTTP/WebSocket server as a side effect of being imported).
+const handlerDeps: HandlerDeps = {
+  manager,
+  pendingSessionEnds,
+  send,
+  closeWithError,
+  logConn,
+  watcherSet,
+  syncWatcherCount,
+  broadcastLobby,
+  findIncumbentConn,
+  retireConn,
+  seatKey,
+};
 
 function handleText(conn: ClientConn, text: string): void {
   const msg = parseClientControl(text);
@@ -890,12 +655,12 @@ function handleText(conn: ClientConn, text: string): void {
       if (msg.requeued === true) conn.requeuedAtJoin = true;
 
       if (msg.resume) {
-        handleResume(conn, msg.resume);
+        handleResume(handlerDeps, conn, msg.resume);
         return;
       }
 
       if (msg.spectate === true) {
-        handleSpectateHello(conn, msg.joinCode);
+        handleSpectateHello(handlerDeps, conn, msg.joinCode);
         return;
       }
 
