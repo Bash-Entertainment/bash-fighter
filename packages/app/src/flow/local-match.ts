@@ -47,6 +47,7 @@ export class LocalMatchFlow {
       session.match.renderer.destroy();
       canvasRoot.innerHTML = '';
     }
+    session.stopNetMatch();
 
     pauseLobbyMusic(audio);
     audio.play('match_start');

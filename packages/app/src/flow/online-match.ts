@@ -157,11 +157,7 @@ export class OnlineMatchFlow {
       session.match.renderer.destroy();
       session.match = null;
     }
-    if (session.netMatch) {
-      session.netMatch.stop();
-      session.netMatch.renderer.destroy();
-      session.netMatch = null;
-    }
+    session.stopNetMatch();
     canvasRoot.innerHTML = '';
 
     // Whatever the player typed on the start screen (persisted to
