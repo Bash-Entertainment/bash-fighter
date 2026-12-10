@@ -1100,3 +1100,37 @@ Press F3 in-match to show the live debug overlay (tick, hash, per-fighter state)
 ## Leave-reason prompt
 
 A player who unloads the page mid-match (alive, match not over) gets the localStorage flag `bash-fighter:left-mid-match`; on their next visit one inline, dismissible prompt asks why (five fixed chips plus an optional 200-char line) and posts to `/api/feedback` with `kind:'leave-reason'` and `reason:<chip id>` -- same record shape and context as the feedback panel, nothing extra -- shown once ever (`bash-fighter:leave-prompt-shown`).
+
+## Prediction corrections
+
+When a server snapshot arrives, the client rewinds its own fighter to the
+authoritative state and replays its unacknowledged inputs
+(`reconcilePrediction`). Any gap between where the fighter was drawn before
+and after that replay is a *correction*. Since 2026-12-10 the gap is no longer
+drawn as a jump: `packages/app/src/prediction-smoothing.ts` keeps it as a
+visual offset that decays with a 33 ms time constant (gone within ~100 ms).
+Gaps over 100 units (respawn, teleport) snap. The simulation state is never
+touched — only the drawn position of the local fighter.
+
+### Telemetry (on `[sessionEnd]` and the stats store)
+
+| field | meaning |
+|---|---|
+| `predictionCorrectionCount` | snapshots whose correction exceeded 5 world units (a 36-unit fighter, so ~1/7 of its height) |
+| `predictionCorrectionMaxUnits` | largest single correction in the session, world units, 0.1 resolution |
+| `inputAckRttMedianMs` | median time from sending an input tick to the first snapshot acknowledging it; `null` if no sample |
+
+These are counts and a timing; no positions are sent. Older clients send
+none of them and the server records `null`.
+
+### Offline harness: `scripts/prediction-correction-metrics.mjs`
+
+Runs a real match server with one scripted human and 19 bots, through an
+artificial delayed link (`--latency` one-way ms, `--jitter` uniform ms), and
+drives the real client prediction code at 60 Hz. It reports correction size
+by cause (free movement, being hit, respawn, and whether the server's input
+queue shifted because of jitter), plus per-frame non-physical motion with and
+without smoothing. Measured 2026-12-10: zero corrections at 0 ms latency (the
+predicted and server sims agree); with latency, corrections come from
+unpredicted hits and jitter-induced input repeats/folds in
+`server/src/input-queue.ts`, not from free movement on a steady link.

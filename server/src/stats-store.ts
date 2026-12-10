@@ -152,6 +152,13 @@ export interface StoredSessionEndRecord {
    *  resume before this record was emitted. 0 for a seat that never
    *  disconnected-and-came-back. */
   reconnectCount: number;
+  /** Prediction quality (2026-12-10, see docs/MEASUREMENT.md "Prediction
+   *  corrections"): SessionReportMessage.predictionCorrectionCount /
+   *  predictionCorrectionMaxUnits / inputAckRttMedianMs. Null means the
+   *  client build didn't report it; absent on older records. */
+  predictionCorrectionCount: number | null;
+  predictionCorrectionMaxUnits: number | null;
+  inputAckRttMedianMs: number | null;
 }
 
 export type StatsRecord = StoredMatchEndRecord | StoredSessionEndRecord;
@@ -344,6 +351,9 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       spectatingMs: derived.spectatingMs,
       leftBeforeFirstElimination: derived.leftBeforeFirstElimination,
       reconnectCount: conn.reconnectCount,
+      predictionCorrectionCount: report?.predictionCorrectionCount ?? null,
+      predictionCorrectionMaxUnits: report?.predictionCorrectionMaxUnits ?? null,
+      inputAckRttMedianMs: report?.inputAckRttMedianMs ?? null,
       trace: seat.trace.entries,
     };
     appendStatsLine(logPath, record);

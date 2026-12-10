@@ -428,6 +428,21 @@ export interface SessionReportMessage {
    *  ceiling rather than trusted. Optional/absent means "not
    *  tracked". */
   resolutionDowngrades?: number;
+  /** Count of snapshot reconciles this match that moved the local
+   *  fighter's predicted position by more than
+   *  `PREDICTION_CORRECTION_MEDIUM_UNITS` (5 world units, see
+   *  packages/app/src/prediction-telemetry.ts) -- each one a visible
+   *  correction before render smoothing. Optional/absent means "not
+   *  tracked" (older client). */
+  predictionCorrectionCount?: number;
+  /** Largest single reconcile correction this match, in world units.
+   *  Optional/absent means "not tracked". */
+  predictionCorrectionMaxUnits?: number;
+  /** Median ms from sending an input to receiving the snapshot that
+   *  acknowledges it, over the most recent samples -- the round trip
+   *  prediction has to hide. Optional/absent means "not tracked" or no
+   *  sample yet. */
+  inputAckRttMedianMs?: number;
 }
 
 /** Frame-delta threshold (ms) at which a rendered frame counts toward
@@ -1073,7 +1088,10 @@ function sanitiseSessionReport(obj: Record<string, unknown>): SessionReportMessa
       ? renderResolutionRaw
       : undefined;
   const resolutionDowngrades = clampFiniteNumber(obj.resolutionDowngrades, 0, 64);
-  if ([firstInputMs, inputTicks, frameMedianMs, frameP95Ms, devicePixelRatio, requeued, autoContinued, feedbackPrompted, attackHintShown, contextLostCount, renderStalled, frameHistogram, hiddenFrames, networkHitchCount, keyboardInputTicks, touchInputTicks, gamepadInputTicks, arrowKeyPresses, altAttackKeyPresses, canvasMouseClicks, slowFrameCount, slowFrameFightersAliveBuckets, slowFrameFightersOnScreenBuckets, slowFrameEffectsLoadBuckets, slowFrameHitchCoincidentCount, slowFrameTransitionCoincidentCount, visibleMs, hiddenMs, renderResolution, resolutionDowngrades].every((v) => v === undefined)) return null;
+  const predictionCorrectionCount = clampFiniteNumber(obj.predictionCorrectionCount, 0, 10_000_000);
+  const predictionCorrectionMaxUnits = clampFiniteNumber(obj.predictionCorrectionMaxUnits, 0, 1_000_000);
+  const inputAckRttMedianMs = clampFiniteNumber(obj.inputAckRttMedianMs, 0, 60_000);
+  if ([firstInputMs, inputTicks, frameMedianMs, frameP95Ms, devicePixelRatio, requeued, autoContinued, feedbackPrompted, attackHintShown, contextLostCount, renderStalled, frameHistogram, hiddenFrames, networkHitchCount, keyboardInputTicks, touchInputTicks, gamepadInputTicks, arrowKeyPresses, altAttackKeyPresses, canvasMouseClicks, slowFrameCount, slowFrameFightersAliveBuckets, slowFrameFightersOnScreenBuckets, slowFrameEffectsLoadBuckets, slowFrameHitchCoincidentCount, slowFrameTransitionCoincidentCount, visibleMs, hiddenMs, renderResolution, resolutionDowngrades, predictionCorrectionCount, predictionCorrectionMaxUnits, inputAckRttMedianMs].every((v) => v === undefined)) return null;
   const out: SessionReportMessage = {
     t: 'sessionReport',
     firstInputMs: firstInputMs === undefined ? null : firstInputMs,
@@ -1107,6 +1125,9 @@ function sanitiseSessionReport(obj: Record<string, unknown>): SessionReportMessa
   if (hiddenMs !== undefined) out.hiddenMs = Math.round(hiddenMs);
   if (renderResolution !== undefined) out.renderResolution = Math.round(renderResolution * 100) / 100;
   if (resolutionDowngrades !== undefined) out.resolutionDowngrades = Math.round(resolutionDowngrades);
+  if (predictionCorrectionCount !== undefined) out.predictionCorrectionCount = Math.round(predictionCorrectionCount);
+  if (predictionCorrectionMaxUnits !== undefined) out.predictionCorrectionMaxUnits = Math.round(predictionCorrectionMaxUnits * 10) / 10;
+  if (inputAckRttMedianMs !== undefined) out.inputAckRttMedianMs = Math.round(inputAckRttMedianMs);
   return out;
 }
 
