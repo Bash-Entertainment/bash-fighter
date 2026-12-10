@@ -37,7 +37,7 @@ import { BUTTON_ATTACK, BUTTON_JUMP, makeInputFrame, resolveMatchSettings, fixed
 import { PROTOCOL_VERSION, SnapshotStreamDecoder, encodeInput } from '../packages/net/src/protocol.ts';
 import { reconcilePrediction } from '../packages/app/src/prediction-replay.ts';
 import { resyncLocalTickAfterSnapshot } from '../packages/app/src/reconnect-resync.ts';
-import { PredictionSmoother } from '../packages/app/src/prediction-smoothing.ts';
+import { CORRECTION_DECAY_TAU_MS, PredictionSmoother } from '../packages/app/src/prediction-smoothing.ts';
 import { SIM_DT_MS } from '../packages/app/src/loop.ts';
 import { mulberry32 } from './lib/human-analog-controller.mjs';
 
@@ -52,6 +52,8 @@ const JITTER_MS = Number(flags.jitter ?? 0);
 const SECONDS = Number(flags.seconds ?? 90);
 const PORT = Number(flags.port ?? 8311);
 const SEED = Number(flags.seed ?? 1);
+/** Decay time constants to compare on the same frames (--taus=33,66,100). */
+const TAUS_MS = (flags.taus ?? String(CORRECTION_DECAY_TAU_MS)).split(',').map(Number);
 const FRAME_MS = 1000 / 60;
 /** Typical desktop camera scale: 1280x720 draws a 36-unit fighter 41-58px
  * tall (fighter-scale.ts), i.e. ~1.1-1.6 px per world unit. */
@@ -154,13 +156,13 @@ function playOneMatch() {
     const history = new Map();
     const sentAt = new Map();
     const decoder = new SnapshotStreamDecoder();
-    const smoother = new PredictionSmoother();
+    const smoothers = TAUS_MS.map((tau) => new PredictionSmoother(tau));
     let controller = null;
     let alive = false;
     let lastQueueOffset = null;
     // Per-frame accumulators (reset each rendered frame).
     let physX = 0, physY = 0, corrX = 0, corrY = 0;
-    let lastRaw = null, lastSmoothed = null;
+    let lastRaw = null, lastSmoothed = null; // lastSmoothed: one point per tau
     let frameTimer = null;
     let accumulator = 0;
     let lastFrameAt = null;
@@ -194,11 +196,12 @@ function playOneMatch() {
 
     const renderFrame = (dtMs) => {
       const predicted = pos(localSim.getFighter(slot));
-      const smoothed = smoother.apply(predicted, dtMs);
+      const smoothed = smoothers.map((s) => s.apply(predicted, dtMs));
       if (alive && lastRaw) {
         frames.push({
           raw: Math.hypot(predicted.x - lastRaw.x - physX, predicted.y - lastRaw.y - physY),
-          smoothed: Math.hypot(smoothed.x - lastSmoothed.x - physX, smoothed.y - lastSmoothed.y - physY),
+          smoothed: smoothed.map((p, i) => Math.hypot(p.x - lastSmoothed[i].x - physX, p.y - lastSmoothed[i].y - physY)),
+          drawnOffset: smoothed.map((p) => Math.hypot(p.x - predicted.x, p.y - predicted.y)),
           corrected: corrX !== 0 || corrY !== 0,
         });
         aliveMs += dtMs;
@@ -242,7 +245,7 @@ function playOneMatch() {
       reconcilePrediction(localSim, snap.state, history, snap.ackedInputTick, slot, numFighters);
       const afterF = localSim.getFighter(slot);
       const after = pos(afterF);
-      smoother.onReconcile(before, after);
+      for (const s of smoothers) s.onReconcile(before, after);
       corrX += after.x - before.x;
       corrY += after.y - before.y;
 
@@ -350,8 +353,11 @@ function summarise() {
     },
     perFrameVisibleSnap: {
       unsmoothed: distStats(frames.map((f) => f.raw)),
-      smoothed: distStats(frames.map((f) => f.smoothed)),
+      smoothedByTauMs: Object.fromEntries(TAUS_MS.map((tau, i) => [tau, distStats(frames.map((f) => f.smoothed[i]))])),
     },
+    // How far the drawn fighter trails its predicted position: the cost of
+    // a longer decay.
+    drawnOffsetByTauMs: Object.fromEntries(TAUS_MS.map((tau, i) => [tau, distStats(frames.map((f) => f.drawnOffset[i]))])),
   };
 }
 

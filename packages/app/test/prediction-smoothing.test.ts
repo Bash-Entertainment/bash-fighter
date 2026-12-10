@@ -12,13 +12,13 @@ test('a reconcile correction does not move the drawn fighter at the moment it la
   assert.deepEqual(smoother.apply({ x: 4, y: 2 }, 0), { x: 10, y: 0 });
 });
 
-test('the correction eases out exponentially and is almost gone after ~100ms', () => {
+test('the correction eases out exponentially and is almost gone after three time constants', () => {
   const smoother = new PredictionSmoother();
   smoother.onReconcile({ x: 10, y: 0 }, { x: 0, y: 0 });
   const afterOneTau = smoother.apply({ x: 0, y: 0 }, CORRECTION_DECAY_TAU_MS);
   assert.ok(Math.abs(afterOneTau.x - 10 * Math.exp(-1)) < 1e-9);
-  const later = smoother.apply({ x: 0, y: 0 }, 100 - CORRECTION_DECAY_TAU_MS);
-  assert.ok(later.x > 0 && later.x < 0.6, `expected <6% left after 100ms, got ${later.x}`);
+  const later = smoother.apply({ x: 0, y: 0 }, 2 * CORRECTION_DECAY_TAU_MS);
+  assert.ok(later.x > 0 && later.x < 0.6, `expected <6% left after 3 tau, got ${later.x}`);
 });
 
 test('decay is frame-rate independent', () => {
@@ -53,4 +53,12 @@ test('reset clears any pending offset', () => {
   smoother.onReconcile({ x: 5, y: 5 }, { x: 0, y: 0 });
   smoother.reset();
   assert.deepEqual(smoother.apply({ x: 1, y: 2 }, 0), { x: 1, y: 2 });
+});
+
+test('a longer time constant keeps more of the correction', () => {
+  const fast = new PredictionSmoother(33);
+  const slow = new PredictionSmoother(100);
+  fast.onReconcile({ x: 10, y: 0 }, { x: 0, y: 0 });
+  slow.onReconcile({ x: 10, y: 0 }, { x: 0, y: 0 });
+  assert.ok(slow.apply({ x: 0, y: 0 }, 50).x > fast.apply({ x: 0, y: 0 }, 50).x);
 });

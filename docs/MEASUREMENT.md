@@ -1108,7 +1108,7 @@ authoritative state and replays its unacknowledged inputs
 (`reconcilePrediction`). Any gap between where the fighter was drawn before
 and after that replay is a *correction*. Since 2026-12-10 the gap is no longer
 drawn as a jump: `packages/app/src/prediction-smoothing.ts` keeps it as a
-visual offset that decays with a 33 ms time constant (gone within ~100 ms).
+visual offset that decays with a 66 ms time constant (95% gone within ~200 ms).
 Gaps over 100 units (respawn, teleport) snap. The simulation state is never
 touched — only the drawn position of the local fighter.
 
