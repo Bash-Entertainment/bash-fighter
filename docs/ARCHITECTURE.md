@@ -13,15 +13,21 @@ packages/content  character/stage data format + loader/validator.
 packages/render   WebGL2 (PixiJS) rendering. Reads sim state, never mutates it.
 packages/input    device polling/remapping into a per-frame input struct.
 packages/net      client-side wire protocol types + the NetMatch client.
+packages/audio    synthesised sound cues and music. No sim dependency.
 packages/app      glue: game loop, UI shell, menus. The Vite app.
 server/           the authoritative match server (Node + ws).
 ```
 
-The dependency direction only goes one way: `sim` depends on nothing else
-in the repo; `content` depends only on `sim`'s types; `render`, `input`,
-and `net` each depend on `sim` but not on each other; `app` wires all of
-them together. This means a contributor adding a character can work
-entirely inside `packages/content` without reading `sim` internals, and
+The dependency direction only goes one way: `sim`, `audio` and `net`
+depend on nothing else in the repo; `content` and `input` depend only on
+`sim`; `render` depends on `sim` and `content`; `server/` depends on
+`sim`, `content` and `net`; `app` wires all of them together. This is
+enforced by `scripts/test/package-boundaries.test.ts`: an import that
+crosses into a package not allowed there fails the suite. A new edge
+needs a change to that test's `ALLOWED` map and to this paragraph in the
+same PR, with the reason in the description. This means a contributor
+adding a character can work entirely inside `packages/content` without
+reading `sim` internals, and
 `sim` can be unit-tested and hashed in CI without a browser DOM.
 
 Inside `packages/app`, `src/main.ts` is thin wiring only: it builds the
