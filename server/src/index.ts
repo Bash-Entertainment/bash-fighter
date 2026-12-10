@@ -435,7 +435,7 @@ const server = http.createServer((req, res) => {
   res.end('not found');
 });
 
-const wss = new WebSocketServer({ server, path: '/socket' });
+const wss = new WebSocketServer({ server, path: '/socket', maxPayload: 64 * 1024 });
 
   wss.on('connection', (ws) => {
   const conn: ClientConn = {

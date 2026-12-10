@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   encodeInput,
   decodeInput,
+  STICK_MAX,
   encodeSnapshot,
   decodeSnapshot,
   parseClientControl,
@@ -36,6 +37,13 @@ describe('input frame encode/decode', () => {
   test('rejects wrong-length buffers', () => {
     assert.equal(decodeInput(new Uint8Array(3)), null);
     assert.equal(decodeInput(new Uint8Array(INPUT_FRAME_BYTES + 1)), null);
+  });
+
+  test('clamps a hostile out-of-range stick to one unit per axis', () => {
+    const bytes = encodeInput({ tick: 1, buttons: 0, stickX: 2_000_000_000, stickY: -2_000_000_000 });
+    const decoded = decodeInput(bytes);
+    assert.equal(decoded?.stickX, STICK_MAX);
+    assert.equal(decoded?.stickY, -STICK_MAX);
   });
 
   test('rejects a buffer with the wrong tag byte', () => {

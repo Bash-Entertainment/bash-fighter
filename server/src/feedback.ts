@@ -230,6 +230,20 @@ function sendJson(res: ServerResponse, status: number, body: Record<string, unkn
  *  (rather than one module-scope handler) so tests can point it at a
  *  scratch log path and a fake clock instead of touching the real
  *  filesystem/wall clock or production's rate-limit state. */
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+/** In production nginx proxies /api from loopback and sets X-Real-IP, so the
+ *  socket address is the same for every player. Trust the header only when
+ *  the request really came through the local proxy. */
+function clientAddress(req: IncomingMessage): string {
+  const socketAddress = req.socket.remoteAddress ?? 'unknown';
+  const realIp = req.headers['x-real-ip'];
+  if (LOOPBACK.has(socketAddress) && typeof realIp === 'string' && realIp.length > 0 && realIp.length <= 64) {
+    return realIp;
+  }
+  return socketAddress;
+}
+
 export function createFeedbackHandler(options: FeedbackHandlerOptions = {}) {
   const logPath = options.logPath ?? defaultFeedbackLogPath();
   const now = options.now ?? Date.now;
@@ -240,12 +254,8 @@ export function createFeedbackHandler(options: FeedbackHandlerOptions = {}) {
   );
 
   return function handleFeedback(req: IncomingMessage, res: ServerResponse): void {
-    // Used for rate limiting only, per the task brief -- never written to
-    // the log record. req.socket.remoteAddress is whatever Node/the OS
-    // sees (loopback behind any proxy in this deploy, see [[Hetzner
-    // Production Server]]); good enough for "don't let one client spam
-    // this", not meant to be a real per-user identity.
-    const address = req.socket.remoteAddress ?? 'unknown';
+    // Used for rate limiting only, never written to the log record.
+    const address = clientAddress(req);
 
     if (req.method !== 'POST') {
       sendJson(res, 405, { ok: false, error: 'method not allowed' });

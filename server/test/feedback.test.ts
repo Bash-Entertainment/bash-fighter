@@ -249,6 +249,20 @@ test('feedback: rate limits by client address, returns 429, and never logs the a
   });
 });
 
+test('feedback: behind the loopback proxy, clients are limited by X-Real-IP, not as one shared address', async () => {
+  await withServer({ rateLimitMax: 1, rateLimitWindowMs: 10 * 60 * 1000 }, async (baseUrl) => {
+    const submit = (ip: string) =>
+      fetch(`${baseUrl}/api/feedback`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-real-ip': ip },
+        body: JSON.stringify({ comment: 'hello' }),
+      });
+    assert.equal((await submit('203.0.113.1')).status, 200);
+    assert.equal((await submit('203.0.113.2')).status, 200);
+    assert.equal((await submit('203.0.113.1')).status, 429);
+  });
+});
+
 test('feedback: rate limit window expiring allows submissions again', async () => {
   let fakeNow = 1_000_000;
   await withServer({ rateLimitMax: 1, rateLimitWindowMs: 1000, now: () => fakeNow }, async (baseUrl, logPath) => {
