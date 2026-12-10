@@ -19,7 +19,7 @@
 // fix: an honest countdown (falls back to an indeterminate state if the
 // server hasn't told us a deadline yet, never a fake timer), the bots/
 // other-humans explanation, and Start now.
-import { nextGoalLine } from '../personal-best.ts';
+import { nextGoalLine, safeLocalStorage } from '../personal-best.ts';
 import { copyToClipboard } from '../join-link.ts';
 
 export class WaitingScreen {
@@ -184,7 +184,7 @@ export class WaitingScreen {
     this.modeLine.textContent = modeName ?? '';
     this.modeLine.classList.toggle('hidden', !modeName);
     const goal = this.root.querySelector('#waiting-goal') as HTMLDivElement;
-    goal.textContent = modeName && /brawl/i.test(modeName) ? nextGoalLine(window.localStorage) : '';
+    goal.textContent = modeName && /brawl/i.test(modeName) ? nextGoalLine(safeLocalStorage()) : '';
   }
 
   /** countdownTicks is the server's `lobby` message field: ticks (60/s)

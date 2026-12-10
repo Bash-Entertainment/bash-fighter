@@ -379,7 +379,7 @@ export class EffectsLayer {
         seg.g.destroy();
         return false;
       }
-      seg.g.alpha *= 1 - dtMs / seg.lifeMs;
+      seg.g.alpha = 1 - seg.ageMs / seg.lifeMs;
       return true;
     });
 

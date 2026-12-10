@@ -49,6 +49,12 @@ function localPlayerColour(slot: number): string {
   return `#${c.toString(16).padStart(6, '0')}`;
 }
 
+/** Builds the NetMatch for one begin(). main.ts uses the default (a real
+ *  NetMatch); tests pass a fake to control when its init() settles. */
+export type NetMatchFactory = (...args: ConstructorParameters<typeof NetMatch>) => NetMatch;
+
+const newNetMatch: NetMatchFactory = (...args) => new NetMatch(...args);
+
 /** The online-only widgets on top of the shared MatchContext. */
 export interface OnlineMatchContext extends MatchContext {
   spectateChip: SpectateChip;
@@ -108,7 +114,15 @@ export class OnlineMatchFlow {
   private lastEliminationContent: MatchOverlayContent | null = null;
   private spectateStallTimer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private readonly ctx: OnlineMatchContext) {}
+  private readonly ctx: OnlineMatchContext;
+  private readonly createNetMatch: NetMatchFactory;
+
+  // A plain field rather than a constructor parameter property so Node's
+  // type stripping can load this file in a behavioural test (#150).
+  constructor(ctx: OnlineMatchContext, createNetMatch: NetMatchFactory = newNetMatch) {
+    this.ctx = ctx;
+    this.createNetMatch = createNetMatch;
+  }
 
   // requeued: true when this call is a click on "Play again" (elimination
   // overlay, match-end overlay, win screen, timed-brawl end screen, or the
@@ -157,7 +171,7 @@ export class OnlineMatchFlow {
     // slot label for an empty name rather than forcing a placeholder.
     const name = this.ctx.titleScreen.startScreen.playerName;
     const characterId = this.ctx.titleScreen.startScreen.selectedCharacterId;
-    const net = new NetMatch(
+    const net = this.createNetMatch(
       serverUrl(location),
       this.events(),
       this.ctx.audio,
@@ -171,6 +185,18 @@ export class OnlineMatchFlow {
     session.netMatch = net;
     this.ctx.preferences.applyBindings(net.input);
     if (!(await this.ctx.rendererFailure.initWithTimeout(net.init(canvasRoot), 'online match'))) return;
+    if (!session.isCurrent(generation)) {
+      // A newer begin() (online or local) took over while init() was
+      // pending (#150). Its stop()/destroy() of this match ran too early:
+      // init() has since re-attached its window listeners and built a live
+      // renderer. Tear those down again (both calls are safe to repeat) and
+      // never connect. The session only keeps this match if nothing newer
+      // replaced it (a local begin() leaves session.netMatch alone).
+      net.stop();
+      net.renderer.destroy();
+      if (session.netMatch === net) session.netMatch = null;
+      return;
+    }
     net.connect(name, characterId);
     if (this.ctx.isTouchActive()) net.input.setTouchSource(LOCAL_SLOT, this.ctx.touchControls.source);
     this.startHudLoop(generation);
