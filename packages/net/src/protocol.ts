@@ -619,6 +619,14 @@ export function encodeInput(input: WireInput): Uint8Array {
   return new Uint8Array(buf);
 }
 
+/** One full stick deflection in sim fixed-point (1 << 16). The sim never
+ *  produces more, so anything larger on the wire is a hostile client. */
+export const STICK_MAX = 1 << 16;
+
+function clampStick(v: number): number {
+  return v > STICK_MAX ? STICK_MAX : v < -STICK_MAX ? -STICK_MAX : v;
+}
+
 /** Returns null for anything malformed. Callers must treat clients as hostile:
  *  a bad frame closes the connection, it never reaches the sim. */
 export function decodeInput(bytes: Uint8Array): WireInput | null {
@@ -628,8 +636,8 @@ export function decodeInput(bytes: Uint8Array): WireInput | null {
   return {
     tick: view.getUint32(1, true),
     buttons: view.getUint16(5, true),
-    stickX: view.getInt32(7, true),
-    stickY: view.getInt32(11, true),
+    stickX: clampStick(view.getInt32(7, true)),
+    stickY: clampStick(view.getInt32(11, true)),
   };
 }
 

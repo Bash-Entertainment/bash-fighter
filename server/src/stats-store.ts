@@ -173,6 +173,9 @@ export function appendStatsLine(logPath: string, record: StatsRecord): void {
 export interface StatsRecorderOptions {
   logPath?: string;
   now?: () => number;
+  /** Batch /api/title and /api/share writes through a serialized async
+   *  writer instead of appendFileSync so HTTP bursts never block matches. */
+  asyncWrites?: boolean;
 }
 
 export interface StatsRecorder {
@@ -181,6 +184,64 @@ export interface StatsRecorder {
   recordSessionEnd(conn: SessionEndConnLike, match: Match): void;
   recordShare(qa: boolean): void;
   recordTitle(event: TitleBeaconEvent): void;
+  flush(): Promise<void>;
+}
+
+/** FIFO-ordered async line batcher with stdout fallback on write failure. */
+export interface AsyncStatsWriter {
+  enqueue(line: string): void;
+  flush(): Promise<void>;
+}
+
+/** Creates an async line writer that batches queued records via
+ *  fs.promises.appendFile while preserving strict FIFO ordering. */
+export function createAsyncStatsWriter(logPath: string): AsyncStatsWriter {
+  const queue: string[] = [];
+  let draining = false;
+  let dirReady = false;
+  let drainWaiters: Array<() => void> = [];
+
+  async function runDrain(): Promise<void> {
+    try {
+      while (queue.length > 0) {
+        const batch = queue.splice(0, queue.length);
+        const payload = batch.join('\n') + '\n';
+        try {
+          if (!dirReady) {
+            await fs.promises.mkdir(path.dirname(logPath), { recursive: true });
+            dirReady = true;
+          }
+          await fs.promises.appendFile(logPath, payload);
+        } catch (err) {
+          console.log(`[stats] failed to write ${logPath}, falling back to stdout: ${(err as Error).message}`);
+          for (const line of batch) {
+            console.log(`[stats:fallback] ${line}`);
+          }
+        }
+      }
+    } finally {
+      draining = false;
+      const waiters = drainWaiters;
+      drainWaiters = [];
+      for (const resolve of waiters) resolve();
+    }
+  }
+
+  return {
+    enqueue(line: string): void {
+      queue.push(line);
+      if (!draining) {
+        draining = true;
+        void runDrain();
+      }
+    },
+    flush(): Promise<void> {
+      if (!draining && queue.length === 0) return Promise.resolve();
+      return new Promise((resolve) => {
+        drainWaiters.push(resolve);
+      });
+    },
+  };
 }
 
 /** One title-screen beacon from the client (packages/app/src/title-beacon.ts),
@@ -229,6 +290,15 @@ export interface StoredShareRecord {
 export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRecorder {
   const logPath = options.logPath ?? defaultStatsLogPath();
   const now = options.now ?? Date.now;
+  const asyncWriter = options.asyncWrites ? createAsyncStatsWriter(logPath) : null;
+
+  function appendBeaconRecord(record: StatsRecord): void {
+    if (asyncWriter) {
+      asyncWriter.enqueue(JSON.stringify(record));
+    } else {
+      appendStatsLine(logPath, record);
+    }
+  }
 
   return {
     logPath,
@@ -248,11 +318,14 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
     },
     recordShare(qa: boolean): void {
       const record: StoredShareRecord = { type: 'share', ts: new Date(now()).toISOString(), qa };
-      appendStatsLine(logPath, record);
+      appendBeaconRecord(record);
     },
     recordTitle(event: TitleBeaconEvent): void {
       const record: StoredTitleRecord = { type: 'title', ts: new Date(now()).toISOString(), ...event };
-      appendStatsLine(logPath, record);
+      appendBeaconRecord(record);
+    },
+    flush(): Promise<void> {
+      return asyncWriter ? asyncWriter.flush() : Promise.resolve();
     },
   };
 
