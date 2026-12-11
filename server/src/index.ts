@@ -32,6 +32,7 @@ import type { ClientConn, PendingSessionEnd } from './client-conn.ts';
 import type { HandlerDeps } from './handlers/deps.ts';
 import { handleResume } from './handlers/resume.ts';
 import { handleSpectateHello } from './handlers/spectate.ts';
+import { retireIncumbentConn, stashOrEmitSessionEnd } from './session-end-stash.ts';
 
 export interface ServerOptions {
   port?: number;
@@ -488,25 +489,7 @@ const wss = new WebSocketServer({ server, path: '/socket', maxPayload: 64 * 1024
     // now, so it must never call markDisconnected again.
     const hadLiveSeat = conn.match && !conn.spectating && conn.slot >= 0 && !conn.superseded;
     if (hadLiveSeat && conn.match) {
-      // Telemetry for this seat's stay is emitted exactly once for the
-      // whole match, not on every close: if the match is already over
-      // there is no more grace window to wait out, so this really is the
-      // end of the stay and we emit immediately; otherwise stash the
-      // telemetry context and let the match's own grace timer (via
-      // onSeatGraceExpired) or a later match end (via onMatchEnd) decide
-      // when the stay is genuinely over -- a resume in between adopts the
-      // stash and cancels this pending emission. See pendingSessionEnds
-      // docs above.
-      if (conn.match.phase === 'ended') {
-        emitSessionEndOnce(conn, conn.match);
-      } else {
-        pendingSessionEnds.set(seatKey(conn.match.id, conn.slot), {
-          profile: conn.profile,
-          lastReport: conn.lastReport,
-          reconnectCount: conn.reconnectCount,
-          requeuedAtJoin: conn.requeuedAtJoin,
-        });
-      }
+      stashOrEmitSessionEnd({ pendingSessionEnds, seatKey, emitSessionEndOnce }, conn);
       // Always mark the seat disconnected in the match's own bookkeeping,
       // even when we emitted immediately above -- resume tokens are only
       // reclaimable (Match.reclaimSeat) once seat.connected is false, and
@@ -580,30 +563,17 @@ function findIncumbentConn(matchId: string, slot: number): ClientConn | undefine
  *  releases its grip on the seat via the normal markDisconnected path, and
  *  removes it from bookkeeping so it can't be found again. */
 function retireConn(conn: ClientConn): void {
-  conn.superseded = true;
-  if (conn.match && !conn.spectating && conn.slot >= 0) {
-    conn.match.markDisconnected(conn.slot);
-  }
-  clients.delete(conn.id);
-  // 2026-09-10: removeAllListeners() below strips the socket's 'close'
-  // handler, which is the only place that otherwise deletes conn.id from
-  // watcherSet(match.id) -- so without this explicit delete, every
-  // resumed/reconnected connection leaked its old id into the watcher set
-  // forever. onSnapshot's `clients.get(cid)` guard means a leaked id never
-  // crashes anything, but it does mean the reported watcher count (and
-  // the isAbandonedByHumans/teardown logic that reads it) can overcount
-  // real, currently-connected watchers by every stale id an old match's
-  // reconnects left behind. Delete it here, before the listeners are gone.
-  if (conn.match) {
-    watcherSet(conn.match.id).delete(conn.id);
-    syncWatcherCount(conn.match);
-  }
-  try {
-    conn.ws.removeAllListeners();
-    conn.ws.terminate();
-  } catch {
-    // best-effort cleanup of an already-dead socket
-  }
+  retireIncumbentConn(
+    {
+      pendingSessionEnds,
+      seatKey,
+      emitSessionEndOnce,
+      clients,
+      watcherSet,
+      syncWatcherCount,
+    },
+    conn,
+  );
 }
 
 // Everything the hello handlers in ./handlers/ need from this module,
