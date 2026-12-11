@@ -24,7 +24,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { OnlineMatchFlow, type OnlineMatchContext } from '../src/flow/online-match.ts';
 import { MatchSession } from '../src/flow/match-session.ts';
-import { createRendererFailureHandling } from '../src/flow/renderer-failure.ts';
+import { createRendererFailureHandling, RENDERER_INIT_TIMEOUT_MS } from '../src/flow/renderer-failure.ts';
 import type { NetMatch } from '../src/net-match.ts';
 import type { MatchOverlay } from '../src/ui/match-overlay.ts';
 
@@ -32,10 +32,12 @@ class FakeNetMatch {
   readonly input = {};
   connectCalls = 0;
   stopCalls = 0;
+  destroyCalls = 0;
   listenersAttached = false;
   rendererLive = false;
   readonly renderer = {
     destroy: (): void => {
+      this.destroyCalls += 1;
       this.rendererLive = false;
     },
   };
@@ -67,8 +69,10 @@ function noopWidget(): never {
   return new Proxy({}, { get: (_target, key) => (key === 'then' ? undefined : () => undefined) }) as never;
 }
 
-function fakeContext(session: MatchSession): OnlineMatchContext {
-  const matchOverlay = { show: () => undefined, hide: () => undefined } as unknown as MatchOverlay;
+/** `overlayShows` collects everything put on the match overlay, so a test
+ *  can tell whether the renderer-failure "Reload" overlay went up. */
+function fakeContext(session: MatchSession, overlayShows: unknown[] = []): OnlineMatchContext {
+  const matchOverlay = { show: (content: unknown) => { overlayShows.push(content); }, hide: () => undefined } as unknown as MatchOverlay;
   return {
     session,
     canvasRoot: { innerHTML: '' } as HTMLDivElement,
@@ -164,3 +168,70 @@ test('LocalMatchFlow.begin() checks its generation after init and tears a supers
   assert.match(guard, /if \(session\.match === localMatch\) session\.match = null;/);
   assert.match(guard, /return;\s*\}\s*$/);
 });
+
+/** A promise the test settles by hand: resolve, reject, or neither (to let
+ *  initWithTimeout's own timer fire). */
+function deferred(): { promise: Promise<void>; resolve: () => void; reject: (e: Error) => void } {
+  let resolve!: () => void;
+  let reject!: (e: Error) => void;
+  const promise = new Promise<void>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+
+// #194: the same race as above, but the superseded match's init() FAILS
+// (rejects, or never settles and hits initWithTimeout's 8 s timeout). That
+// failure must not put the "The game stopped drawing / Reload" overlay over
+// the newer match, and the stale match must still be torn down.
+for (const how of ['rejects', 'times out'] as const) {
+  test(`a superseded begin() whose NetMatch init ${how} shows no failure overlay and still tears that match down (#194)`, (t) => withBrowserGlobals(async () => {
+    const errors = t.mock.method(console, 'error', () => undefined);
+    if (how === 'times out') t.mock.timers.enable({ apis: ['setTimeout'] });
+    const firstInit = deferred();
+    const first = new FakeNetMatch(firstInit.promise);
+    const second = new FakeNetMatch(Promise.resolve());
+    const queue = [first, second];
+    const session = new MatchSession();
+    const overlayShows: unknown[] = [];
+    const flow = new OnlineMatchFlow(fakeContext(session, overlayShows), () => queue.shift() as unknown as NetMatch);
+
+    const firstBegin = flow.begin();
+    await flow.begin(true);
+    assert.equal(second.connectCalls, 1, 'the current match connects');
+    // The second begin() already stopped/destroyed the first once, too early.
+    const stopsBefore = first.stopCalls;
+    const destroysBefore = first.destroyCalls;
+
+    if (how === 'rejects') firstInit.reject(new Error('WebGL context refused'));
+    else t.mock.timers.tick(RENDERER_INIT_TIMEOUT_MS);
+    await firstBegin;
+
+    assert.deepEqual(overlayShows, [], 'no renderer-failure overlay over the newer match');
+    assert.equal(errors.mock.callCount(), 1, 'the stale failure is still logged');
+    assert.equal(first.connectCalls, 0, 'the superseded match never connects');
+    assert.equal(first.stopCalls, stopsBefore + 1, 'the superseded match is stopped again after its init settled');
+    assert.equal(first.destroyCalls, destroysBefore + 1, 'and its renderer destroyed again');
+    assert.equal(session.netMatch, second as unknown as NetMatch, 'the newer match keeps the session');
+    assert.equal(second.stopCalls, 0, 'the newer match is left alone');
+    assert.equal(second.destroyCalls, 0);
+    assert.equal(second.connectCalls, 1);
+  }));
+}
+
+test('the CURRENT match whose NetMatch init fails still shows the renderer-failure overlay and does not connect (#194 control)', (t) => withBrowserGlobals(async () => {
+  const errors = t.mock.method(console, 'error', () => undefined);
+  const init = deferred();
+  const only = new FakeNetMatch(init.promise);
+  const session = new MatchSession();
+  const overlayShows: unknown[] = [];
+  const flow = new OnlineMatchFlow(fakeContext(session, overlayShows), () => only as unknown as NetMatch);
+
+  const begin = flow.begin();
+  init.reject(new Error('WebGL context refused'));
+  await begin;
+
+  assert.equal(overlayShows.length, 1, 'the Reload overlay is shown for the match the player is actually waiting on');
+  assert.equal(errors.mock.callCount(), 1);
+  assert.equal(only.connectCalls, 0, 'a match whose renderer never came up does not connect');
+  assert.equal(only.stopCalls, 0, 'and is not torn down here: it is still the current match');
+  assert.equal(session.netMatch, only as unknown as NetMatch);
+}));
