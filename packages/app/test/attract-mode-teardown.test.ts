@@ -57,7 +57,14 @@ test('a renderer that fails to initialise says so instead of showing a black scr
 });
 
 test('both match start paths go through the timed init and bail on failure', () => {
-  assert.match(ONLINE, /initWithTimeout\(net\.init\(canvasRoot\), 'online match'\)\)\) return;/);
+  // Online (#194): the result is stored so the superseded-match teardown
+  // (#150) runs first, whether init succeeded or failed; a failed init of
+  // the current match still bails before connect().
+  assert.match(ONLINE, /const ok = await this\.ctx\.rendererFailure\.initWithTimeout\(\s*net\.init\(canvasRoot\),\s*'online match',/);
+  const initAt = ONLINE.indexOf('const ok = await this.ctx.rendererFailure.initWithTimeout(');
+  const bailAt = ONLINE.indexOf('if (!ok) return;', initAt);
+  assert.ok(bailAt > initAt, 'a failed online init must bail');
+  assert.ok(ONLINE.indexOf('net.connect(', initAt) > bailAt, 'and must do so before connecting');
   assert.match(LOCAL, /initWithTimeout\(localMatch\.init\(canvasRoot\), 'local match'\)\)\) return;/);
 });
 
@@ -65,7 +72,9 @@ test('an init that never settles is treated as a failure, not waited on forever'
   const fn = RENDERER_FAILURE.slice(RENDERER_FAILURE.indexOf('async function initWithTimeout'));
   const body = fn.slice(0, 900);
   assert.match(body, /Promise\.race/);
-  assert.match(body, /onRendererInitFailed\(where, error\)/);
+  // The overlay is skipped only for a caller that says it is no longer
+  // current (#194); with no predicate every failure still shows it.
+  assert.match(body, /onRendererInitFailed\(where, error, isCurrent === undefined \|\| isCurrent\(\)\)/);
   assert.match(body, /clearTimeout\(timer\)/);
   assert.match(RENDERER_FAILURE, /const RENDERER_INIT_TIMEOUT_MS = 8000;/);
 });

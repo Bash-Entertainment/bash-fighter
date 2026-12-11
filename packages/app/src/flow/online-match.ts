@@ -180,7 +180,11 @@ export class OnlineMatchFlow {
     );
     session.netMatch = net;
     this.ctx.preferences.applyBindings(net.input);
-    if (!(await this.ctx.rendererFailure.initWithTimeout(net.init(canvasRoot), 'online match'))) return;
+    const ok = await this.ctx.rendererFailure.initWithTimeout(
+      net.init(canvasRoot),
+      'online match',
+      () => session.isCurrent(generation),
+    );
     if (!session.isCurrent(generation)) {
       // A newer begin() (online or local) took over while init() was
       // pending (#150). Its stop()/destroy() of this match ran too early:
@@ -188,11 +192,15 @@ export class OnlineMatchFlow {
       // renderer. Tear those down again (both calls are safe to repeat) and
       // never connect. The session only keeps this match if nothing newer
       // replaced it (a local begin() leaves session.netMatch alone).
+      // This runs before the `ok` check on purpose (#194): a superseded init
+      // that FAILED (rejected or timed out) is torn down the same way, and
+      // initWithTimeout showed no failure overlay for it.
       net.stop();
       net.renderer.destroy();
       if (session.netMatch === net) session.netMatch = null;
       return;
     }
+    if (!ok) return;
     net.connect(name, characterId);
     if (this.ctx.isTouchActive()) net.input.setTouchSource(LOCAL_SLOT, this.ctx.touchControls.source);
     this.startHudLoop(generation);

@@ -18,8 +18,11 @@ export interface RendererFailureEvents {
 export interface RendererFailureHandling {
   events: RendererFailureEvents;
   /** Resolves true once the renderer is ready, false (after showing the
-   * Reload overlay) if init rejected or never settled. */
-  initWithTimeout(init: Promise<void>, where: string): Promise<boolean>;
+   * Reload overlay) if init rejected or never settled. `isCurrent`, if
+   * given, is asked at failure time: a match that is no longer current
+   * (superseded while its init was pending) still logs but shows no
+   * overlay over the newer match (#194). */
+  initWithTimeout(init: Promise<void>, where: string, isCurrent?: () => boolean): Promise<boolean>;
 }
 
 /** One shared context-lost overlay for the online (NetMatch) and local
@@ -86,14 +89,17 @@ export function createRendererFailureHandling(matchOverlay: MatchOverlay): Rende
   // start and the player was left looking at an empty #canvas-root -- a
   // black screen with no canvas in it, no event to catch and nothing said.
   // Observed on production 2026-09-14. Same overlay, same honest Reload.
-  function onRendererInitFailed(where: string, error: unknown): void {
+  // showOverlay is false only for a superseded match's init (#194): its
+  // failure is logged, but the overlay would land on the newer match.
+  function onRendererInitFailed(where: string, error: unknown, showOverlay: boolean): void {
     console.error(`renderer init failed (${where})`, error);
+    if (!showOverlay) return;
     if (contextLostOverlayShowing) return;
     contextLostOverlayShowing = true;
     showContextLostOverlay();
   }
 
-  async function initWithTimeout(init: Promise<void>, where: string): Promise<boolean> {
+  async function initWithTimeout(init: Promise<void>, where: string, isCurrent?: () => boolean): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(
@@ -105,7 +111,7 @@ export function createRendererFailureHandling(matchOverlay: MatchOverlay): Rende
       await Promise.race([init, timeout]);
       return true;
     } catch (error) {
-      onRendererInitFailed(where, error);
+      onRendererInitFailed(where, error, isCurrent === undefined || isCurrent());
       return false;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
