@@ -562,6 +562,12 @@ export function buildSessionReportMessage(input: {
   renderResolution?: number;
   /** See SessionReportMessage.resolutionDowngrades. Same convention. */
   resolutionDowngrades?: number;
+  /** See SessionReportMessage.predictionCorrectionCount. Same convention. */
+  predictionCorrectionCount?: number;
+  /** See SessionReportMessage.predictionCorrectionMaxUnits. Same convention. */
+  predictionCorrectionMaxUnits?: number;
+  /** See SessionReportMessage.inputAckRttMedianMs. Null/absent before any sample. */
+  inputAckRttMedianMs?: number | null;
 }): SessionReportMessage {
   const msg: SessionReportMessage = {
     t: 'sessionReport',
@@ -600,6 +606,9 @@ export function buildSessionReportMessage(input: {
   if (input.hiddenMs !== undefined) msg.hiddenMs = input.hiddenMs;
   if (input.renderResolution !== undefined) msg.renderResolution = input.renderResolution;
   if (input.resolutionDowngrades !== undefined) msg.resolutionDowngrades = input.resolutionDowngrades;
+  if (input.predictionCorrectionCount !== undefined) msg.predictionCorrectionCount = input.predictionCorrectionCount;
+  if (input.predictionCorrectionMaxUnits !== undefined) msg.predictionCorrectionMaxUnits = input.predictionCorrectionMaxUnits;
+  if (typeof input.inputAckRttMedianMs === 'number') msg.inputAckRttMedianMs = input.inputAckRttMedianMs;
   return msg;
 }
 

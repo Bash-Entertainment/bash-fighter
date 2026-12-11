@@ -725,3 +725,31 @@ test('sessionReport: still validates with neither renderResolution nor resolutio
   assert.equal('resolutionDowngrades' in msg, false);
 });
 
+
+// 2026-12-10. Prediction-quality telemetry (packages/app/src/prediction-telemetry.ts):
+// clamped like every other count, dropped when not a finite number, and a
+// report without them (older client) still validates.
+test('sessionReport: prediction correction and input-ack RTT fields are clamped, dropped when invalid', () => {
+  const sessionReportWith = (extra: Record<string, unknown>) =>
+    JSON.stringify({ t: 'sessionReport', firstInputMs: 100, inputTicks: 10, frameMedianMs: 16, frameP95Ms: 20, ...extra });
+  const kept = parseClientControl(
+    sessionReportWith({ predictionCorrectionCount: 12, predictionCorrectionMaxUnits: 41.26, inputAckRttMedianMs: 137.4 }),
+  ) as SessionReportMessage;
+  assert.equal(kept.predictionCorrectionCount, 12);
+  assert.equal(kept.predictionCorrectionMaxUnits, 41.3);
+  assert.equal(kept.inputAckRttMedianMs, 137);
+
+  const clamped = parseClientControl(
+    sessionReportWith({ predictionCorrectionCount: -3, predictionCorrectionMaxUnits: 1e12, inputAckRttMedianMs: 1e9 }),
+  ) as SessionReportMessage;
+  assert.equal(clamped.predictionCorrectionCount, 0);
+  assert.equal(clamped.predictionCorrectionMaxUnits, 1_000_000);
+  assert.equal(clamped.inputAckRttMedianMs, 60_000);
+
+  const dropped = parseClientControl(
+    sessionReportWith({ predictionCorrectionCount: 'lots', predictionCorrectionMaxUnits: null, inputAckRttMedianMs: Number.NaN }),
+  ) as SessionReportMessage;
+  assert.equal('predictionCorrectionCount' in dropped, false);
+  assert.equal('predictionCorrectionMaxUnits' in dropped, false);
+  assert.equal('inputAckRttMedianMs' in dropped, false);
+});

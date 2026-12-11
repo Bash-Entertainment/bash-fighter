@@ -35,6 +35,8 @@ import {
 import { currentArenaBounds, previewArenaBounds } from './arena-preview.ts';
 import { resyncLocalTickAfterSnapshot } from './reconnect-resync.ts';
 import { reconcilePrediction } from './prediction-replay.ts';
+import { PredictionSmoother, lifeChanged, type FighterLife } from './prediction-smoothing.ts';
+import { PredictionCorrectionTracker, InputAckRttTracker } from './prediction-telemetry.ts';
 import { getMatchesPlayed, recordMatchPlayed } from './matches-played.ts';
 import { loadResumeToken, saveResumeToken } from './net/resume-token.ts';
 import { lerp, snapshotToRenderFighter } from './net/snapshot-to-render.ts';
@@ -340,6 +342,16 @@ export class NetMatch {
   // transitions (2026-09-15, see docs/MEASUREMENT.md "Slow-frame
   // attribution").
   private slowFrameTracker = new SlowFrameTracker();
+  // Prediction quality for sessionReport (prediction-telemetry.ts). Reset
+  // per match alongside the other trackers.
+  private predictionCorrections = new PredictionCorrectionTracker();
+  private inputAckRtt = new InputAckRttTracker();
+  // Eases the local fighter's drawn position across reconcile corrections
+  // (prediction-smoothing.ts). Presentation only: never touches localSim.
+  private readonly predictionSmoother = new PredictionSmoother();
+  // Local fighter's life state at the last reconcile, to catch a respawn
+  // that happened between two snapshots.
+  private lastReconciledLife: FighterLife | null = null;
   // Wall-clock time an elimination/match-transition effect was last
   // queued, for SlowFrameTracker's transitionRecent check. null means
   // "none yet this match".
@@ -477,6 +489,9 @@ export class NetMatch {
       hiddenMs: this.frameTimeTracker.getHiddenMs(),
       renderResolution: this.renderer?.currentResolution,
       resolutionDowngrades: this.renderer?.adaptiveResolutionCounters.downgrades,
+      predictionCorrectionCount: this.predictionCorrections.getCount(),
+      predictionCorrectionMaxUnits: this.predictionCorrections.getMaxUnits(),
+      inputAckRttMedianMs: this.inputAckRtt.getMedianMs(),
     });
     ws.send(JSON.stringify(report));
   }
@@ -852,6 +867,10 @@ export class NetMatch {
     this.networkHitchTracker = new NetworkHitchTracker();
     this.visibilityChangedAtMs = null;
     this.slowFrameTracker = new SlowFrameTracker();
+    this.predictionCorrections = new PredictionCorrectionTracker();
+    this.inputAckRtt = new InputAckRttTracker();
+    this.predictionSmoother.reset();
+    this.lastReconciledLife = null;
     this.lastTransitionEffectAtMs = null;
     this.contextLostCount = 0;
     this.renderStalled = false;
@@ -927,6 +946,7 @@ export class NetMatch {
             stickY: local.stickY,
           }),
         );
+        this.inputAckRtt.onInputSent(this.localTick, performance.now());
       }
     }
     // Only the local fighter is predicted; every other slot advances with
@@ -1061,7 +1081,26 @@ export class NetMatch {
     // match clock (both read localTick) in step with the server.
     this.localTick = resyncLocalTickAfterSnapshot(this.localTick, snap.tick);
     const slot = !this.spectating && this.mySlot >= 0 ? this.mySlot : -1;
+    if (slot < 0) {
+      reconcilePrediction(this.localSim, snap.state, this.inputHistory, snap.ackedInputTick, slot, this.numFighters);
+      return;
+    }
+    const before = this.localSim.getFighter(slot);
     reconcilePrediction(this.localSim, snap.state, this.inputHistory, snap.ackedInputTick, slot, this.numFighters);
+    const after = this.localSim.getFighter(slot);
+    const beforePos = { x: fx.toFloat(before.posX), y: fx.toFloat(before.posY) };
+    const afterPos = { x: fx.toFloat(after.posX), y: fx.toFloat(after.posY) };
+    // A KO, respawn or elimination moves the fighter to a new life: draw it
+    // there at once instead of gliding across the stage.
+    const newLife = lifeChanged(before, after) || (this.lastReconciledLife !== null && lifeChanged(this.lastReconciledLife, after));
+    this.lastReconciledLife = after;
+    if (newLife) {
+      this.predictionSmoother.reset();
+    } else {
+      this.predictionSmoother.onReconcile(beforePos, afterPos);
+      this.predictionCorrections.record(Math.hypot(afterPos.x - beforePos.x, afterPos.y - beforePos.y));
+    }
+    this.inputAckRtt.onSnapshotAck(snap.ackedInputTick, this.currSnapAt);
   }
 
   /** FighterSnapshots for the HUD -- same shape as Match.currentSnapshots()
@@ -1247,9 +1286,12 @@ export class NetMatch {
     }
 
     // Local fighter: predicted position from localSim overrides the
-    // interpolated/authoritative one above.
+    // interpolated/authoritative one above, drawn with any recent
+    // reconcile correction still easing out.
     if (!this.spectating && this.mySlot >= 0) {
-      fighters[this.mySlot] = snapshotToRenderFighter(this.localSim.getFighter(this.mySlot));
+      const predicted = snapshotToRenderFighter(this.localSim.getFighter(this.mySlot));
+      const drawn = this.predictionSmoother.apply(predicted, frameDeltaMs ?? 0);
+      fighters[this.mySlot] = { ...predicted, x: drawn.x, y: drawn.y };
     }
 
     // Items/hazards: read straight from renderSim's decoded snapshot, no

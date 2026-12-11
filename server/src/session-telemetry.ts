@@ -199,6 +199,11 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
       // ended the session at. Same "?? null means not tracked" convention.
       renderResolution: report?.renderResolution ?? null,
       resolutionDowngrades: report?.resolutionDowngrades ?? null,
+      // Prediction quality (2026-12-10, see docs/MEASUREMENT.md
+      // "Prediction corrections"). Same "?? null means not tracked" convention.
+      predictionCorrectionCount: report?.predictionCorrectionCount ?? null,
+      predictionCorrectionMaxUnits: report?.predictionCorrectionMaxUnits ?? null,
+      inputAckRttMedianMs: report?.inputAckRttMedianMs ?? null,
       matchAgeAtLeaveSec: derived.matchAgeAtLeaveSec,
       activePlayMs: derived.activePlayMs,
       spectatingMs: derived.spectatingMs,

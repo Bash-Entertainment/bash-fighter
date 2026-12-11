@@ -496,3 +496,34 @@ test('[sessionEnd]: renderResolution and resolutionDowngrades log through when p
   assert.equal(absentRecord.renderResolution, null);
   assert.equal(absentRecord.resolutionDowngrades, null);
 });
+
+// 2026-12-10. Prediction-quality telemetry carries through into [sessionEnd]
+// and stays null for an older client that does not send it.
+test('[sessionEnd]: prediction correction fields and input-ack RTT log through when present, null when absent', () => {
+  const report = parseClientControl(
+    JSON.stringify({
+      t: 'sessionReport',
+      firstInputMs: 100,
+      inputTicks: 5,
+      frameMedianMs: 16,
+      frameP95Ms: 20,
+      predictionCorrectionCount: 4,
+      predictionCorrectionMaxUnits: 22.1,
+      inputAckRttMedianMs: 137,
+    }),
+  ) as SessionReportMessage;
+  const lines = captureLogs(() => logSessionEnd(fakeConn({ slot: 0, lastReport: report }), realMatch()));
+  const record = JSON.parse(lines.find((l) => l.startsWith('[sessionEnd]'))!.slice('[sessionEnd] '.length));
+  assert.equal(record.predictionCorrectionCount, 4);
+  assert.equal(record.predictionCorrectionMaxUnits, 22.1);
+  assert.equal(record.inputAckRttMedianMs, 137);
+
+  const oldReport = parseClientControl(
+    JSON.stringify({ t: 'sessionReport', firstInputMs: 100, inputTicks: 5, frameMedianMs: 16, frameP95Ms: 20 }),
+  ) as SessionReportMessage;
+  const oldLines = captureLogs(() => logSessionEnd(fakeConn({ slot: 0, lastReport: oldReport }), realMatch()));
+  const oldRecord = JSON.parse(oldLines.find((l) => l.startsWith('[sessionEnd]'))!.slice('[sessionEnd] '.length));
+  assert.equal(oldRecord.predictionCorrectionCount, null);
+  assert.equal(oldRecord.predictionCorrectionMaxUnits, null);
+  assert.equal(oldRecord.inputAckRttMedianMs, null);
+});
