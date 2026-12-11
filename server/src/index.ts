@@ -21,12 +21,13 @@ import {
   type SessionReportMessage,
 } from '@bash-fighter/net/src/protocol.ts';
 import { logSessionEnd } from './session-telemetry.ts';
-import { createStatsRecorder, parseTitleBeacon } from './stats-store.ts';
+import { createStatsRecorder } from './stats-store.ts';
 import { RoomManager, DEFAULT_CAPACITY, DEFAULT_MINIMUM } from './rooms.ts';
 import { tickMetricsSnapshot } from './tick-metrics.ts';
 import { modeDisplayName } from './mode-rotation.ts';
 import { SNAPSHOT_EVERY_N_TICKS, type Match } from './match.ts';
 import { createFeedbackHandler } from './feedback.ts';
+import { createShareClickHandler, createTitleBeaconHandler } from './beacon-handlers.ts';
 import { allowPortalOrigin } from './portal-cors.ts';
 import type { ClientConn, PendingSessionEnd } from './client-conn.ts';
 import type { HandlerDeps } from './handlers/deps.ts';
@@ -335,53 +336,11 @@ const manager = new RoomManager(makeEventsFor, CAPACITY, MINIMUM);
 // HTTP route reads this; it exists purely so scripts/stats-report.mjs
 // (run over SSH on the production box) can report real, restart-
 // surviving numbers. See docs/MEASUREMENT.md.
-const statsRecorder = createStatsRecorder();
+const statsRecorder = createStatsRecorder({ asyncWrites: true });
 
 const feedbackHandler = createFeedbackHandler();
-
-/** Counts end-screen "Share result" clicks; the body is only {qa}. */
-function handleShareClick(req: http.IncomingMessage, res: http.ServerResponse): void {
-  if (req.method !== 'POST') {
-    res.writeHead(405).end();
-    return;
-  }
-  let body = '';
-  req.on('data', (chunk: Buffer) => {
-    if (body.length < 256) body += chunk.toString('utf8');
-  });
-  req.on('end', () => {
-    let qa = false;
-    try {
-      qa = (JSON.parse(body) as { qa?: unknown }).qa === true;
-    } catch {
-      // A malformed body still counts as a click.
-    }
-    statsRecorder.recordShare(qa);
-    res.writeHead(204).end();
-  });
-}
-
-/** Title-screen view/play beacon; see stats-store.ts parseTitleBeacon. */
-function handleTitleBeacon(req: http.IncomingMessage, res: http.ServerResponse): void {
-  if (req.method !== 'POST') {
-    res.writeHead(405).end();
-    return;
-  }
-  let body = '';
-  req.on('data', (chunk: Buffer) => {
-    if (body.length < 512) body += chunk.toString('utf8');
-  });
-  req.on('end', () => {
-    let parsed = null;
-    try {
-      parsed = parseTitleBeacon(JSON.parse(body));
-    } catch {
-      parsed = null;
-    }
-    if (parsed) statsRecorder.recordTitle(parsed);
-    res.writeHead(204).end();
-  });
-}
+const handleShareClick = createShareClickHandler(statsRecorder);
+const handleTitleBeacon = createTitleBeaconHandler(statsRecorder);
 
 const server = http.createServer((req, res) => {
   if (req.url === '/api/feedback') {
