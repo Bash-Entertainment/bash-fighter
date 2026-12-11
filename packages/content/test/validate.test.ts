@@ -129,6 +129,23 @@ describe('validateCharacter: error cases', () => {
     bad.moves = [];
     assert.throws(() => assertValidCharacter(bad), /invalid character data/);
   });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on hitbox fixed-point fields', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, 0.5]) {
+      for (const field of ['width', 'height', 'damage', 'baseKnockback', 'knockbackGrowth'] as const) {
+        const bad = clone();
+        const activeWindow = bad.moves[0]!.windows.find((w: { kind: string }) => w.kind === 'active') as unknown as {
+          hitboxes: Record<string, unknown>[];
+        };
+        activeWindow.hitboxes[0]![field] = badVal;
+        const errors = validateCharacter(bad);
+        assert.ok(
+          errors.some((e) => e.path.endsWith(`.${field}`)),
+          `expected path ending in .${field} for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
+  });
 });
 
 describe('validateItemSet: the shipped item set', () => {
@@ -155,6 +172,20 @@ describe('validateItemSet: error cases', () => {
     const errors = validateItemSet(bad);
     assert.ok(errors.some((e) => e.message.startsWith('duplicate item id')));
   });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on item fixed-point fields', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, 0.5]) {
+      for (const field of ['boxWidth', 'boxHeight', 'damage', 'baseKnockback', 'knockbackGrowth'] as const) {
+        const bad = JSON.parse(JSON.stringify(BASH_FIGHTER_ITEM_SET));
+        bad[0][field] = badVal;
+        const errors = validateItemSet(bad);
+        assert.ok(
+          errors.some((e) => e.path.endsWith(`.${field}`)),
+          `expected path ending in .${field} for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
+  });
 });
 
 describe('validateHazardConfig: the shipped hazard', () => {
@@ -170,6 +201,19 @@ describe('validateHazardConfig: the shipped hazard', () => {
     const bad = { ...BASH_FIGHTER_HAZARD, spawnIntervalMinTicks: 999999 };
     const errors = validateHazardConfig(bad);
     assert.ok(errors.some((e) => e.path.includes('spawnInterval')));
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on hazard fixed-point fields', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, 0.5]) {
+      for (const field of ['boxWidth', 'boxHeight', 'damage', 'baseKnockback', 'knockbackGrowth'] as const) {
+        const bad = { ...JSON.parse(JSON.stringify(BASH_FIGHTER_HAZARD)), [field]: badVal };
+        const errors = validateHazardConfig(bad);
+        assert.ok(
+          errors.some((e) => e.path === field),
+          `expected path === ${field} for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
   });
 });
 
