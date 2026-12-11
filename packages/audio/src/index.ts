@@ -45,6 +45,14 @@ const MUTE_STORAGE_KEY = 'bashfighter.audio.muted';
 // muting and un-muting never clobbers a player's chosen volume level.
 const VOLUME_STORAGE_KEY = 'bashfighter.audio.volume';
 const DEFAULT_VOLUME = 1;
+
+/** Parses a stored volume string, ignoring blank/non-finite values and clamping to 0..1. */
+export function parseStoredVolume(raw: string | null): number {
+  if (raw === null || raw.trim() === '') return DEFAULT_VOLUME;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return DEFAULT_VOLUME;
+  return Math.max(0, Math.min(1, parsed));
+}
 // Hard cap across *all* voices (synth + buffer-backed): a 20-fighter FFA
 // must never sound like a wall of noise. Bursty arrival (many hits in
 // one tick) drops the newest-over-cap voices rather than stealing older
@@ -262,11 +270,7 @@ export class AudioManager {
     this.muted = storedMuted;
     let storedVolume = DEFAULT_VOLUME;
     try {
-      const raw = localStorage.getItem(VOLUME_STORAGE_KEY);
-      if (raw !== null) {
-        const parsed = Number(raw);
-        if (Number.isFinite(parsed)) storedVolume = Math.max(0, Math.min(1, parsed));
-      }
+      storedVolume = parseStoredVolume(localStorage.getItem(VOLUME_STORAGE_KEY));
     } catch {
       // localStorage unavailable (e.g. privacy mode) -- default full volume.
     }
@@ -555,9 +559,6 @@ export class AudioManager {
     this.activeVoices.push({ stop: () => { try { osc.stop(); } catch { /* noop */ } }, endsAt: now + duration + 0.03 });
   }
 
-  /** Own elimination: a longer, lower descending chirp. Someone else's:
-   * a shorter, quieter one -- the player still learns "a fighter just
-   * went out" without it fighting for attention against their own game. */
   /** The local player just knocked someone out: low boom plus a bright amber-register ping. */
   playKnockout(): void {
     this.logCue('playKnockout');
@@ -565,6 +566,9 @@ export class AudioManager {
     this.playChirp(880, true, 0.22, 0.45, true);
   }
 
+  /** Own elimination: a longer, lower descending chirp. Someone else's:
+   * a shorter, quieter one -- the player still learns "a fighter just
+   * went out" without it fighting for attention against their own game. */
   playElimination(isOwn: boolean): void {
     this.logCue('playElimination');
     if (isOwn) this.playChirp(220, false, 0.5, 0.65);
