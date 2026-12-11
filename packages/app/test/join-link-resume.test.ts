@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 
 const inviteLinks = readFileSync(new URL('../src/flow/invite-links.ts', import.meta.url), 'utf8');
 const net = readFileSync(new URL('../src/net-match.ts', import.meta.url), 'utf8');
+const resumeToken = readFileSync(new URL('../src/net/resume-token.ts', import.meta.url), 'utf8');
 
 test('both join-link entry paths drop the stored resume token first', () => {
   const calls = inviteLinks.match(/clearStoredResumeToken\(\)/g) ?? [];
@@ -19,5 +20,6 @@ test('both join-link entry paths drop the stored resume token first', () => {
 });
 
 test('clearStoredResumeToken is exported and clears the stored token', () => {
-  assert.match(net, /export function clearStoredResumeToken\(\): void \{\s*saveResumeToken\(null\);/);
+  assert.match(net, /export \{ clearStoredResumeToken \} from '\.\/net\/resume-token\.ts';/);
+  assert.match(resumeToken, /export function clearStoredResumeToken\(\): void \{\s*saveResumeToken\(null\);/);
 });

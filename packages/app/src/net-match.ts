@@ -38,6 +38,11 @@ import { reconcilePrediction } from './prediction-replay.ts';
 import { PredictionSmoother, lifeChanged, type FighterLife } from './prediction-smoothing.ts';
 import { PredictionCorrectionTracker, InputAckRttTracker } from './prediction-telemetry.ts';
 import { getMatchesPlayed, recordMatchPlayed } from './matches-played.ts';
+import { loadResumeToken, saveResumeToken } from './net/resume-token.ts';
+import { lerp, snapshotToRenderFighter } from './net/snapshot-to-render.ts';
+
+// Keep the invite-link flow's existing import path stable.
+export { clearStoredResumeToken } from './net/resume-token.ts';
 
 // See packages/app/src/match.ts for why these mirror the sim's private
 // ItemState enum and the stylized hazard marker size instead of importing
@@ -78,43 +83,6 @@ export type ConnectionState =
   | 'reconnecting'
   | 'error'
   | 'outdated';
-
-// Resume-token storage: sessionStorage, not localStorage, so a token never
-// outlives the browser tab -- a stale token surviving into a brand new tab
-// would be a seat nobody is coming back for. One slot is enough (a tab
-// plays at most one match at a time).
-const RESUME_TOKEN_KEY = 'bash-fighter:resumeToken';
-function loadResumeToken(): string | null {
-  try {
-    return sessionStorage.getItem(RESUME_TOKEN_KEY);
-  } catch {
-    return null; // sessionStorage unavailable (privacy mode, SSR, etc.)
-  }
-}
-/**
- *  Throw away any stored resume token.
- *
- *  Used by the shareable-lobby-link entry paths: a player who played a
- *  few minutes ago still holds a resume token, and the server honours a
- *  resume over anything else in the hello, so clicking a friend's
- *  ?join=CODE link silently dropped them back into their OWN old match
- *  instead of the friend's lobby (observed on production 2026-09-22,
- *  `resume_succeeded` where a `[codedLobby] joined` was expected).
- *  Following an invite link is an explicit request to go somewhere new,
- *  so the link wins over the old seat.
- */
-export function clearStoredResumeToken(): void {
-  saveResumeToken(null);
-}
-
-function saveResumeToken(token: string | null): void {
-  try {
-    if (token) sessionStorage.setItem(RESUME_TOKEN_KEY, token);
-    else sessionStorage.removeItem(RESUME_TOKEN_KEY);
-  } catch {
-    // best-effort only
-  }
-}
 
 export interface NetMatchEvents {
   onStateChange?(state: ConnectionState, detail?: string): void;
@@ -162,10 +130,6 @@ export interface NetMatchEvents {
 
 const SNAPSHOT_INTERVAL_MS = 1000 / SNAPSHOT_HZ;
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
 /** Shape returned by NetMatch.qaState(); see tools/playtest/README.md. */
 export interface QaMatchState {
   localSlot: number;
@@ -181,23 +145,6 @@ export interface QaMatchState {
     eliminated: boolean;
     lastAttacker: number;
   }[];
-}
-
-function snapshotToRenderFighter(s: FighterSnapshot): RenderFighterState {
-  return {
-    x: fx.toFloat(s.posX),
-    y: fx.toFloat(s.posY),
-    facing: s.facing,
-    state: s.state,
-    moveId: s.moveId,
-    moveFrame: s.moveFrame,
-    percent: s.percent,
-    stocks: s.stocks,
-    shieldHealth: s.shieldHealth,
-    hitstun: s.hitstun,
-    eliminated: s.eliminated,
-    inRingDanger: s.inRingDanger,
-  } as RenderFighterState;
 }
 
 /** Owns the WebSocket connection, the local-prediction sim, and rendering
