@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { clientAddress, createRateLimiter, sendJson } from './rate-limit.ts';
 
 /** Whole request body cap, comfortably above a maxed-out comment plus
  *  ratings/context JSON overhead, but small enough that nobody can use
@@ -177,71 +178,16 @@ function appendFeedbackLine(logPath: string, record: StoredFeedback): void {
   console.log(`[feedback] ${line}`);
 }
 
-interface RateLimiter {
-  /** Returns true if this address is allowed to submit right now. Does
-   *  not itself record the attempt -- only a validated, accepted
-   *  submission should count against the limit, so record() is called
-   *  separately once every other check has passed. */
-  check(address: string, now: number): boolean;
-  record(address: string, now: number): void;
-}
-
-/** Simple in-memory sliding-window limiter: keeps a timestamp list per
- *  address and counts how many fall within the trailing window. Fine for
- *  this endpoint's tiny expected volume, and deliberately not
- *  shared/durable across restarts -- a restart clearing everyone's rate
- *  limit is a harmless failure mode for a feedback box. */
-function createRateLimiter(windowMs: number, maxHits: number): RateLimiter {
-  const hits = new Map<string, number[]>();
-  return {
-    check(address, now) {
-      const list = hits.get(address);
-      if (!list) return true;
-      const recent = list.filter((t) => now - t < windowMs);
-      hits.set(address, recent);
-      return recent.length < maxHits;
-    },
-    record(address, now) {
-      const list = hits.get(address) ?? [];
-      list.push(now);
-      hits.set(
-        address,
-        list.filter((t) => now - t < windowMs),
-      );
-    },
-  };
-}
-
+/** Builds the POST /api/feedback request handler. Kept as a factory
+ *  (rather than one module-scope handler) so tests can point it at a
+ *  scratch log path and a fake clock instead of touching the real
+ *  filesystem/wall clock or production's rate-limit state. */
 export interface FeedbackHandlerOptions {
   logPath?: string;
   now?: () => number;
   maxBodyBytes?: number;
   rateLimitWindowMs?: number;
   rateLimitMax?: number;
-}
-
-function sendJson(res: ServerResponse, status: number, body: Record<string, unknown>): void {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, { 'content-type': 'application/json' });
-  res.end(payload);
-}
-
-/** Builds the POST /api/feedback request handler. Kept as a factory
- *  (rather than one module-scope handler) so tests can point it at a
- *  scratch log path and a fake clock instead of touching the real
- *  filesystem/wall clock or production's rate-limit state. */
-const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-
-/** In production nginx proxies /api from loopback and sets X-Real-IP, so the
- *  socket address is the same for every player. Trust the header only when
- *  the request really came through the local proxy. */
-function clientAddress(req: IncomingMessage): string {
-  const socketAddress = req.socket.remoteAddress ?? 'unknown';
-  const realIp = req.headers['x-real-ip'];
-  if (LOOPBACK.has(socketAddress) && typeof realIp === 'string' && realIp.length > 0 && realIp.length <= 64) {
-    return realIp;
-  }
-  return socketAddress;
 }
 
 export function createFeedbackHandler(options: FeedbackHandlerOptions = {}) {
