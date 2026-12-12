@@ -1,27 +1,33 @@
 import type { AudioManager } from '@bash-fighter/audio';
 
-/** Unlocks audio on the first user gesture anywhere on the page
- * (autoplay policy); safe to call init multiple times. */
+// Mobile browsers only count pointerup/touchend (not a touch pointerdown)
+// as a user activation, so a context created on the first touch
+// pointerdown stays suspended. Keyboard-only visitors never send a
+// pointer event at all. So: listen to every activation-capable event,
+// and keep re-trying resume() until the context actually runs (it can
+// also be suspended later, e.g. iOS interrupting it for a phone call).
+const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const;
+
+/** Unlocks audio on user gestures anywhere on the page (autoplay
+ * policy); safe to call init multiple times. */
 export function unlockAudioOnFirstGesture(audio: AudioManager): void {
-  window.addEventListener(
-    'pointerdown',
-    () => {
-      audio.initOnGesture();
-      // Autoplay decision: the lobby loop starts right on this same first
-      // gesture, not behind a further explicit "play music" click. A
-      // browser already refuses to make sound before any gesture, so this
-      // satisfies that policy for free; requiring a *second*, dedicated
-      // click on top would mean most visitors -- who gesture once by
-      // clicking straight into a match -- never hear it at all, which
-      // defeats the point of the player's request. The two things that
-      // keep this honest: it only ever starts unmuted for a visitor whose
-      // own persisted mute preference is already "on" (see AudioManager's
-      // isMuted default and initOnGesture), and pauseLobbyMusic below
-      // guarantees it never survives into an actual match.
-      audio.startLobbyMusic();
-    },
-    { once: true },
-  );
+  let lobbyStarted = false;
+  const onGesture = (): void => {
+    if (audio.isRunning) return;
+    audio.initOnGesture();
+    if (lobbyStarted) return;
+    lobbyStarted = true;
+    // Autoplay decision: the lobby loop starts on the first gesture, not
+    // behind a further explicit "play music" click; a second dedicated
+    // click would mean most visitors -- who click straight into a match
+    // -- never hear it. Mute preference still applies (AudioManager's
+    // isMuted default), and pauseLobbyMusic guarantees it never survives
+    // into a match. Only the first gesture starts it: a later gesture
+    // that merely resumes a suspended context must not restart the loop
+    // in the middle of a match.
+    audio.startLobbyMusic();
+  };
+  for (const type of UNLOCK_EVENTS) window.addEventListener(type, onGesture, { capture: true });
 }
 
 // Pre-match lobby music is owned entirely by screen state, never by sim
