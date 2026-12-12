@@ -188,6 +188,7 @@ export class RoomManager {
     match.plannedWinCondition = decision.winCondition;
     match.plannedTimeLimitTicks = decision.timeLimitTicks;
     match.plannedStartingStocks = decision.startingStocks;
+    match.firstMatch = firstMatch;
     // forcedForFirstTimeVisitor: true when this match's mode was chosen
     // by the first-time-visitor rule (decideMatchModeForJoin), not by
     // the rotation -- distinguishes the two causes in the log rather
