@@ -15,6 +15,6 @@ test('controls hint: movement points at attack, only the attack event acknowledg
   assert.match(hint, /Now tap Attack to hit/);
 });
 
-test('net match: announces the local seat\'s first attack press', () => {
-  assert.match(net, /local\.buttons & BUTTON_ATTACK\) !== 0[\s\S]{0,120}dispatchEvent\(new Event\(LOCAL_ATTACK_EVENT\)\)/);
+test('net match: announces the local seat\'s first attack or special press', () => {
+  assert.match(net, /local\.buttons & \(BUTTON_ATTACK \| BUTTON_SPECIAL\)\) !== 0[\s\S]{0,120}dispatchEvent\(new Event\(LOCAL_ATTACK_EVENT\)\)/);
 });
