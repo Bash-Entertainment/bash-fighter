@@ -46,6 +46,8 @@ export interface StoredMatchEndRecord {
    *  records written before this field existed -- the report treats
    *  those as "unknown", never as 0. */
   qaSeats: number;
+  /** First-match rules applied (lobby created by a first-timer). Absent before 2026-12-13. */
+  firstMatch: boolean;
 }
 
 export interface StoredSessionEndRecord {
@@ -350,6 +352,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       totalKOs: summary.totalKOs,
       maxKoCount: summary.maxKoCount,
       qaSeats: summary.qaSeats,
+      firstMatch: summary.firstMatch,
     };
     appendStatsLine(logPath, record);
   }

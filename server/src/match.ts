@@ -185,6 +185,8 @@ export interface MatchSummary {
    *  at least one seat opted in, not that every non-zero seat was a
    *  tester and every zero seat was a real player (see docs/MEASUREMENT.md). */
   qaSeats: number;
+  /** True when this match ran first-match rules (stage pool, 40% bots). */
+  firstMatch: boolean;
 }
 
 export interface MatchEvents {
@@ -995,6 +997,7 @@ export class Match {
       totalKOs: koCounts.reduce((sum, n) => sum + n, 0),
       maxKoCount: koCounts.length ? Math.max(...koCounts) : 0,
       qaSeats: this.seats.filter((s) => s.qa).length,
+      firstMatch: this.firstMatch,
     };
     console.log(JSON.stringify(summary));
     // Durable stats aggregation (server/src/stats-store.ts) is a separate
