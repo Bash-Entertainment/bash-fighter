@@ -29,6 +29,8 @@ export {
   resolveArenaId,
   isKnownArenaId,
   pickArenaId,
+  pickFirstMatchArenaId,
+  FIRST_MATCH_ARENA_IDS,
   type ArenaEntry,
 } from './arenas.ts';
 export { BASH_FIGHTER_ITEM_SET } from './items/data.ts';

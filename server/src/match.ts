@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { Sim, rookieScaleForMatchesPlayed, BUTTON_ATTACK, ONLINE_INTRO_FREEZE_TICKS, ONLINE_WEAPON_UNTIL_TICK, ONLINE_WEAPON_REFILL_TICKS, ONLINE_ITEM_SPAWN_INTERVAL_TICKS, type InputFrame, type MatchSettings, type WinCondition } from '@bash-fighter/sim/src/index.ts';
 import { newSeatTrace, observeTick, sampleSecond, type SeatTrace } from './session-trace.ts';
 import { BotController, BotDifficulty, deriveBotSeed, type BotDifficultyValue } from '@bash-fighter/sim/src/ai/bot.ts';
-import { createMatchSim, resolveCharacterId, DEFAULT_CHARACTER_ID, pickArenaId, isKnownArenaId } from '@bash-fighter/content/src/index.ts';
+import { createMatchSim, resolveCharacterId, DEFAULT_CHARACTER_ID, pickArenaId, pickFirstMatchArenaId, isKnownArenaId } from '@bash-fighter/content/src/index.ts';
 import { SNAPSHOT_HZ, dedupeName } from '@bash-fighter/net/src/protocol.ts';
 import { recordTickDurationMs } from './tick-metrics.ts';
 import { InputQueue } from './input-queue.ts';
@@ -282,6 +282,10 @@ export class Match {
    *  constructs a Match directly keeps the seeded pick. */
   arenaRequest?: string;
 
+  /** Set by RoomManager when this match was created for a player's first
+   *  match; start() then draws the stage from FIRST_MATCH_ARENA_IDS. */
+  firstMatch = false;
+
   /** Join code of the coded lobby this match was created for/registered
    *  under (see RoomManager.coded, [[Shareable lobby links]]), or
    *  undefined for a normal public-lobby match. Set once, at creation or
@@ -300,7 +304,7 @@ export class Match {
     if (process.env.MATCH_ARENA_OVERRIDE === '1' && isKnownArenaId(this.arenaRequest)) {
       return this.arenaRequest!;
     }
-    return pickArenaId(this.seed);
+    return this.firstMatch ? pickFirstMatchArenaId(this.seed) : pickArenaId(this.seed);
   }
 
   /** What start() will actually pick, computable before start() has run
