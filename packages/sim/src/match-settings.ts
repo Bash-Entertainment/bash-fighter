@@ -39,6 +39,10 @@ export interface MatchSettings {
   rookieSlots: number[];
   botSlots: number[];
   rookieScales: number[];
+  /** Damage (fixed-point percent) a bot starts and respawns with, instead of
+   * 0. Set by the server for first matches only (see
+   * FIRST_MATCH_BOT_RESPAWN_DAMAGE_PERCENT); humans always start at 0. */
+  botRespawnPercent: number;
   /** Ticks at the start of the match during which the whole sim holds
    * still (inputs ignored, nothing moves, no clocks run) so a "3, 2, 1,
    * GO!" countdown can play. The tick counter still advances, and the
@@ -73,6 +77,12 @@ export function rookieScaleForMatchesPlayed(matchesPlayed: number): number {
   const i = Math.max(0, Math.min(ROOKIE_TAPER_SCALES.length - 1, Math.trunc(matchesPlayed)));
   return ROOKIE_TAPER_SCALES[i]!;
 }
+
+/** Experiment (2026-12-13): in a player's first match, bots start and respawn
+ * with this much damage so a first hit sends them further and a first KO comes
+ * sooner. First-match players who land hits but get no KO stay to the end only
+ * 11% of the time, vs 48% for those who score a KO. 0 disables the feature. */
+export const FIRST_MATCH_BOT_RESPAWN_DAMAGE_PERCENT = 40;
 
 /** Online matches open with a 3-second frozen "3, 2, 1" countdown. */
 // Countdown test 10-30..11-06 failed its pre-stated line (leave<20s 45.4% > 42%),
@@ -112,6 +122,7 @@ export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
   rookieSlots: [],
   botSlots: [],
   rookieScales: [],
+  botRespawnPercent: 0,
   introFreezeTicks: 0,
   weaponSlots: [],
   weaponUntilTick: 0,

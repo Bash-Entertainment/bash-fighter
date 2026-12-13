@@ -2,7 +2,7 @@
 // or spectating it. Matches are fully isolated: no shared mutable state
 // between matches, no global game instance.
 import { randomBytes } from 'node:crypto';
-import { Sim, rookieScaleForMatchesPlayed, BUTTON_ATTACK, ONLINE_INTRO_FREEZE_TICKS, ONLINE_WEAPON_UNTIL_TICK, ONLINE_WEAPON_REFILL_TICKS, ONLINE_ITEM_SPAWN_INTERVAL_TICKS, type InputFrame, type MatchSettings, type WinCondition } from '@bash-fighter/sim/src/index.ts';
+import { Sim, rookieScaleForMatchesPlayed, FIRST_MATCH_BOT_RESPAWN_DAMAGE_PERCENT, fixed, BUTTON_ATTACK, ONLINE_INTRO_FREEZE_TICKS, ONLINE_WEAPON_UNTIL_TICK, ONLINE_WEAPON_REFILL_TICKS, ONLINE_ITEM_SPAWN_INTERVAL_TICKS, type InputFrame, type MatchSettings, type WinCondition } from '@bash-fighter/sim/src/index.ts';
 import { newSeatTrace, observeTick, sampleSecond, type SeatTrace } from './session-trace.ts';
 import { BotController, BotDifficulty, deriveBotSeed, type BotDifficultyValue } from '@bash-fighter/sim/src/ai/bot.ts';
 import { createMatchSim, resolveCharacterId, DEFAULT_CHARACTER_ID, pickArenaId, pickFirstMatchArenaId, isKnownArenaId } from '@bash-fighter/content/src/index.ts';
@@ -673,6 +673,7 @@ export class Match {
     settingsOverride.rookieSlots = rookieSeats.map((s) => s.slot);
     settingsOverride.rookieScales = rookieSeats.map((s) => rookieScaleForMatchesPlayed(s.rookieMatchesPlayed as number));
     settingsOverride.botSlots = this.seats.filter((s) => s.isBot).map((s) => s.slot);
+    if (this.firstMatch) settingsOverride.botRespawnPercent = fixed.fromInt(FIRST_MATCH_BOT_RESPAWN_DAMAGE_PERCENT);
     // Weapon Drop (2026-11-24): every human holds a bat for the first minute.
     // Off-arm matches keep the pre-Weapon-Drop sim defaults.
     if (this.weaponDrop) {

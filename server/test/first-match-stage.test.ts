@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { RoomManager } from '../src/rooms.ts';
 import type { MatchEvents } from '../src/match.ts';
 import { ALL_ARENAS, FIRST_MATCH_ARENA_IDS } from '@bash-fighter/content/src/index.ts';
+import { FIRST_MATCH_BOT_RESPAWN_DAMAGE_PERCENT } from '@bash-fighter/sim/src/index.ts';
 
 function noopEvents(): MatchEvents {
   return { onStart: () => {}, onSnapshot: () => {}, onEliminated: () => {}, onMatchEnd: () => {}, onSeatGraceExpired: () => {} };
@@ -35,4 +36,15 @@ test('a first match only ever lands on a first-match stage', () => {
 
 test('later matches still use every stage', () => {
   assert.equal(stagesFor(false).size, ALL_ARENAS.length);
+});
+
+test('only a first match gives bots starting damage', () => {
+  const manager = new RoomManager(noopEvents, 2, 2);
+  for (const firstMatch of [true, false]) {
+    const a = manager.joinLobby('a', undefined, false, undefined, !firstMatch, undefined, firstMatch ? 0 : 3);
+    manager.joinLobby('b', undefined, false, undefined, !firstMatch, undefined, firstMatch ? 0 : 3);
+    const expected = firstMatch ? FIRST_MATCH_BOT_RESPAWN_DAMAGE_PERCENT * 65536 : 0;
+    assert.equal(a.match.getClientSettings()?.botRespawnPercent, expected);
+    a.match.stop();
+  }
 });

@@ -527,7 +527,7 @@ export class Sim {
     d[base + FighterField.MOVE_ID] = -1;
     d[base + FighterField.MOVE_FRAME] = 0;
     d[base + FighterField.MOVE_INSTANCE] = 0;
-    d[base + FighterField.PERCENT] = 0;
+    d[base + FighterField.PERCENT] = this.startingPercent(index);
     d[base + FighterField.STOCKS] = this.settings.startingStocks;
     d[base + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
     d[base + FighterField.SHIELD_STUN] = 0;
@@ -560,6 +560,12 @@ export class Sim {
     d[base + FighterField.FAST_FALLING] = 0;
   }
 
+  /** Percent a fighter begins each life with: bots carry
+   * settings.botRespawnPercent, everyone else 0. */
+  private startingPercent(index: number): Fixed {
+    return (this.botFlag[index] === 1 ? this.settings.botRespawnPercent : 0) as Fixed;
+  }
+
   /** Mid-match life reset after a non-final KO: position/percent/shield
    * reset, brief invulnerability granted, but KO/death counts, stocks (the
    * caller already decremented) and elimination state are untouched. */
@@ -577,7 +583,7 @@ export class Sim {
     d[base + FighterField.POS_Y] = sp.y as number;
     d[base + FighterField.VEL_X] = 0;
     d[base + FighterField.VEL_Y] = 0;
-    d[base + FighterField.PERCENT] = 0;
+    d[base + FighterField.PERCENT] = this.startingPercent(index);
     d[base + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
     d[base + FighterField.SHIELD_STUN] = 0;
     d[base + FighterField.HITSTUN] = 0;
@@ -2217,7 +2223,7 @@ export class Sim {
     // Percent/shield reset immediately on the KO rather than only when the
     // respawn timer elapses: match UI and tests observe the new life's 0%
     // the same tick stocks drop, not after a delay.
-    d[base + FighterField.PERCENT] = 0;
+    d[base + FighterField.PERCENT] = this.startingPercent(index);
     d[base + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
     this.setState(base, FighterStateId.RESPAWN);
   }

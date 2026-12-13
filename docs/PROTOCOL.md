@@ -177,6 +177,12 @@ was **not** bumped for it. `matchStart`'s existing `settings.rookieSlots`
 single `rookieKnockbackScale`) so server and client prediction see
 identical per-seat scales.
 
+`matchStart.settings.botRespawnPercent` (Q16.16 percent, default 0) is the
+damage bots start and respawn with. The server sets it to
+`FIRST_MATCH_BOT_RESPAWN_DAMAGE_PERCENT` in first matches only (experiment,
+2026-12-13). The settings object was already sent whole, so
+`PROTOCOL_VERSION` was **not** bumped.
+
 ## Binary: input (client -> server), 15 bytes
 
 `tag(1)=1 | tick(u32 LE) | buttons(u16 LE) | stickX(i32 LE, Q16.16) | stickY(i32 LE, Q16.16)`
