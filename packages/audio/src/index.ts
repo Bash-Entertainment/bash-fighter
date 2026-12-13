@@ -285,6 +285,12 @@ export class AudioManager {
     return this.volume;
   }
 
+  /** True once the AudioContext exists and is actually producing sound
+   * (not suspended or interrupted). */
+  get isRunning(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
   /** Number of voices currently sounding -- exposed for tests/dev
    * overlay to confirm the cap is holding and voices aren't leaking. */
   get activeVoiceCount(): number {

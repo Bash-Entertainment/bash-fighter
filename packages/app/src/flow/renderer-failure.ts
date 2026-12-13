@@ -29,6 +29,23 @@ export interface RendererFailureHandling {
  * (Match) wiring: both fire the exact same onContextLost/onContextRestored
  * events for the exact same reason. */
 export function createRendererFailureHandling(matchOverlay: MatchOverlay): RendererFailureHandling {
+  // True only while the context-lost overlay (not some other overlay --
+  // elimination, disconnect, etc.) is the thing on screen, so restoration
+  // never blindly hides a message it didn't put up itself. Cleared both by
+  // our own restore path and by any external hide/replace of the overlay.
+  let contextLostOverlayShowing = false;
+  let showingOurs = false;
+  const originalShow = matchOverlay.show.bind(matchOverlay);
+  const originalHide = matchOverlay.hide.bind(matchOverlay);
+  matchOverlay.show = (content): void => {
+    if (!showingOurs) contextLostOverlayShowing = false;
+    originalShow(content);
+  };
+  matchOverlay.hide = (): void => {
+    contextLostOverlayShowing = false;
+    originalHide();
+  };
+
   // WebGL context loss (2026-09-14): a lost context is a normal browser
   // event (GPU switch, phone backgrounding the tab, driver reset, a
   // second live context competing for GPU memory), not a crash -- but
@@ -37,7 +54,8 @@ export function createRendererFailureHandling(matchOverlay: MatchOverlay): Rende
   // honest primary action -- see Renderer.onContextRestored's doc comment
   // for what recovery is and is not attempted automatically.
   function showContextLostOverlay(): void {
-    matchOverlay.show({
+    showingOurs = true;
+    try { originalShow({
       // Deliberately no eyebrow label. An uppercase micro-caps line above a heading is
       // exactly the generic-template look this project's design language
       // rules out, and this is the first and only caller that would use one.
@@ -48,13 +66,8 @@ export function createRendererFailureHandling(matchOverlay: MatchOverlay): Rende
         'short or the device switched graphics chips. Reload to carry on.',
       tone: 'danger',
       actions: [{ label: 'Reload', onClick: () => location.reload() }],
-    });
+    }); } finally { showingOurs = false; }
   }
-
-  // True only while the context-lost overlay (not some other overlay --
-  // elimination, disconnect, etc.) is the thing on screen, so restoration
-  // never blindly hides a message it didn't put up itself.
-  let contextLostOverlayShowing = false;
 
   function onRendererContextLost(): void {
     contextLostOverlayShowing = true;
@@ -64,7 +77,6 @@ export function createRendererFailureHandling(matchOverlay: MatchOverlay): Rende
   function onRendererContextRestored(): void {
     if (contextLostOverlayShowing) {
       matchOverlay.hide();
-      contextLostOverlayShowing = false;
     }
   }
 

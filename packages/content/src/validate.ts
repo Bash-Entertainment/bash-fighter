@@ -124,6 +124,9 @@ export function validateArena(arena: ArenaData): ValidationError[] {
     if (p.minX >= p.maxX) {
       errors.push({ path, message: 'platform minX must be < maxX' });
     }
+    if (p.kind !== undefined && p.kind !== 'solid' && p.kind !== 'pass-through') {
+      errors.push({ path: `${path}.kind`, message: `unknown platform kind: ${String(p.kind)}` });
+    }
   });
   if (arena.blastMinX >= arena.blastMaxX) {
     errors.push({ path: 'blastMinX/blastMaxX', message: 'blastMinX must be < blastMaxX' });
@@ -138,6 +141,30 @@ export function validateArena(arena: ArenaData): ValidationError[] {
       errors.push({ path: 'platforms', message: 'a platform lies outside the blast zone rectangle' });
     }
   }
+  (arena.walls ?? []).forEach((w, i) => {
+    const path = `walls[${i}]`;
+    if (!Number.isInteger(w.x)) {
+      errors.push({ path: `${path}.x`, message: 'wall x must be a finite integer, got ' + w.x });
+    }
+    if (!Number.isInteger(w.minY)) {
+      errors.push({ path: `${path}.minY`, message: 'wall minY must be a finite integer, got ' + w.minY });
+    }
+    if (!Number.isInteger(w.maxY)) {
+      errors.push({ path: `${path}.maxY`, message: 'wall maxY must be a finite integer, got ' + w.maxY });
+    }
+    if (w.minY >= w.maxY) {
+      errors.push({ path: `${path}.maxY`, message: 'wall minY must be < maxY' });
+    }
+    if (!(w.x >= arena.blastMinX && w.x <= arena.blastMaxX)) {
+      errors.push({ path: `${path}.x`, message: 'wall lies outside the blast zone rectangle' });
+    }
+    if (!(w.minY >= arena.blastMinY)) {
+      errors.push({ path: `${path}.minY`, message: 'wall lies outside the blast zone rectangle' });
+    }
+    if (!(w.maxY <= arena.blastMaxY)) {
+      errors.push({ path: `${path}.maxY`, message: 'wall lies outside the blast zone rectangle' });
+    }
+  });
   if (arena.spawnPoints.length === 0) {
     errors.push({ path: 'spawnPoints', message: 'arena must define at least one spawn point' });
   }

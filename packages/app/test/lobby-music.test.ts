@@ -27,7 +27,7 @@ test('lobby music starts on the same first-gesture listener that inits audio', (
   assert.match(
     musicSrc,
     /initOnGesture\(\);[\s\S]{0,800}startLobbyMusic\(\)/,
-    'unlockAudioOnFirstGesture must call audio.startLobbyMusic() from the same pointerdown-once listener as initOnGesture, ' +
+    'unlockAudioOnFirstGesture must call audio.startLobbyMusic() from the same first-gesture listener as initOnGesture, ' +
       'so the loop begins on the very first user gesture rather than requiring a second dedicated click',
   );
 });
@@ -153,4 +153,14 @@ test('the lobby loop asset is small (browser-instant-load budget, not a music-fi
     bytes.length < 1024 * 1024,
     `expected the lobby loop under 1MB (it is synthesised/short, not a shipped music asset), was ${(bytes.length / 1024).toFixed(0)}KB`,
   );
+});
+
+test('audio unlock listens to mobile- and keyboard-activation events and retries until running', () => {
+  for (const ev of ['pointerup', 'touchend', 'keydown']) {
+    assert.ok(musicSrc.includes(`'${ev}'`), `unlock must listen to ${ev}: touch pointerdown is not a user activation on mobile`);
+  }
+  assert.doesNotMatch(musicSrc, /once:\s*true/, 'a once listener never retries a context left suspended');
+  assert.match(musicSrc, /if \(audio\.isRunning\) return;/, 'stop retrying once the context runs');
+  assert.match(musicSrc, /if \(lobbyStarted\) return;/, 'a later resume gesture must not restart lobby music mid-match');
+  assert.match(audioSrc, /get isRunning\(\): boolean \{\s*return this\.ctx\?\.state === 'running';/);
 });

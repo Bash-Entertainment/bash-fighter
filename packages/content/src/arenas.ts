@@ -59,3 +59,14 @@ export function pickArenaId(seed: number): string {
   const index = Math.abs(seed) % ALL_ARENAS.length;
   return ALL_ARENAS[index]!.id;
 }
+
+/** Stages a player's first match is drawn from (2026-12-12 experiment):
+ * the two where first-match players most often stayed to the end
+ * (32% vs 16-29% elsewhere, 351 sessions since 11-14). Later matches use
+ * every stage. Empty the list to go back to pickArenaId for all. */
+export const FIRST_MATCH_ARENA_IDS: readonly string[] = ['the-spire', 'battle-royale-20'];
+
+export function pickFirstMatchArenaId(seed: number): string {
+  if (FIRST_MATCH_ARENA_IDS.length === 0) return pickArenaId(seed);
+  return FIRST_MATCH_ARENA_IDS[Math.abs(seed) % FIRST_MATCH_ARENA_IDS.length]!;
+}
