@@ -158,3 +158,26 @@ test('detectFighterEvents: a rising koCount fires a knockout for that fighter', 
   const curr = [baseFighter({ koCount: 2 }), baseFighter({})];
   assert.deepEqual(detectFighterEvents(prev, curr, 2), [{ type: 'knockout', fighterIndex: 0 }]);
 });
+
+// Playtester report 2026-12-14: a loud, repetitive sound played continuously after a fighter was
+// knocked off the map. Ring chip damage (0.12% per tick outside the boundary) raises percent on
+// every tick a fighter spends out there, and a percent rise used to be read as a landed hit, so
+// one fighter flying out through the ring fired a hit sound on every tick (local) or every
+// snapshot (online) until it died.
+test('detectFighterEvents: ring chip damage alone is not a hit', () => {
+  const prev = [baseFighter({ percent: fx.fromFloat(40), hitstun: 20, inRingDanger: true, lastAttacker: 1 })];
+  const curr = [baseFighter({ percent: fx.fromFloat(40.36), hitstun: 17, inRingDanger: true, lastAttacker: 1 })];
+  assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 0);
+});
+
+test('detectFighterEvents: the snapshot leaving the ring carries chip damage but is not a hit', () => {
+  const prev = [baseFighter({ percent: fx.fromFloat(40), inRingDanger: true })];
+  const curr = [baseFighter({ percent: fx.fromFloat(40.24), inRingDanger: false })];
+  assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 0);
+});
+
+test('detectFighterEvents: a real hit landing inside the ring still counts', () => {
+  const prev = [baseFighter({ percent: fx.fromFloat(40), hitstun: 0, inRingDanger: true })];
+  const curr = [baseFighter({ percent: fx.fromFloat(48.12), hitstun: 25, velX: fx.fromFloat(10), inRingDanger: true })];
+  assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 1);
+});
