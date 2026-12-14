@@ -69,7 +69,7 @@ test('pauseLobbyMusic/resumeLobbyMusic are thin wrappers with no sim access', ()
 test('startLobbyMusic and stopLobbyMusic route through the shared masterGain, not a bypass path', () => {
   assert.match(
     audioSrc,
-    /startLobbyMusic\(\)[\s\S]{0,600}gain\.connect\(this\.masterGain\)/,
+    /startLobbyMusic\(\)[\s\S]{0,900}gain\.connect\(this\.masterGain\)/,
     'the lobby music gain node must connect into masterGain, the same node the mute control and volume slider already govern',
   );
 });

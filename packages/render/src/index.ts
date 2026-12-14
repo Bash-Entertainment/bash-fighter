@@ -1347,6 +1347,10 @@ export class Renderer {
   }
 
   destroy(): void {
+    // loseContext() below fires 'webglcontextlost' asynchronously; a torn-down
+    // renderer must not report it as a failure of whatever match comes next.
+    this.onContextLost = null;
+    this.onContextRestored = null;
     // Pixi nulls a destroyed object's position, so a render() after this
     // point would throw "Cannot read properties of null (reading 'x')".
     this.ready = false;
