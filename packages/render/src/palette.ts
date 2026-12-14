@@ -56,6 +56,7 @@ export const PALETTE = {
   // while the hitbox is live, a brighter amber fill when the swing lands.
   reachOutline: 0xe8b23c,
   reachHit: 0xffd166,
+  reachEdge: 0x0b0d10, // 1px dark edge either side of the amber line
   hurtbox: [0xf0cf7c, 0x9cc9de] as const, // per-owner, dimmer than fill
   debugText: 0xe8e6df,
   // Items/hazards (this task): kept in the same austere flat-fill

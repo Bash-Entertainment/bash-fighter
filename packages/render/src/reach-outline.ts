@@ -165,6 +165,8 @@ export class ReachOutline {
 const OUTLINE_WIDTH_PX = 2;
 const OUTLINE_ALPHA = 0.6;
 const HIT_FILL_ALPHA = 0.55;
+const EDGE_WIDTH_PX = 1;
+const EDGE_ALPHA = 0.7;
 
 /** Screen-space rectangle (Y-down pixels) for a world rect under `cam`. */
 export function rectToScreen(
@@ -191,12 +193,20 @@ export function drawReachOutline(
   if (!draw) return;
   for (const r of draw.rects) {
     const s = rectToScreen(r, cam, vw, vh);
-    g.rect(s.x, s.y, s.width, s.height);
     if (draw.hit) {
-      g.fill({ color: PALETTE.reachHit, alpha: HIT_FILL_ALPHA * draw.alpha });
-      g.stroke({ color: PALETTE.reachHit, width: OUTLINE_WIDTH_PX, alpha: draw.alpha });
-    } else {
-      g.stroke({ color: PALETTE.reachOutline, width: OUTLINE_WIDTH_PX, alpha: OUTLINE_ALPHA * draw.alpha });
+      g.rect(s.x, s.y, s.width, s.height).fill({ color: PALETTE.reachHit, alpha: HIT_FILL_ALPHA * draw.alpha });
     }
+    // Dark edge under the amber line, so it still reads where it crosses
+    // a gold or ochre fighter (slots 0 and 12) -- including your own body.
+    g.rect(s.x, s.y, s.width, s.height).stroke({
+      color: PALETTE.reachEdge,
+      width: OUTLINE_WIDTH_PX + 2 * EDGE_WIDTH_PX,
+      alpha: EDGE_ALPHA * draw.alpha,
+    });
+    g.rect(s.x, s.y, s.width, s.height).stroke(
+      draw.hit
+        ? { color: PALETTE.reachHit, width: OUTLINE_WIDTH_PX, alpha: draw.alpha }
+        : { color: PALETTE.reachOutline, width: OUTLINE_WIDTH_PX, alpha: OUTLINE_ALPHA * draw.alpha },
+    );
   }
 }
