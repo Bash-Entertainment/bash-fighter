@@ -58,6 +58,24 @@ export function parseStoredVolume(raw: string | null): number {
 // one tick) drops the newest-over-cap voices rather than stealing older
 // ones, so the sounds a player already started hearing finish cleanly.
 const MAX_VOICES = 14;
+// Per-cue limits (2026-12-14 playtester report of a loud, continuous sound in crowded 20-fighter
+// frames): without them one cue could take every voice above, and identical-instant onsets of
+// the same cue sum into one transient far louder than any single voice was designed to be.
+const MAX_VOICES_PER_CUE = 4;
+const MAX_HIT_VOICES = 6;
+const MAX_SAME_INSTANT_PER_CUE = 2;
+
+// Master-bus limiter: a hard-knee DynamicsCompressorNode that leaves single voices alone and
+// catches summed peaks before they clip at the speakers.
+const LIMITER_THRESHOLD_DB = -3;
+const LIMITER_RATIO = 20;
+const LIMITER_ATTACK_S = 0.003;
+const LIMITER_RELEASE_S = 0.15;
+// The Web Audio compressor always adds makeup gain of 0.6x the dB it would remove from a
+// full-scale signal (spec "DynamicsCompressorNode" processing). Trimming it back out keeps
+// everything under the threshold exactly as loud as before the limiter existed.
+const LIMITER_MAKEUP_DB = 0.6 * -LIMITER_THRESHOLD_DB * (1 - 1 / LIMITER_RATIO);
+const LIMITER_TRIM = 10 ** (-LIMITER_MAKEUP_DB / 20);
 
 export interface PlayOptions {
   gain?: number;
@@ -227,7 +245,7 @@ export function computeEffectiveGain(muted: boolean, volume: number): number {
 // buffer-backed sounds through the same voice cap and mute control.
 // ---------------------------------------------------------------------
 
-type ActiveVoice = { stop: () => void; endsAt: number };
+type ActiveVoice = { cue: string; startsAt: number; stop: () => void; endsAt: number };
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
@@ -356,7 +374,17 @@ export class AudioManager {
     this.ctx = ctx;
     const gain = ctx.createGain();
     gain.gain.value = computeEffectiveGain(this.muted, this.volume);
-    gain.connect(ctx.destination);
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = LIMITER_THRESHOLD_DB;
+    limiter.knee.value = 0;
+    limiter.ratio.value = LIMITER_RATIO;
+    limiter.attack.value = LIMITER_ATTACK_S;
+    limiter.release.value = LIMITER_RELEASE_S;
+    const trim = ctx.createGain();
+    trim.gain.value = LIMITER_TRIM;
+    gain.connect(limiter);
+    limiter.connect(trim);
+    trim.connect(ctx.destination);
     this.masterGain = gain;
     this.noiseBuffer = this.buildNoiseBuffer(ctx);
     for (const name of Object.keys(SOUND_FILES) as SoundName[]) void this.load(name);
@@ -411,9 +439,19 @@ export class AudioManager {
     this.activeVoices = this.activeVoices.filter((v) => v.endsAt > now);
   }
 
-  private hasVoiceRoom(): boolean {
+  /** Whether one more voice of `cue` starting at `startsAt` fits under the global cap, the
+   * per-cue cap and the same-instant cap. Over-cap voices are dropped, never stolen. */
+  private hasVoiceRoom(cue: string, startsAt: number): boolean {
     this.pruneFinishedVoices();
-    return this.activeVoices.length < MAX_VOICES;
+    if (this.activeVoices.length >= MAX_VOICES) return false;
+    const sameCue = this.activeVoices.filter((v) => v.cue === cue);
+    const cueCap = cue.startsWith('playHit') ? MAX_HIT_VOICES : MAX_VOICES_PER_CUE;
+    if (sameCue.length >= cueCap) return false;
+    return sameCue.filter((v) => v.startsAt === startsAt).length < MAX_SAME_INSTANT_PER_CUE;
+  }
+
+  private trackVoice(cue: string, startsAt: number, endsAt: number, stop: () => void): void {
+    this.activeVoices.push({ cue, startsAt, endsAt, stop });
   }
 
   /** Distance/own attenuation applied uniformly across every event type
@@ -430,13 +468,16 @@ export class AudioManager {
    * body all audible, with small deterministic variation. */
   playHit(input: HitSoundInput): void {
     this.logCue('playHit');
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom()) return;
+    // The local player's own hits get their own budget, so a crowd of distant hits arriving
+    // earlier in the same frame can never crowd out the one the player actually caused or took.
+    const cue = input.isOwn ? 'playHit:own' : 'playHit';
+    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime)) return;
     const p = computeHitSoundParams(input);
     const gainMul = this.ownGain(input.isOwn);
-    this.playImpactVoice(p, gainMul);
+    this.playImpactVoice(cue, p, gainMul);
   }
 
-  private playImpactVoice(p: HitSoundParams, gainMul: number): void {
+  private playImpactVoice(cue: string, p: HitSoundParams, gainMul: number): void {
     const ctx = this.ctx!;
     const now = ctx.currentTime;
     const out = ctx.createGain();
@@ -504,24 +545,28 @@ export class AudioManager {
     }
 
     const endsAt = now + attack + p.duration + 0.03;
-    this.activeVoices.push({
-      stop: () => {
-        try {
-          osc.stop();
-          noise?.stop();
-          thumpOsc?.stop();
-        } catch {
-          // already stopped
-        }
-      },
-      endsAt,
+    this.trackVoice(cue, now, endsAt, () => {
+      try {
+        osc.stop();
+        noise?.stop();
+        thumpOsc?.stop();
+      } catch {
+        // already stopped
+      }
     });
   }
 
   // -- Short synthesized stingers -----------------------------------
 
-  private playTone(freq: number, duration: number, gain: number, isOwn: boolean | undefined, waveform: OscillatorType = 'sine'): void {
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom()) return;
+  private playTone(
+    cue: string,
+    freq: number,
+    duration: number,
+    gain: number,
+    isOwn: boolean | undefined,
+    waveform: OscillatorType = 'sine',
+  ): void {
+    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -536,15 +581,15 @@ export class AudioManager {
     g.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.start(now);
     osc.stop(now + duration + 0.02);
-    this.activeVoices.push({ stop: () => { try { osc.stop(); } catch { /* noop */ } }, endsAt: now + duration + 0.03 });
+    this.trackVoice(cue, now, now + duration + 0.03, () => { try { osc.stop(); } catch { /* noop */ } });
   }
 
   /** Two-note descending or ascending chirp -- cheap way to make an
    * up/down or a positive/negative event feel distinct from a single
    * tone. `rising` true = good news (item spawn, victory build); false
    * = bad news (elimination, hazard incoming). */
-  private playChirp(baseFreq: number, rising: boolean, duration: number, gain: number, isOwn?: boolean): void {
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom()) return;
+  private playChirp(cue: string, baseFreq: number, rising: boolean, duration: number, gain: number, isOwn?: boolean): void {
+    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -562,14 +607,14 @@ export class AudioManager {
     g.gain.exponentialRampToValueAtTime(0.001, now + duration);
     osc.start(now);
     osc.stop(now + duration + 0.02);
-    this.activeVoices.push({ stop: () => { try { osc.stop(); } catch { /* noop */ } }, endsAt: now + duration + 0.03 });
+    this.trackVoice(cue, now, now + duration + 0.03, () => { try { osc.stop(); } catch { /* noop */ } });
   }
 
   /** The local player just knocked someone out: low boom plus a bright amber-register ping. */
   playKnockout(): void {
     this.logCue('playKnockout');
-    this.playTone(70, 0.35, 0.8, true, 'sine');
-    this.playChirp(880, true, 0.22, 0.45, true);
+    this.playTone('playKnockout', 70, 0.35, 0.8, true, 'sine');
+    this.playChirp('playKnockout', 880, true, 0.22, 0.45, true);
   }
 
   /** Own elimination: a longer, lower descending chirp. Someone else's:
@@ -577,27 +622,27 @@ export class AudioManager {
    * went out" without it fighting for attention against their own game. */
   playElimination(isOwn: boolean): void {
     this.logCue('playElimination');
-    if (isOwn) this.playChirp(220, false, 0.5, 0.65);
-    else this.playChirp(300, false, 0.28, 0.3, false);
+    if (isOwn) this.playChirp('playElimination', 220, false, 0.5, 0.65);
+    else this.playChirp('playElimination', 300, false, 0.28, 0.3, false);
   }
 
   /** Arena boundary shrinking -- a slow, ominous rising drone. Played
    * once per shrink-warning crossing (caller debounces), not continuously. */
   playArenaShrink(): void {
     this.logCue('playArenaShrink');
-    this.playTone(90, 0.9, 0.35, undefined, 'sawtooth');
+    this.playTone('playArenaShrink', 90, 0.9, 0.35, undefined, 'sawtooth');
   }
 
   /** An item has appeared on stage. */
   playItemSpawn(): void {
     this.logCue('playItemSpawn');
-    this.playChirp(500, true, 0.18, 0.35);
+    this.playChirp('playItemSpawn', 500, true, 0.18, 0.35);
   }
 
   /** An item was picked up (distinct from spawn: quicker, higher). */
   playItemPickup(isOwn?: boolean): void {
     this.logCue('playItemPickup');
-    this.playChirp(700, true, 0.12, 0.4, isOwn);
+    this.playChirp('playItemPickup', 700, true, 0.12, 0.4, isOwn);
   }
 
   /** An item was used/detonated. */
@@ -613,7 +658,7 @@ export class AudioManager {
    * player's own incoming danger is never buried by everyone else's. */
   playHazardWarning(isOwn: boolean): void {
     this.logCue('playHazardWarning');
-    this.playChirp(650, false, 0.15, isOwn ? 0.55 : 0.2, isOwn);
+    this.playChirp('playHazardWarning', 650, false, 0.15, isOwn ? 0.55 : 0.2, isOwn);
   }
 
   /** Repeating low, harsh pulse for actually taking ring (out-of-bounds) damage, distinct from
@@ -622,21 +667,21 @@ export class AudioManager {
    * reads as a damage-over-time alarm, not a continuous drone. */
   playRingDamage(isOwn: boolean): void {
     this.logCue('playRingDamage');
-    this.playTone(140, 0.12, isOwn ? 0.5 : 0.15, isOwn, 'sawtooth');
+    this.playTone('playRingDamage', 140, 0.12, isOwn ? 0.5 : 0.15, isOwn, 'sawtooth');
   }
 
   /** Pre-match countdown beep: a short flat tone for 3/2/1, a higher, longer one for GO. */
   playCountdownBeep(isGo: boolean): void {
     this.logCue('playCountdownBeep');
-    if (isGo) this.playTone(880, 0.35, 0.5, true, 'square');
-    else this.playTone(440, 0.12, 0.4, true, 'square');
+    if (isGo) this.playTone('playCountdownBeep', 880, 0.35, 0.5, true, 'square');
+    else this.playTone('playCountdownBeep', 440, 0.12, 0.4, true, 'square');
   }
 
   /** Down to the final two fighters -- a distinct rising two-note cue,
    * played once. */
   playFinalTwo(): void {
     this.logCue('playFinalTwo');
-    this.playChirp(440, true, 0.35, 0.5);
+    this.playChirp('playFinalTwo', 440, true, 0.35, 0.5);
   }
 
   /** Victory -- a bright ascending flourish (three quick tones). */
@@ -647,7 +692,7 @@ export class AudioManager {
     const now = ctx.currentTime;
     [440, 550, 660].forEach((freq, i) => {
       const t = now + i * 0.09;
-      if (!this.hasVoiceRoom()) return;
+      if (!this.hasVoiceRoom('playVictory', t)) return;
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
       osc.frequency.value = freq;
@@ -659,13 +704,13 @@ export class AudioManager {
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
       osc.start(t);
       osc.stop(t + 0.4);
-      this.activeVoices.push({ stop: () => { try { osc.stop(); } catch { /* noop */ } }, endsAt: t + 0.4 });
+      this.trackVoice('playVictory', t, t + 0.4, () => { try { osc.stop(); } catch { /* noop */ } });
     });
   }
 
   playJump(isOwn?: boolean): void {
     this.logCue('playJump');
-    this.playChirp(380, true, 0.08, 0.3, isOwn);
+    this.playChirp('playJump', 380, true, 0.08, 0.3, isOwn);
   }
 
   playBlock(isOwn?: boolean): void {
@@ -679,7 +724,7 @@ export class AudioManager {
    * file header for why these two stay pre-baked). */
   play(name: SoundName, opts: PlayOptions = {}): void {
     this.logCue(name);
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom()) return;
+    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(name, this.ctx.currentTime)) return;
     const buf = this.buffers.get(name);
     if (!buf) {
       void this.load(name);
@@ -699,7 +744,7 @@ export class AudioManager {
       if (idx >= 0) this.activeVoices.splice(idx, 1);
     });
     src.start();
-    this.activeVoices.push({ stop: () => { try { src.stop(); } catch { /* noop */ } }, endsAt });
+    this.trackVoice(name, now, endsAt, () => { try { src.stop(); } catch { /* noop */ } });
   }
 
   /** Starts the pre-match lobby loop (start screen + waiting screen).

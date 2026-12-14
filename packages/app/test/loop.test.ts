@@ -98,3 +98,24 @@ test('stopping the loop cancels the pending animation frame', () => {
     assert.equal(cancelled.length, 1);
   });
 });
+
+test('a tick that stops the loop gets no more ticks, no render and no next frame', () => {
+  withFakeRaf(({ step, pendingCount }) => {
+    let ticks = 0;
+    let renders = 0;
+    const loop: FixedTimestepLoop = new FixedTimestepLoop(
+      () => {
+        ticks++;
+        loop.stop();
+      },
+      () => { renders++; },
+    );
+    loop.start();
+    step(0);
+    renders = 0;
+    step(100);
+    assert.equal(ticks, 1);
+    assert.equal(renders, 0);
+    assert.equal(pendingCount(), 0);
+  });
+});

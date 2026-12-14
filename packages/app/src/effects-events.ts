@@ -88,11 +88,18 @@ export function detectFighterEvents(
     if (!p || !c) continue;
 
     const damageDelta = fx.toFloat(c.percent) - fx.toFloat(p.percent);
+    // Ring chip damage raises percent on every tick a fighter spends outside the boundary
+    // (including the whole flight of a launched fighter), but never touches hitstun, while every
+    // real hit (attack or item) sets a fresh hitstun. Without this, one fighter knocked off the
+    // map fired a hit sound and flash on every tick/snapshot until it died: the continuous loud
+    // sound reported by a playtester on 2026-12-14.
+    const ringExposed = c.inRingDanger || p.inRingDanger;
+    const ringChipOnly = ringExposed && c.hitstun <= p.hitstun;
     const shieldDelta = fx.toFloat(p.shieldHealth) - fx.toFloat(c.shieldHealth);
 
     if (c.state === FighterStateId.SHIELD && shieldDelta > 0.01) {
       events.push({ type: 'block', fighterIndex: i });
-    } else if (damageDelta > 0.05) {
+    } else if (damageDelta > 0.05 && !ringChipOnly) {
       // Direction: knockback launches away from the attacker; we don't
       // know the attacker here, so use the fighter's own velocity delta
       // as the visual direction proxy -- it points the way the hit sent
