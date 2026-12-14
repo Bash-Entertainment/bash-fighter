@@ -52,6 +52,10 @@ export const PALETTE = {
   ] as const,
   fighterOutline: 0x0b0d10,
   hitbox: 0xd7593f,
+  // Local fighter's attack reach outline (reach-outline.ts): accent amber
+  // while the hitbox is live, a brighter amber fill when the swing lands.
+  reachOutline: 0xe8b23c,
+  reachHit: 0xffd166,
   hurtbox: [0xf0cf7c, 0x9cc9de] as const, // per-owner, dimmer than fill
   debugText: 0xe8e6df,
   // Items/hazards (this task): kept in the same austere flat-fill
