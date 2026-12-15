@@ -727,7 +727,7 @@ export class NetMatch {
         this.events.onLobby?.(msg.players, msg.capacity, msg.countdownTicks, msg.modeName);
         break;
       case 'matchStart':
-        this.startMatch(msg.numFighters, msg.seed, msg.slot, msg.characterIds, msg.arenaId, msg.names, msg.settings);
+        this.startMatch(msg.numFighters, msg.seed, msg.slot, msg.characterIds, msg.arenaId, msg.names, msg.settings, msg.matchId);
         break;
       case 'eliminated':
         if (msg.slot === this.mySlot && !this.spectating) {
@@ -763,6 +763,16 @@ export class NetMatch {
           // they are no longer part of -- open a brand-new connection into
           // a live or forming lobby instead of surfacing this as a result.
           this.resumedIntoEndedMatch = false;
+          // The old socket's close handler bails out once this.ws moves on,
+          // so stop the ended match's loop and drop its sim here; otherwise
+          // its HUD lingers over the new lobby and hasStarted() lies.
+          this.loop?.stop();
+          this.loop = null;
+          this.localSim = null;
+          this.renderSim = null;
+          this.matchStarted = false;
+          this.prevSnapState = null;
+          this.currSnapState = null;
           this.ws?.close();
           this.connect(this.name, this.characterId);
           return;
@@ -811,6 +821,7 @@ export class NetMatch {
     arenaId?: string,
     names?: string[],
     settings?: unknown,
+    matchId?: string,
   ): void {
     this.numFighters = numFighters;
     if (names) this.names = names;
@@ -820,7 +831,9 @@ export class NetMatch {
     // Count this as a played match for the taper (matches-played.ts),
     // but only for an actual seat -- a spectate-by-link connection never
     // fights and should not push the count toward 1.0x.
-    if (!this.spectating) recordMatchPlayed();
+    // Keyed by matchId+seed: a resume re-sends matchStart for the same match,
+    // and matchIds restart at every server deploy, so the seed disambiguates.
+    if (!this.spectating) recordMatchPlayed(matchId === undefined ? undefined : `${matchId}:${seed}`);
     // Per-seat characters as resolved server-side (characterIds is a
     // parallel array to slot index). Falls back to placeholder-for-all if
     // an older server ever omits the field, matching createMatchSim's own
@@ -879,6 +892,7 @@ export class NetMatch {
     if (this.reportTimer) clearInterval(this.reportTimer);
     this.reportTimer = setInterval(() => this.sendSessionReport(), this.REPORT_INTERVAL_MS);
 
+    this.loop?.stop();
     this.loop = new FixedTimestepLoop(
       () => this.tick(),
       () => this.render(),
