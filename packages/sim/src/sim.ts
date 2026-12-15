@@ -1764,8 +1764,12 @@ export class Sim {
         const holder = this.itemsData[base + ItemField.HOLDER] as number;
         const hBase = holder * FighterField.FIELD_COUNT;
         const holderState = this.data[hBase + FighterField.STATE] as number;
-        if (holder < 0 || holderState === FighterStateId.DEAD) {
-          // Holder eliminated mid-hold: drop it back into the world.
+        if (holder < 0 || holderState === FighterStateId.DEAD || holderState === FighterStateId.RESPAWN) {
+          // Holder eliminated or KO'd mid-hold: drop it back into the world
+          // where it was last carried (#220). A KO always happens outside
+          // the blast rect, so the item is normally despawned by the
+          // outsideBlastRect check on its next step rather than following
+          // its holder into limbo and back onto the respawn point.
           this.itemsData[base + ItemField.STATE] = ItemState.WORLD;
           this.itemsData[base + ItemField.HOLDER] = -1;
           this.itemsData[base + ItemField.VEL_X] = 0;
@@ -1852,11 +1856,14 @@ export class Sim {
         }
       } else {
         // WORLD: pickup check, ascending fighter index so the lowest index
-        // always wins a simultaneous overlap (task's determinism
-        // requirement for pickup tie-breaking).
+        // that can take it always wins a simultaneous overlap (task's
+        // determinism requirement for pickup tie-breaking). A fighter who
+        // already holds an item is skipped, so the next overlapping index
+        // gets it (#220).
         const itemBox = makeBoxCentered(posX, posY, type.boxWidth, type.boxHeight);
         for (let target = 0; target < this.numFighters; target++) {
           if (!this.isTargetable(target)) continue;
+          if (this.findHeldItemSlot(target) !== -1) continue;
           const tBase = target * FighterField.FIELD_COUNT;
           const tChar = this.characters[target] as CharacterData;
           const tBox = makeBoxCentered(
