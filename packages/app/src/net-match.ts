@@ -67,6 +67,7 @@ import { countdownLabel, GO_LABEL } from './start-countdown.ts';
 import { isEnemyInRange, type AttackHintSample } from './attack-hint.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
 import type { PendingHitEffect, PendingEliminationEffect } from '@bash-fighter/render';
+import { PendingEffectQueue } from './pending-effects.ts';
 
 // Placeholder used only until the real match arena is known (see
 // startMatch, which calls renderer.setStageBounds(...) with the actual
@@ -268,8 +269,8 @@ export class NetMatch {
   // tick()/handleBinary's reconciliation loop, so a mispredicted hit that
   // gets rolled back on reconciliation never plays a phantom sound: it
   // was never observed here in the first place.
-  private pendingHitEffects: PendingHitEffect[] = [];
-  private pendingEliminationEffects: PendingEliminationEffect[] = [];
+  private pendingHitEffects = new PendingEffectQueue<PendingHitEffect>();
+  private pendingEliminationEffects = new PendingEffectQueue<PendingEliminationEffect>();
 
   private readonly url: string;
   private readonly events: NetMatchEvents;
@@ -885,6 +886,8 @@ export class NetMatch {
     this.predictionSmoother.reset();
     this.lastReconciledLife = null;
     this.lastTransitionEffectAtMs = null;
+    this.pendingHitEffects.clear();
+    this.pendingEliminationEffects.clear();
     this.contextLostCount = 0;
     this.renderStalled = false;
     this.matchStartAtMs = performance.now();
@@ -1041,8 +1044,8 @@ export class NetMatch {
           [...fighterEvents, ...itemEvents],
           currF,
         );
-        this.pendingHitEffects.push(...hitEffects);
-        this.pendingEliminationEffects.push(...eliminationEffects);
+        this.pendingHitEffects.push(hitEffects, this.currSnapAt);
+        this.pendingEliminationEffects.push(eliminationEffects, this.currSnapAt);
         // Slow-frame attribution (2026-09-15, see docs/MEASUREMENT.md):
         // remember when a match-transition effect was last queued, so a
         // slow frame shortly after can be flagged as possibly caused by
@@ -1366,8 +1369,8 @@ export class NetMatch {
       hazards,
       tick: this.currSnapTick,
       hash: this.currSnapHash,
-      hitEffects: this.pendingHitEffects,
-      eliminationEffects: this.pendingEliminationEffects,
+      hitEffects: this.pendingHitEffects.flush(nowMs),
+      eliminationEffects: this.pendingEliminationEffects.flush(nowMs),
       localPlayerIndex: !this.spectating && this.mySlot >= 0 ? this.mySlot : undefined,
       names: this.names,
       crownSlot: this.renderSim.getCrownHolder(),
@@ -1380,8 +1383,6 @@ export class NetMatch {
         this.renderSim.getMatchSettings(),
       ),
     };
-    this.pendingHitEffects = [];
-    this.pendingEliminationEffects = [];
     this.renderer.render(frame);
     // Slow-frame attribution (2026-09-15, see docs/MEASUREMENT.md
     // "Slow-frame attribution"): a single comparison on the hot path --
