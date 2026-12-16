@@ -24,6 +24,7 @@ import { ItemSprite } from './item-sprite.ts';
 import { HazardSprite } from './hazard-sprite.ts';
 import { drawDebugBoxes, makeDebugText, formatDebugText, type DebugFighterInput } from './debug-overlay.ts';
 import { EffectsLayer } from './effects.ts';
+import { ReachOutline, drawReachOutline, localSwing } from './reach-outline.ts';
 import { resolveAnimation } from '@bash-fighter/content';
 import {
   computeBadgePlacements,
@@ -245,6 +246,8 @@ export class Renderer {
   private readonly world = new Container();
   private readonly stageLayer = new Graphics();
   private readonly debugLayer = new Graphics();
+  private readonly reachLayer = new Graphics();
+  private readonly reachOutline = new ReachOutline();
   private readonly sprites: FighterSprite[] = [];
   private readonly spriteContainer = new Container();
   private readonly itemSprites: ItemSprite[] = [];
@@ -506,6 +509,7 @@ export class Renderer {
     this.world.addChild(this.spriteContainer);
     this.world.addChild(this.itemContainer);
     this.world.addChild(this.effects.root);
+    this.world.addChild(this.reachLayer);
     this.world.addChild(this.debugLayer);
     this.app.stage.addChild(this.world);
 
@@ -1100,6 +1104,10 @@ export class Renderer {
       const screen = worldToScreen(elim.worldX, elim.worldY, cam, vw, vh);
       this.effects.spawnElimination(screen.x, screen.y, shakeAttenuationFor(elim.worldX, elim.worldY));
     }
+    // Before the hit-pause return below: the frame that lands a hit is the
+    // frame that starts the freeze, and the outline must see both together.
+    const localLandedHit = (frame.hitEffects ?? []).some((hit) => hit.landed);
+    this.reachOutline.observe(now, localSwing(frame), localLandedHit);
 
     // Freeze-frame: hold the last drawn picture for a few milliseconds on
     // a strong hit. This never touches the sim -- it just skips this
@@ -1201,6 +1209,7 @@ export class Renderer {
         bottom: screen.y,
       });
     }
+    drawReachOutline(this.reachLayer, this.reachOutline.current(now), cam, vw, vh);
     this.lastFrameFightersAlive = fightersAlive;
     this.lastFrameFightersOnScreen = fightersOnScreen;
     this.names = frame.names;
