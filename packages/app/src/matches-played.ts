@@ -10,6 +10,9 @@
 // same browser, not follow the player anywhere. Never sent anywhere but
 // the join `hello` -- see net-match.ts.
 export const MATCHES_PLAYED_KEY = 'bash-fighter-matches-played';
+/** The last match counted, so a resume (the server re-sends matchStart on
+ *  every reconnect or refresh) does not count the same match twice. */
+export const LAST_COUNTED_MATCH_KEY = 'bash-fighter-last-counted-match';
 
 /** Best-effort: private-browsing/storage-denied environments throw on
  *  localStorage access, and a `node --test` run outside a browser has no
@@ -28,9 +31,13 @@ export function getMatchesPlayed(): number {
 
 /** Called once a match actually starts for the local seat (not for a
  *  spectate-only connection -- see net-match.ts's startMatch). */
-export function recordMatchPlayed(): void {
+export function recordMatchPlayed(matchKey?: string): void {
   if (typeof window === 'undefined') return;
   try {
+    if (matchKey !== undefined) {
+      if (window.localStorage.getItem(LAST_COUNTED_MATCH_KEY) === matchKey) return;
+      window.localStorage.setItem(LAST_COUNTED_MATCH_KEY, matchKey);
+    }
     window.localStorage.setItem(MATCHES_PLAYED_KEY, String(getMatchesPlayed() + 1));
   } catch {
     // Storage denied/full -- the taper just falls back to the
