@@ -397,6 +397,12 @@ export class Sim {
   // Scratch arrays reused every tick inside resolveHits, preallocated once
   // so the hot path never allocates.
   private readonly activeFlag: Uint8Array;
+  // Per-fighter attacker snapshot taken right before the hit-resolution
+  // loop (see advance()), so a hit resolved earlier in the same tick can't
+  // cancel a later slot's own attack (#219). Preallocated like the others.
+  private readonly hitAttacking: Uint8Array;
+  private readonly hitMoveId: Int32Array;
+  private readonly hitMoveFrame: Int32Array;
   private readonly itemsData: Int32Array;
   private readonly hazardsData: Int32Array;
   private readonly itemSet: ItemSet;
@@ -424,6 +430,9 @@ export class Sim {
     this.data = new Int32Array(numFighters * FighterField.FIELD_COUNT);
     this.dedup = new Int32Array(numFighters * numFighters);
     this.activeFlag = new Uint8Array(numFighters);
+    this.hitAttacking = new Uint8Array(numFighters);
+    this.hitMoveId = new Int32Array(numFighters);
+    this.hitMoveFrame = new Int32Array(numFighters);
     this.grid = new SpatialGrid(numFighters);
     this.rng = seedRng(seed);
     this.characters =
@@ -986,6 +995,21 @@ export class Sim {
         return s !== FighterStateId.DEAD && s !== FighterStateId.RESPAWN;
       },
     );
+    // Same-frame trades (#219): every attacker's hitboxes come from where
+    // its move stood *before* any hit this tick, so a fighter hit by a
+    // lower slot still lands its own same-frame hit instead of having it
+    // cancelled by that hit's HITSTUN (which clears MOVE_ID/MOVE_FRAME).
+    // Only these three fields need snapshotting: a hit never changes an
+    // attacker's FACING, POS_X/POS_Y or MOVE_INSTANCE (only stepFighter
+    // does). The defender side stays live and is still applied in slot
+    // order, so several attackers stacking on one defender behave exactly
+    // as before.
+    for (let i = 0; i < this.numFighters; i++) {
+      const base = i * FighterField.FIELD_COUNT;
+      this.hitAttacking[i] = (this.data[base + FighterField.STATE] as number) === FighterStateId.ATTACK ? 1 : 0;
+      this.hitMoveId[i] = this.data[base + FighterField.MOVE_ID] as number;
+      this.hitMoveFrame[i] = this.data[base + FighterField.MOVE_FRAME] as number;
+    }
     for (let attacker = 0; attacker < this.numFighters; attacker++) {
       this.resolveHitsFor(attacker);
     }
@@ -1444,20 +1468,21 @@ export class Sim {
     d[base + FighterField.SHIELD_STUN] = v.shieldStun;
   }
 
-  /** For fighter `attacker` currently in the ATTACK state, find its active
-   * window's hitboxes (if any) and resolve overlap against nearby
+  /** For fighter `attacker` that was in the ATTACK state when hit
+   * resolution began this tick (the snapshot in advance(), #219), find its
+   * active window's hitboxes (if any) and resolve overlap against nearby
    * defenders via the broad-phase grid. One hit per target per move
    * activation, enforced via the MOVE_INSTANCE / dedup table. */
   private resolveHitsFor(attacker: number): void {
     const d = this.data;
     const aBase = attacker * FighterField.FIELD_COUNT;
-    if ((d[aBase + FighterField.STATE] as number) !== FighterStateId.ATTACK) return;
+    if ((this.hitAttacking[attacker] as number) !== 1) return;
 
     const attackerChar = this.characters[attacker] as CharacterData;
-    const moveId = d[aBase + FighterField.MOVE_ID] as number;
+    const moveId = this.hitMoveId[attacker] as number;
     const move = findMove(attackerChar, moveId as never) as MoveDef | undefined;
     if (!move) return;
-    const moveFrame = d[aBase + FighterField.MOVE_FRAME] as number;
+    const moveFrame = this.hitMoveFrame[attacker] as number;
     // moveFrame was already incremented for *this* tick in stepFighter, so
     // the window we just finished executing is (moveFrame - 1).
     const located = windowAtFrame(move, moveFrame - 1);
