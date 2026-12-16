@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, MAX_ITEMS, MAX_HAZARDS } from '../src/sim.ts';
 import { hashStateBuffer } from '../src/hash.ts';
-import { makeInputFrame, BUTTON_ATTACK } from '../src/types.ts';
+import { makeInputFrame, BUTTON_ATTACK, BUTTON_JUMP } from '../src/types.ts';
 
 const NEUTRAL = makeInputFrame(0, 0, 0);
 import * as fx from '../src/math/fixed.ts';
@@ -13,6 +13,7 @@ import type { ArenaData } from '../src/arena/types.ts';
 import { PLACEHOLDER_CHARACTER } from '../../content/src/characters/placeholder/data.ts';
 import { BASH_FIGHTER_ITEM_SET } from '../../content/src/items/data.ts';
 import { BASH_FIGHTER_HAZARD } from '../../content/src/hazards/data.ts';
+import { FighterStateId } from '../src/entities/fighter.ts';
 
 // Same "compare first divergence, never deepEqual a huge array" pattern as
 // determinism.test.ts's assertHashSequenceEqual, to avoid the OOM incident
@@ -441,5 +442,123 @@ describe('Hazards: damage', () => {
     }
     assert.ok(sawActive, 'expected a hazard to spawn');
     assert.ok(sawInactiveAfter, 'expected the hazard slot to free up again after it fell out of the blast rect');
+  });
+});
+
+/** Slots whose item is active and HELD by fighter `index`. */
+function heldBy(sim: Sim, index: number): number[] {
+  const slots: number[] = [];
+  for (let slot = 0; slot < MAX_ITEMS; slot++) {
+    const item = sim.getItem(slot);
+    if (item.active && item.state === 1 && item.holder === index) slots.push(slot);
+  }
+  return slots;
+}
+
+// #220: a held item must leave its holder's hand on any KO, not only on
+// final elimination, and a fighter who already holds something must not
+// pick up a second item.
+describe('Items: holding across a KO and a second pickup (#220)', () => {
+  const batOnly = [BASH_FIGHTER_ITEM_SET.find((i) => i.kind === 'melee')!];
+
+  it('a fighter KO\'d mid-hold (Timed Brawl) loses the item, and respawns empty-handed', () => {
+    // Fighter 0 gets a bat on the first tick (Weapon Drop settings, one
+    // refill only), then jumps. The top blast line sits below the jump's
+    // apex and shrinkFullyClosedTick: 1 collapses the ring's hard margin to
+    // zero (Timed Brawl never shrinks the rect itself), so crossing that
+    // line is an immediate KO. The floor, where both fighters stand and
+    // respawn, is well inside the blast rect. Walking off an edge won't do
+    // here: the sim keeps fighters within the platforms' horizontal extents.
+    const arena: ArenaData = {
+      name: 'Low Ceiling',
+      platforms: [{ minX: fx.fromInt(-40), maxX: fx.fromInt(40), y: fx.fromInt(0) }],
+      blastMinX: fx.fromInt(-100),
+      blastMaxX: fx.fromInt(100),
+      blastMinY: fx.fromInt(-30),
+      blastMaxY: fx.fromInt(8),
+      spawnPoints: [
+        { x: fx.fromInt(0), y: fx.fromInt(0) },
+        { x: fx.fromInt(-35), y: fx.fromInt(0) },
+      ],
+    };
+    const sim = new Sim(5, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], arena, {
+      winCondition: 'timedKO',
+      shrinkFullyClosedTick: 1,
+      weaponSlots: [0],
+      weaponUntilTick: 1,
+      itemSpawnIntervalTicks: 1_000_000,
+    }, batOnly, BASH_FIGHTER_HAZARD);
+    sim.advance([NEUTRAL, NEUTRAL]);
+    const [batSlot] = heldBy(sim, 0);
+    assert.ok(batSlot !== undefined, 'fighter 0 should start holding the bat');
+
+    let t = 0;
+    const jump = makeInputFrame(BUTTON_JUMP, 0, 0);
+    while (sim.getFighter(0).deathCount === 0 && t++ < 120) sim.advance([jump, NEUTRAL]);
+    assert.equal(sim.getFighter(0).deathCount, 1, 'fighter 0 should jump out through the top and be KO\'d');
+    assert.equal(sim.getFighter(0).state, FighterStateId.RESPAWN, 'a non-final KO goes to RESPAWN, not DEAD');
+
+    sim.advance([NEUTRAL, NEUTRAL]);
+    assert.deepEqual(heldBy(sim, 0), [], 'the KO\'d fighter must no longer hold the bat');
+    const dropped = sim.getItem(batSlot);
+    assert.ok(!dropped.active || dropped.state === 0, `the bat is dropped into the world or gone (state ${dropped.state})`);
+
+    t = 0;
+    while (sim.getFighter(0).state === FighterStateId.RESPAWN && t++ < 600) sim.advance([NEUTRAL, NEUTRAL]);
+    assert.notEqual(sim.getFighter(0).state, FighterStateId.RESPAWN, 'fighter 0 should respawn');
+    assert.deepEqual(heldBy(sim, 0), [], 'fighter 0 respawns empty-handed');
+    assert.equal(sim.getItem(batSlot).active, false, 'the dropped bat was outside the blast rect and despawned');
+  });
+
+  function overlapSetup(weaponSlots: number[]): { sim: Sim; worldSlot: number } {
+    // One spawn point: both fighters and the first world item spawn on
+    // top of each other.
+    const arena: ArenaData = {
+      name: 'Single Point',
+      platforms: [{ minX: fx.fromInt(-100), maxX: fx.fromInt(100), y: fx.fromInt(0) }],
+      blastMinX: fx.fromInt(-200),
+      blastMaxX: fx.fromInt(200),
+      blastMinY: fx.fromInt(-120),
+      blastMaxY: fx.fromInt(220),
+      spawnPoints: [{ x: fx.fromInt(0), y: fx.fromInt(0) }],
+    };
+    const sim = new Sim(7, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], arena, {
+      winCondition: 'timedKO',
+      weaponSlots,
+      weaponUntilTick: 1,
+      itemSpawnIntervalTicks: 60,
+    }, batOnly, BASH_FIGHTER_HAZARD);
+    const bats = new Set<number>();
+    sim.advance([NEUTRAL, NEUTRAL]);
+    for (const f of weaponSlots) {
+      assert.equal(heldBy(sim, f).length, 1, `fighter ${f} should start holding a bat`);
+      bats.add(heldBy(sim, f)[0]!);
+    }
+    for (let t = 0; t < 200; t++) {
+      sim.advance([NEUTRAL, NEUTRAL]);
+      for (let slot = 0; slot < MAX_ITEMS; slot++) {
+        if (!bats.has(slot) && sim.getItem(slot).active) return { sim, worldSlot: slot };
+      }
+    }
+    assert.fail('expected a world item to spawn on the shared spawn point');
+  }
+
+  it('a world item overlapping only fighters who already hold an item stays in the world', () => {
+    const { sim, worldSlot } = overlapSetup([0, 1]);
+    for (let t = 0; t < 5; t++) sim.advance([NEUTRAL, NEUTRAL]);
+    const item = sim.getItem(worldSlot);
+    assert.equal(item.active, true);
+    assert.equal(item.state, 0, 'nobody empty-handed overlaps it, so it stays WORLD');
+    assert.equal(heldBy(sim, 0).length, 1, 'fighter 0 still holds exactly one item');
+    assert.equal(heldBy(sim, 1).length, 1, 'fighter 1 still holds exactly one item');
+  });
+
+  it('when the lower index already holds an item, the next overlapping fighter picks it up', () => {
+    const { sim, worldSlot } = overlapSetup([0]);
+    sim.advance([NEUTRAL, NEUTRAL]);
+    const item = sim.getItem(worldSlot);
+    assert.equal(item.state, 1, 'the world item is picked up');
+    assert.equal(item.holder, 1, 'by fighter 1, since fighter 0 already holds the bat');
+    assert.equal(heldBy(sim, 0).length, 1, 'fighter 0 still holds exactly one item');
   });
 });

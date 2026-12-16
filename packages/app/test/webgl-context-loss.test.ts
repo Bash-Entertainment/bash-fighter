@@ -20,7 +20,7 @@ const flows =
   readFileSync(new URL('../src/flow/local-match.ts', import.meta.url), 'utf8');
 const match = readFileSync(new URL('../src/match.ts', import.meta.url), 'utf8');
 const netMatch = readFileSync(new URL('../src/net-match.ts', import.meta.url), 'utf8');
-const protocol = readFileSync(new URL('../../net/src/protocol.ts', import.meta.url), 'utf8');
+const protocol = readFileSync(new URL('../../net/src/protocol/session-report.ts', import.meta.url), 'utf8');
 
 test('Renderer.init prevents default on webglcontextlost, which is required for restoration to ever be possible', () => {
   const region = renderer.slice(renderer.indexOf("addEventListener('webglcontextlost'"));
