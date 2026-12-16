@@ -46,6 +46,10 @@ export class FixedTimestepLoop {
     let ticks = 0;
     while (this.accumulatorMs >= SIM_DT_MS && ticks < MAX_TICKS_PER_FRAME) {
       this.onTick();
+      // A tick may end the match and tear the renderer down (attract mode
+      // starts its next demo from inside onMatchOver), so nothing may run
+      // after a stop() made from within this frame.
+      if (!this.running) return;
       this.accumulatorMs -= SIM_DT_MS;
       ticks++;
     }

@@ -1356,6 +1356,9 @@ export class Renderer {
   }
 
   destroy(): void {
+    // Pixi nulls a destroyed object's position, so a render() after this
+    // point would throw "Cannot read properties of null (reading 'x')".
+    this.ready = false;
     this.parentResizeObserver?.disconnect();
     this.parentResizeObserver = null;
     // Hand the WebGL context back to the browser *now*, explicitly.
