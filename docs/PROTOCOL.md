@@ -1,8 +1,10 @@
 # Bash Fighter wire protocol
 
-Source of truth: `packages/net/src/protocol.ts`. This document describes the
-same thing in prose; if the two disagree, the code wins and this file is
-out of date.
+Source of truth: `packages/net/src/protocol.ts` and its message modules in
+`packages/net/src/protocol/` (`hello.ts`, `session-report.ts`, and `match.ts`).
+The barrel also contains the binary codecs and re-exports the message modules
+for compatibility. This document describes the same thing in prose; if the
+code and prose disagree, this file is out of date.
 
 One WebSocket connection at `ws(s)://<host>/socket` per client. Two kinds of
 frames flow over it:
@@ -33,7 +35,7 @@ anywhere. Any other message before `hello`, or a malformed message, gets
 | `spectate` | — | Client wants to only watch, not play (used after being assigned, or after elimination to keep watching without reconciliation). |
 | `pong` | `id` | Echo of a server `ping`, for RTT measurement. |
 | `startNow` | — | Sent by a client holding a seat in a still-filling lobby (the waiting screen's "Start now" button): fills the rest of that lobby with bots and starts immediately, instead of waiting out the countdown/bot-fill grace period. The server only honours this from a connection that actually holds a seat in that exact match (never a spectator, never a stranger); once the match has left the lobby phase, further `startNow` messages for it are a silent no-op, so a client may resend freely (e.g. a double click). |
-| `sessionReport` | `firstInputMs`, `inputTicks`, `frameMedianMs`, `frameP95Ms`, plus optional device/frame/input telemetry (see below) | Engagement telemetry only, added 2026-09-13 -- see `docs/MEASUREMENT.md`. Sent periodically (every ~5s) and once more, best-effort, when the tab is hidden. Never required for the match to function; a client that never sends one simply produces a less complete `[sessionEnd]` server log line. `firstInputMs` is milliseconds from match start to this seat's first non-neutral local input, or `null` if none yet. `inputTicks` is the cumulative count of ticks with any input. `frameMedianMs`/`frameP95Ms` are a rolling client frame-time distribution in ms. All fields are validated and clamped server-side (see `packages/net/src/protocol.ts`); a malformed payload is simply rejected like any other bad control message, never trusted partially. All fields beyond the four above are optional and may be absent from an older client build -- the server always treats absence as "not tracked", never a fabricated zero, and a report with none of them still validates and stores. As of 2026-09-15 this includes six `slowFrame*` fields (see "Slow-frame attribution" table below); an earlier 2026-09-14 change added `frameHistogram`, `hiddenFrames`, `networkHitchCount`, `keyboardInputTicks`, `touchInputTicks`, `gamepadInputTicks` (see `packages/net/src/protocol.ts` for their exact shapes -- not re-documented here). As of 2026-09-15 it also includes `visibleMs`/`hiddenMs` -- cumulative real ms of frame deltas observed with the tab visible vs hidden this match, the numerator for the "actually playing" session-duration metric (see `docs/MEASUREMENT.md` "Actually-playing session duration"); each is clamped to 0..21,600,000ms (6h) server-side and absence means "not tracked", same convention as every other optional field here. |
+| `sessionReport` | `firstInputMs`, `inputTicks`, `frameMedianMs`, `frameP95Ms`, plus optional device/frame/input telemetry (see below) | Engagement telemetry only, added 2026-09-13 -- see `docs/MEASUREMENT.md`. Sent periodically (every ~5s) and once more, best-effort, when the tab is hidden. Never required for the match to function; a client that never sends one simply produces a less complete `[sessionEnd]` server log line. `firstInputMs` is milliseconds from match start to this seat's first non-neutral local input, or `null` if none yet. `inputTicks` is the cumulative count of ticks with any input. `frameMedianMs`/`frameP95Ms` are a rolling client frame-time distribution in ms. All fields are validated and clamped server-side (see `packages/net/src/protocol/session-report.ts`); a malformed payload is simply rejected like any other bad control message, never trusted partially. All fields beyond the four above are optional and may be absent from an older client build -- the server always treats absence as "not tracked", never a fabricated zero, and a report with none of them still validates and stores. As of 2026-09-15 this includes six `slowFrame*` fields (see "Slow-frame attribution" table below); an earlier 2026-09-14 change added `frameHistogram`, `hiddenFrames`, `networkHitchCount`, `keyboardInputTicks`, `touchInputTicks`, `gamepadInputTicks` (see `packages/net/src/protocol/session-report.ts` for their exact shapes -- not re-documented here). As of 2026-09-15 it also includes `visibleMs`/`hiddenMs` -- cumulative real ms of frame deltas observed with the tab visible vs hidden this match, the numerator for the "actually playing" session-duration metric (see `docs/MEASUREMENT.md` "Actually-playing session duration"); each is clamped to 0..21,600,000ms (6h) server-side and absence means "not tracked", same convention as every other optional field here. |
 
 ### `hello.arena` (dev-only)
 
@@ -74,7 +76,7 @@ persistent id, nothing that survives past this one connection):
 | `buildSha` | string | The build sha the client was served, capped at 64 characters. |
 | `qa` | boolean | Self-declared QA hint, sent only when the client was opened with `?qa=1` (see docs/MEASUREMENT.md). A HINT, not proof -- a real player could set it, a tester could forget it. |
 | `hwConcurrencyBucket` / `deviceMemoryBucket` / `dprBucket` | number | Bucketed `navigator.hardwareConcurrency`/`.deviceMemory`/`devicePixelRatio` (added 2026-09-14) -- rounded up to a small fixed set of public ceilings, never the raw reading. |
-| `canvasWidthPx` / `canvasHeightPx` | number | **Added 2026-09-15, see "Slow-frame attribution" below.** The real `<canvas>` device-pixel backing-store size (CSS size times whatever resolution Pixi applied), clamped to `[0, 20000]`. Not bucketed -- see the field's doc comment in `packages/net/src/protocol.ts` for why. |
+| `canvasWidthPx` / `canvasHeightPx` | number | **Added 2026-09-15, see "Slow-frame attribution" below.** The real `<canvas>` device-pixel backing-store size (CSS size times whatever resolution Pixi applied), clamped to `[0, 20000]`. Not bucketed -- see the field's doc comment in `packages/net/src/protocol/hello.ts` for why. |
 | `screenWidthBucket` / `screenHeightBucket` | number | **Added 2026-09-15.** Bucketed `window.screen.width`/`.height` (the physical screen, not the browser viewport) -- rounded up to one of `[480, 768, 1024, 1440, 1920, 2560, 3840, 7680]`. |
 | `uaFamily` | `'chrome' \| 'firefox' \| 'safari' \| 'other'` | **Added 2026-09-15.** A coarse browser family derived client-side from `navigator.userAgent`, one of exactly these four values -- the raw user-agent string itself is never read into the profile or sent anywhere. Exists to tell a Safari-family mobile browser apart from a Chromium-family one when correlating slow frames, nothing finer. |
 
@@ -98,9 +100,9 @@ out of their match.
 `hello` may carry a `joinCode`: four characters from
 `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (no `I`, `O`, `0`, `1`, so a code survives
 being read aloud). The client mints it; `sanitiseJoinCode` in
-`packages/net/src/protocol.ts` is the single validator — uppercase, filter to
-the alphabet, and require exactly four surviving characters, otherwise the
-field is dropped. `welcome` echoes the lobby's real code, which is not
+`packages/net/src/protocol/hello.ts` owns the join-code sanitiser and
+`protocol.ts` re-exports it. It uppercases the input, filters to the alphabet,
+and requires exactly four surviving characters; otherwise the field is dropped. `welcome` echoes the lobby's real code, which is not
 necessarily the requested one.
 
 A coded lobby never becomes the public `filling` room and never runs the
@@ -125,7 +127,7 @@ the sim snapshot, never fed into anything determinism-hashed, and never
 trusted as given.
 
 The server sanitises every name at the `hello` boundary (`sanitiseName` in
-`packages/net/src/protocol.ts`) before it is stored on the seat or
+`packages/net/src/protocol/hello.ts`) before it is stored on the seat or
 broadcast to anyone:
 
 - Control characters (C0/C1) and newlines are stripped -- they would
@@ -273,7 +275,7 @@ never guesses, and self-heals cleanly at the next full keyframe (at most
 
 See `docs/MEASUREMENT.md` ("Slow-frame attribution") for the why. All six
 fields are optional, independently validated, and each conditioned on
-`SLOW_FRAME_THRESHOLD_MS` (33ms, exported from `packages/net/src/protocol.ts`)
+`SLOW_FRAME_THRESHOLD_MS` (33ms, exported from `packages/net/src/protocol/session-report.ts`)
 -- a frame delta at or above that threshold is what counts as "slow" for
 every field below. Sent as a running cumulative total for the match so far,
 same convention as `frameHistogram`.
@@ -289,7 +291,7 @@ same convention as `frameHistogram`.
 
 Every `number[4]` field is rejected whole (not partially trusted) if it is
 not an array of exactly 4 finite, non-negative numbers -- see
-`sanitiseFixedNumberArray` in `packages/net/src/protocol.ts`.
+`sanitiseFixedNumberArray` in `packages/net/src/protocol/session-report.ts`.
 
 ## Client responsibilities
 

@@ -17,10 +17,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const onlineSrc = readFileSync(join(here, '../src/flow/online-match.ts'), 'utf8');
 const netStatusSrc = readFileSync(join(here, '../src/flow/net-status.ts'), 'utf8');
 const netMatchSrc = readFileSync(join(here, '../src/net-match.ts'), 'utf8');
-const protocolSrc = readFileSync(join(here, '../../net/src/protocol.ts'), 'utf8');
+const protocolSrc = readFileSync(join(here, '../../net/src/protocol/match.ts'), 'utf8');
 
 test('LobbyMessage carries a modeName field for clients to display', () => {
-  assert.ok(protocolSrc.includes('modeName'), 'protocol.ts LobbyMessage must carry a modeName field');
+  assert.ok(protocolSrc.includes('modeName'), 'protocol/match.ts LobbyMessage must carry a modeName field');
 });
 
 test('net-match.ts forwards modeName from the lobby message to onLobby', () => {
