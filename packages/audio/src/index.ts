@@ -258,6 +258,8 @@ export class AudioManager {
   private lobbyMusicSource: AudioBufferSourceNode | null = null;
   private lobbyMusicGain: GainNode | null = null;
   private lobbyMusicBuffer: AudioBuffer | null = null;
+  /** Bumped by every stop, so a start still awaiting its first fetch knows it was cancelled. */
+  private lobbyMusicGeneration = 0;
   private readonly assetBase: string;
   private initialized = false;
   // Shared, short-lived noise buffer reused by every noise-mixed hit
@@ -760,10 +762,12 @@ export class AudioManager {
    * "Reset to defaults" needs no lobby-music-specific code at all. */
   startLobbyMusic(): void {
     if (!this.ctx || !this.masterGain || this.lobbyMusicSource) return;
+    const generation = this.lobbyMusicGeneration;
     void (async () => {
       if (!this.ctx || this.lobbyMusicSource) return;
       const buf = this.lobbyMusicBuffer ?? (await this.fetchAndDecode(LOBBY_LOOP_FILE));
-      if (!buf || !this.ctx || !this.masterGain || this.lobbyMusicSource) return;
+      if (!buf || generation !== this.lobbyMusicGeneration) return;
+      if (!this.ctx || !this.masterGain || this.lobbyMusicSource) return;
       this.lobbyMusicBuffer = buf;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
@@ -784,6 +788,7 @@ export class AudioManager {
    * page "Game Feel, Audio, and Reconnection". Safe to call when it
    * isn't playing. */
   stopLobbyMusic(): void {
+    this.lobbyMusicGeneration++;
     this.lobbyMusicSource?.stop();
     this.lobbyMusicSource = null;
     this.lobbyMusicGain = null;
