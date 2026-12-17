@@ -9,7 +9,7 @@ import { PALETTE } from '@bash-fighter/render';
 import { AutoContinue } from './auto-continue.ts';
 import { MatchRatingRow } from './match-rating-row.ts';
 import { buildStandings, focusStandings, finishedWithoutKos, NO_KO_HEADLINE, ownResultHeadline, RANKING_RULE_LINE, sharedFirstLine, tiedHeadline, type TimedBrawlScore } from '../timed-brawl.ts';
-import { recordKos, nextGoalLine, safeLocalStorage, standingScoreLabel, ZERO_KO_NEXT_LINE } from '../personal-best.ts';
+import { recordKos, nextGoalLine, safeLocalStorage, standingScoreLabel, zeroKoNextLine } from '../personal-best.ts';
 
 const PLAYER_HEX = PALETTE.playerColors.map((c) => `#${c.toString(16).padStart(6, '0')}`);
 
@@ -123,9 +123,9 @@ export class TimedBrawlEndScreen {
     const nextEl = this.root.querySelector('#tb-next') as HTMLDivElement;
     const storage = safeLocalStorage();
     const result = me ? recordKos(storage, me.koCount) : null;
-    bestEl.textContent = result ? `Your KOs: ${result.kos} · Your best: ${result.best}` : '';
+    bestEl.textContent = result ? `Your KOs: ${result.kos}${result.best > 0 ? ` · Your best: ${result.best}` : ''}` : '';
     newBestEl.classList.toggle('hidden', !result?.isNew);
-    nextEl.textContent = noKos ? ZERO_KO_NEXT_LINE : nextGoalLine(storage);
+    nextEl.textContent = noKos ? zeroKoNextLine(result?.best ?? 0) : nextGoalLine(storage);
     this.lastResult = winnerSlot === null ? 'tied' : won ? 'won' : 'lost';
 
     this.list.innerHTML = '';
