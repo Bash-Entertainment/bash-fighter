@@ -1191,6 +1191,11 @@ export class Sim {
     if (shieldStun > 0) {
       shieldStun = (shieldStun - 1) | 0;
       if (shieldStun === 0) {
+        // Only a shield break leaves health at 0 (#217): refill it as the
+        // break stun ends. Ordinary shieldstun keeps whatever health is left.
+        if ((d[base + FighterField.SHIELD_HEALTH] as number) <= 0) {
+          d[base + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
+        }
         this.setState(base, FighterStateId.IDLE);
       }
       this.writeBack(base, { posX, posY, velX: 0, velY: 0, grounded, facing, moveId: -1, moveFrame: 0, hitstun, shieldStun });
@@ -1531,8 +1536,13 @@ export class Sim {
       const healthAfter = fx.sub(healthBefore, shieldLoss);
       d[dBase + FighterField.SHIELD_HEALTH] = healthAfter > 0 ? healthAfter : 0;
       if (healthAfter <= 0) {
-        d[dBase + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
+        // Shield break (#217): drop the shield so the defender is actually
+        // open for the whole break stun. Staying in SHIELD meant the next
+        // hit landed on the shield again and overwrote the break stun with
+        // a small shieldstun. Health stays at 0 for the break and is
+        // refilled when the stun ends (stepFighter's shieldStun branch).
         d[dBase + FighterField.SHIELD_STUN] = SHIELD_BREAK_HITSTUN_TICKS;
+        this.setState(dBase, FighterStateId.IDLE);
       } else {
         const stunTicks = fx.toInt(fx.mul(hb.damage, SHIELD_STUN_PER_DAMAGE));
         d[dBase + FighterField.SHIELD_STUN] = stunTicks < 1 ? 1 : stunTicks;
@@ -1540,6 +1550,16 @@ export class Sim {
       d[dBase + FighterField.VEL_X] = 0;
       d[dBase + FighterField.VEL_Y] = 0;
       return;
+    }
+
+    // Hit during a shield break (#217): the hit ends the break, as is the
+    // genre convention for punishing a broken shield. Clear the break stun
+    // and refill the shield before applying the hit, so the fighter is
+    // launched normally and is free once hitstun ends (a leftover break
+    // stun would freeze them in place, mid-air included).
+    if ((d[dBase + FighterField.SHIELD_STUN] as number) > 0 && (d[dBase + FighterField.SHIELD_HEALTH] as number) <= 0) {
+      d[dBase + FighterField.SHIELD_STUN] = 0;
+      d[dBase + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
     }
 
     // Crowd-aware damage scale (see knockback.ts crowdDamageScale): a
