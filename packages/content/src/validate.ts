@@ -43,6 +43,12 @@ function validateWindow(w: FrameWindow, movePath: string, index: number, errors:
       errors.push({ path: hbPath + '.id', message: 'duplicate hitbox id within this move: ' + hb.id });
     }
     seenIds.add(hb.id);
+    if (!Number.isInteger(hb.offsetX)) {
+      errors.push({ path: hbPath + '.offsetX', message: 'offsetX must be a finite integer, got ' + hb.offsetX });
+    }
+    if (!Number.isInteger(hb.offsetY)) {
+      errors.push({ path: hbPath + '.offsetY', message: 'offsetY must be a finite integer, got ' + hb.offsetY });
+    }
     if (!isFinitePositiveInt(hb.width)) {
       errors.push({ path: hbPath + '.width', message: 'hitbox width must be a finite integer > 0, got ' + hb.width });
     }
@@ -60,6 +66,9 @@ function validateWindow(w: FrameWindow, movePath: string, index: number, errors:
     }
     if (!Number.isInteger(hb.angleIdx)) {
       errors.push({ path: hbPath + '.angleIdx', message: 'angleIdx must be an integer LUT index' });
+    }
+    if (!isFiniteNonNegativeInt(hb.priority)) {
+      errors.push({ path: hbPath + '.priority', message: 'priority must be a finite integer >= 0, got ' + hb.priority });
     }
   }
 }
