@@ -63,3 +63,9 @@ test('no player-facing character name is developer scaffolding', () => {
     );
   }
 });
+
+test('prototype-polluted names fall back to the placeholder, not an inherited prototype member', () => {
+  for (const name of ['constructor', 'toString', 'hasOwnProperty', 'valueOf', 'isPrototypeOf', '__proto__']) {
+    assert.equal(resolveAnimation(name), PLACEHOLDER_ANIMATION);
+  }
+});
