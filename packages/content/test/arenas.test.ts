@@ -102,8 +102,19 @@ describe('Arena registry', () => {
   });
 
   it('pickArenaId always returns a known id', () => {
-    for (const seed of [0, 1, -1, 999999, 2 ** 31 - 1]) {
+    for (const seed of [0, 1, -1, 999999, 2 ** 31 - 1, 2 ** 31, -(2 ** 31), 1.5, -2.7, NaN, Infinity, -Infinity]) {
       assert.ok(isKnownArenaId(pickArenaId(seed)));
     }
+    assert.equal(pickArenaId(NaN), DEFAULT_ARENA_ID);
+    assert.equal(pickArenaId(Infinity), DEFAULT_ARENA_ID);
+    assert.equal(pickArenaId(-Infinity), DEFAULT_ARENA_ID);
+  });
+
+  it('pickArenaId covers every arena over seeds 0..ALL_ARENAS.length-1', () => {
+    const seen = new Set<string>();
+    for (let s = 0; s < ALL_ARENAS.length; s++) {
+      seen.add(pickArenaId(s));
+    }
+    assert.equal(seen.size, ALL_ARENAS.length);
   });
 });
