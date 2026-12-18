@@ -149,6 +149,33 @@ describe('validateCharacter: error cases', () => {
   });
 });
 
+describe('validateCharacter: hitbox offsets and priority', () => {
+  for (const field of ['offsetX', 'offsetY', 'priority'] as const) {
+    const invalid = [undefined, 0.5, NaN, Infinity, -Infinity];
+    if (field === 'priority') invalid.push(-1);
+    for (const value of invalid) {
+      it(`rejects hitbox ${field} = ${String(value)}`, () => {
+        const character = clone();
+        const hitbox = character.moves[0]!.windows.find((w) => w.kind === 'active')!.hitboxes[0]!;
+        if (value === undefined) delete (hitbox as Partial<typeof hitbox>)[field];
+        else hitbox[field] = value;
+        assert.ok(validateCharacter(character).some((e) => e.path.endsWith(`.hitboxes[0].${field}`)));
+      });
+    }
+  }
+
+  it('accepts negative and zero offsets with zero priority', () => {
+    const character = clone();
+    const hitbox = character.moves[0]!.windows.find((w) => w.kind === 'active')!.hitboxes[0]!;
+    hitbox.priority = 0;
+    for (const offset of [fromInt(-1), fromInt(0)]) {
+      hitbox.offsetX = offset;
+      hitbox.offsetY = offset;
+      assert.deepEqual(validateCharacter(character), []);
+    }
+  });
+});
+
 describe('validateItemSet: the shipped item set', () => {
   it('has no validation errors', () => {
     assert.deepEqual(validateItemSet(BASH_FIGHTER_ITEM_SET), []);
