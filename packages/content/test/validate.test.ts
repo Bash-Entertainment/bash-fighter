@@ -324,6 +324,70 @@ describe('validateArena: error cases', () => {
     ]);
   });
 
+  it('rejects NaN, Infinity, and fractional 0.5 on platform minX', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArena();
+      bad.platforms[0]!.minX = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'platforms[0].minX' && e.message.includes('finite integer')),
+        `expected platforms[0].minX finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on platform maxX', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArena();
+      bad.platforms[0]!.maxX = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'platforms[0].maxX' && e.message.includes('finite integer')),
+        `expected platforms[0].maxX finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on platform y', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArena();
+      bad.platforms[0]!.y = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'platforms[0].y' && e.message.includes('finite integer')),
+        `expected platforms[0].y finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on blastMinX/blastMaxX/blastMinY/blastMaxY', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      for (const field of ['blastMinX', 'blastMaxX', 'blastMinY', 'blastMaxY'] as const) {
+        const bad = cloneArena();
+        (bad as unknown as Record<string, number>)[field] = badVal;
+        const errors = validateArena(bad);
+        assert.ok(
+          errors.some((e) => e.path === field && e.message.includes('finite integer')),
+          `expected ${field} finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on spawn point x and y', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      for (const field of ['x', 'y'] as const) {
+        const bad = cloneArena();
+        bad.spawnPoints[0] = { ...bad.spawnPoints[0]!, [field]: badVal };
+        const errors = validateArena(bad);
+        assert.ok(
+          errors.some((e) => e.path === 'spawnPoints[0]' && e.message.includes('finite integer')),
+          `expected spawnPoints[0].${field} finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
+  });
+
   it('assertValidArena throws with the arena name and each error path', () => {
     const bad = cloneArena();
     bad.spawnPoints = [];
