@@ -60,6 +60,7 @@ export function parseStoredVolume(raw: string | null): number {
 // one tick) drops the newest-over-cap voices rather than stealing older
 // ones, so the sounds a player already started hearing finish cleanly.
 const MAX_VOICES = 14;
+const MAX_OWN_VOICES = 18;
 // Per-cue limits (2026-12-14 playtester report of a loud, continuous sound in crowded 20-fighter
 // frames): without them one cue could take every voice above, and identical-instant onsets of
 // the same cue sum into one transient far louder than any single voice was designed to be.
@@ -446,10 +447,12 @@ export class AudioManager {
   }
 
   /** Whether one more voice of `cue` starting at `startsAt` fits under the global cap, the
-   * per-cue cap and the same-instant cap. Over-cap voices are dropped, never stolen. */
-  private hasVoiceRoom(cue: string, startsAt: number): boolean {
+   * per-cue cap and the same-instant cap. Local-player (`isOwn`) cues keep a small reserve above
+   * MAX_VOICES so crowded non-own hits cannot drown out the player's own cues. */
+  private hasVoiceRoom(cue: string, startsAt: number, isOwn = false): boolean {
     this.pruneFinishedVoices();
-    if (this.activeVoices.length >= MAX_VOICES) return false;
+    const globalCap = isOwn ? MAX_OWN_VOICES : MAX_VOICES;
+    if (this.activeVoices.length >= globalCap) return false;
     const sameCue = this.activeVoices.filter((v) => v.cue === cue);
     const cueCap = cue.startsWith('playHit') ? MAX_HIT_VOICES : MAX_VOICES_PER_CUE;
     if (sameCue.length >= cueCap) return false;
@@ -478,7 +481,7 @@ export class AudioManager {
     // The local player's own hits get their own budget, so a crowd of distant hits arriving
     // earlier in the same frame can never crowd out the one the player actually caused or took.
     const cue = input.isOwn ? 'playHit:own' : 'playHit';
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime)) return;
+    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime, input.isOwn === true)) return;
     const p = computeHitSoundParams(input);
     const gainMul = this.ownGain(input.isOwn);
     this.playImpactVoice(cue, p, gainMul);
@@ -573,7 +576,7 @@ export class AudioManager {
     isOwn: boolean | undefined,
     waveform: OscillatorType = 'sine',
   ): void {
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime)) return;
+    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime, isOwn === true)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -596,7 +599,7 @@ export class AudioManager {
    * tone. `rising` true = good news (item spawn, victory build); false
    * = bad news (elimination, hazard incoming). */
   private playChirp(cue: string, baseFreq: number, rising: boolean, duration: number, gain: number, isOwn?: boolean): void {
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime)) return;
+    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime, isOwn === true)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -631,7 +634,7 @@ export class AudioManager {
   playElimination(isOwn: boolean): void {
     this.logCue('playElimination');
     this.matchMusic?.duck(KO_DUCK.depth, KO_DUCK.holdSec);
-    if (isOwn) this.playChirp('playElimination', 220, false, 0.5, 0.65);
+    if (isOwn) this.playChirp('playElimination', 220, false, 0.5, 0.65, true);
     else this.playChirp('playElimination', 300, false, 0.28, 0.3, false);
   }
 
