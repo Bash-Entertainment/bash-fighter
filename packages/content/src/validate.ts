@@ -222,8 +222,8 @@ function validateItemType(item: ItemTypeDef, errors: ValidationError[]): void {
   if (item.kind === 'thrown' && !isFinitePositiveInt(item.projectileSpeed)) {
     errors.push({ path: path + '.projectileSpeed', message: 'thrown items need finite integer projectileSpeed > 0, got ' + item.projectileSpeed });
   }
-  if (item.kind === 'explosive' && item.fuseTicks < 1) {
-    errors.push({ path: path + '.fuseTicks', message: 'explosive items need fuseTicks >= 1' });
+  if (item.kind === 'explosive' && !isFinitePositiveInt(item.fuseTicks)) {
+    errors.push({ path: path + '.fuseTicks', message: 'explosive items need fuseTicks to be a finite integer >= 1, got ' + item.fuseTicks });
   }
   if (item.kind === 'heal' && !isFinitePositiveInt(item.healAmount)) {
     errors.push({ path: path + '.healAmount', message: 'heal items need finite integer healAmount > 0, got ' + item.healAmount });
