@@ -304,7 +304,17 @@ describe('validateArena: error cases', () => {
     const bad = cloneArena();
     bad.platforms[0] = { ...bad.platforms[0]!, y: bad.blastMaxY + fromInt(1) };
     assert.deepEqual(validateArena(bad), [
-      { path: 'platforms', message: 'a platform lies outside the blast zone rectangle' },
+      { path: 'platforms[0]', message: 'platform lies outside the blast zone rectangle (y range)' },
+    ]);
+  });
+
+  it('reports distinct paths and axes when multiple platforms lie outside the blast zone', () => {
+    const bad = cloneArena();
+    bad.platforms[0] = { ...bad.platforms[0]!, y: bad.blastMaxY + fromInt(1) };
+    bad.platforms[1] = { ...bad.platforms[1]!, maxX: bad.blastMaxX + fromInt(1) };
+    assert.deepEqual(validateArena(bad), [
+      { path: 'platforms[0]', message: 'platform lies outside the blast zone rectangle (y range)' },
+      { path: 'platforms[1]', message: 'platform lies outside the blast zone rectangle (x range)' },
     ]);
   });
 
