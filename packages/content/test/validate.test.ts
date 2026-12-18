@@ -214,6 +214,19 @@ describe('validateItemSet: error cases', () => {
       }
     }
   });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on explosive item fuseTicks', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, 0.5]) {
+      const bad = JSON.parse(JSON.stringify(BASH_FIGHTER_ITEM_SET));
+      const item = bad.find((it: { kind: string }) => it.kind === 'explosive');
+      item.fuseTicks = badVal;
+      const errors = validateItemSet(bad);
+      assert.ok(
+        errors.some((e) => e.path.endsWith('.fuseTicks') && e.message.includes('finite integer')),
+        `expected .fuseTicks error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
 });
 
 describe('validateHazardConfig: the shipped hazard', () => {
@@ -322,6 +335,70 @@ describe('validateArena: error cases', () => {
     assert.deepEqual(validateArena(bad), [
       { path: 'spawnPoints[2]', message: 'spawn point lies outside the blast zone rectangle' },
     ]);
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on platform minX', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArena();
+      bad.platforms[0]!.minX = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'platforms[0].minX' && e.message.includes('finite integer')),
+        `expected platforms[0].minX finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on platform maxX', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArena();
+      bad.platforms[0]!.maxX = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'platforms[0].maxX' && e.message.includes('finite integer')),
+        `expected platforms[0].maxX finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on platform y', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArena();
+      bad.platforms[0]!.y = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'platforms[0].y' && e.message.includes('finite integer')),
+        `expected platforms[0].y finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on blastMinX/blastMaxX/blastMinY/blastMaxY', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      for (const field of ['blastMinX', 'blastMaxX', 'blastMinY', 'blastMaxY'] as const) {
+        const bad = cloneArena();
+        (bad as unknown as Record<string, number>)[field] = badVal;
+        const errors = validateArena(bad);
+        assert.ok(
+          errors.some((e) => e.path === field && e.message.includes('finite integer')),
+          `expected ${field} finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on spawn point x and y', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      for (const field of ['x', 'y'] as const) {
+        const bad = cloneArena();
+        bad.spawnPoints[0] = { ...bad.spawnPoints[0]!, [field]: badVal };
+        const errors = validateArena(bad);
+        assert.ok(
+          errors.some((e) => e.path === 'spawnPoints[0]' && e.message.includes('finite integer')),
+          `expected spawnPoints[0].${field} finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
   });
 
   it('assertValidArena throws with the arena name and each error path', () => {

@@ -83,13 +83,30 @@ export class InputManager {
     { binding: DEFAULT_P2_BINDING, gamepadIndex: 1 },
   ];
 
+  private readonly onBlur = (): void => {
+    this.keyboard.reset();
+  };
+
+  private readonly onVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.keyboard.reset();
+    }
+  };
+
   attach(target: Window = window): void {
     this.keyboard.attach(target);
-    target.addEventListener('blur', () => this.keyboard.reset());
+    target.addEventListener('blur', this.onBlur);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
   }
 
   detach(target: Window = window): void {
     this.keyboard.detach(target);
+    target.removeEventListener('blur', this.onBlur);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
   }
 
   setBinding(slot: number, binding: KeyBinding): void {
