@@ -133,6 +133,15 @@ export function validateArena(arena: ArenaData): ValidationError[] {
     if (p.minX >= p.maxX) {
       errors.push({ path, message: 'platform minX must be < maxX' });
     }
+    if (!Number.isInteger(p.minX)) {
+      errors.push({ path: `${path}.minX`, message: 'platform minX must be a finite integer, got ' + p.minX });
+    }
+    if (!Number.isInteger(p.maxX)) {
+      errors.push({ path: `${path}.maxX`, message: 'platform maxX must be a finite integer, got ' + p.maxX });
+    }
+    if (!Number.isInteger(p.y)) {
+      errors.push({ path: `${path}.y`, message: 'platform y must be a finite integer, got ' + p.y });
+    }
     if (p.kind !== undefined && p.kind !== 'solid' && p.kind !== 'pass-through') {
       errors.push({ path: `${path}.kind`, message: `unknown platform kind: ${String(p.kind)}` });
     }
@@ -142,6 +151,18 @@ export function validateArena(arena: ArenaData): ValidationError[] {
   }
   if (arena.blastMinY >= arena.blastMaxY) {
     errors.push({ path: 'blastMinY/blastMaxY', message: 'blastMinY must be < blastMaxY' });
+  }
+  if (!Number.isInteger(arena.blastMinX)) {
+    errors.push({ path: 'blastMinX', message: 'blastMinX must be a finite integer, got ' + arena.blastMinX });
+  }
+  if (!Number.isInteger(arena.blastMaxX)) {
+    errors.push({ path: 'blastMaxX', message: 'blastMaxX must be a finite integer, got ' + arena.blastMaxX });
+  }
+  if (!Number.isInteger(arena.blastMinY)) {
+    errors.push({ path: 'blastMinY', message: 'blastMinY must be a finite integer, got ' + arena.blastMinY });
+  }
+  if (!Number.isInteger(arena.blastMaxY)) {
+    errors.push({ path: 'blastMaxY', message: 'blastMaxY must be a finite integer, got ' + arena.blastMaxY });
   }
   for (const p of arena.platforms) {
     const withinX = p.minX >= arena.blastMinX && p.maxX <= arena.blastMaxX;
@@ -179,6 +200,12 @@ export function validateArena(arena: ArenaData): ValidationError[] {
   }
   arena.spawnPoints.forEach((sp, i) => {
     const path = `spawnPoints[${i}]`;
+    if (!Number.isInteger(sp.x)) {
+      errors.push({ path, message: 'spawn point x must be a finite integer, got ' + sp.x });
+    }
+    if (!Number.isInteger(sp.y)) {
+      errors.push({ path, message: 'spawn point y must be a finite integer, got ' + sp.y });
+    }
     if (sp.x < arena.blastMinX || sp.x > arena.blastMaxX || sp.y < arena.blastMinY || sp.y > arena.blastMaxY) {
       errors.push({ path, message: 'spawn point lies outside the blast zone rectangle' });
     }
@@ -222,8 +249,8 @@ function validateItemType(item: ItemTypeDef, errors: ValidationError[]): void {
   if (item.kind === 'thrown' && !isFinitePositiveInt(item.projectileSpeed)) {
     errors.push({ path: path + '.projectileSpeed', message: 'thrown items need finite integer projectileSpeed > 0, got ' + item.projectileSpeed });
   }
-  if (item.kind === 'explosive' && item.fuseTicks < 1) {
-    errors.push({ path: path + '.fuseTicks', message: 'explosive items need fuseTicks >= 1' });
+  if (item.kind === 'explosive' && !isFinitePositiveInt(item.fuseTicks)) {
+    errors.push({ path: path + '.fuseTicks', message: 'explosive items need fuseTicks to be a finite integer >= 1, got ' + item.fuseTicks });
   }
   if (item.kind === 'heal' && !isFinitePositiveInt(item.healAmount)) {
     errors.push({ path: path + '.healAmount', message: 'heal items need finite integer healAmount > 0, got ' + item.healAmount });
