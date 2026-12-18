@@ -334,6 +334,25 @@ describe('validateArena: error cases', () => {
         err.message.includes('spawnPoints: arena must define at least one spawn point'),
     );
   });
+
+  it('rejects a spawn point with a NaN coordinate', () => {
+    const bad = cloneArena();
+    bad.spawnPoints[0] = { ...bad.spawnPoints[0]!, x: NaN, y: NaN };
+    assert.ok(
+      validateArena(bad).some((e) => e.path.includes('spawnPoints[0].x') && /finite integer/.test(e.message)),
+      `expected a spawnPoints[0].x finite-integer error, got ${JSON.stringify(validateArena(bad))}`,
+    );
+  });
+
+  it('rejects a platform with a fractional y', () => {
+    const bad = cloneArena();
+    const p = bad.platforms[0]!;
+    bad.platforms[0] = { ...p, y: p.y + 0.5 };
+    assert.ok(
+      validateArena(bad).some((e) => /platform y must be a finite integer/.test(e.message)),
+      `expected a platform y finite-integer error, got ${JSON.stringify(validateArena(bad))}`,
+    );
+  });
 });
 
 describe('validateArena: walls', () => {
