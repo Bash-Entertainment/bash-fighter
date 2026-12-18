@@ -214,6 +214,19 @@ describe('validateItemSet: error cases', () => {
       }
     }
   });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on explosive item fuseTicks', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, 0.5]) {
+      const bad = JSON.parse(JSON.stringify(BASH_FIGHTER_ITEM_SET));
+      const item = bad.find((it: { kind: string }) => it.kind === 'explosive');
+      item.fuseTicks = badVal;
+      const errors = validateItemSet(bad);
+      assert.ok(
+        errors.some((e) => e.path.endsWith('.fuseTicks') && e.message.includes('finite integer')),
+        `expected .fuseTicks error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
 });
 
 describe('validateHazardConfig: the shipped hazard', () => {
