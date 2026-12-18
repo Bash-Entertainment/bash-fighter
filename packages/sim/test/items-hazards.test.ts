@@ -3,7 +3,7 @@
 // for the design rationale; this file only tests behavior.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { Sim, MAX_ITEMS, MAX_HAZARDS } from '../src/sim.ts';
+import { Sim, MAX_ITEMS, MAX_HAZARDS, FighterField, type EliminationEvent } from '../src/sim.ts';
 import { hashStateBuffer } from '../src/hash.ts';
 import { makeInputFrame, BUTTON_ATTACK, BUTTON_JUMP } from '../src/types.ts';
 
@@ -560,5 +560,156 @@ describe('Items: holding across a KO and a second pickup (#220)', () => {
     assert.equal(item.state, 1, 'the world item is picked up');
     assert.equal(item.holder, 1, 'by fighter 1, since fighter 0 already holds the bat');
     assert.equal(heldBy(sim, 0).length, 1, 'fighter 0 still holds exactly one item');
+  });
+});
+
+// #218: item and hazard hits go through applyItemDamage, which must record
+// who hit the defender exactly like a normal hit does, so a bat, thrown
+// item or bomb KO is credited to the item's owner. A fighter's own bomb and
+// ownerless hazard debris must never record (or erase) an attacker.
+describe('Items: KO credit for item hits (#218)', () => {
+  const only = (kind: string) => [BASH_FIGHTER_ITEM_SET.find((i) => i.kind === kind)!];
+  // Hazards effectively off, so the only hits in these tests are the items'.
+  const NO_HAZARD = { ...BASH_FIGHTER_HAZARD, spawnIntervalMaxTicks: 1_000_000, spawnIntervalMinTicks: 1_000_000 };
+
+  /** Both fighters and every world item spawn on one point, inside a small
+   *  blast rect. shrinkFullyClosedTick: 1 collapses the ring's hard margin
+   *  to zero (Timed Brawl never shrinks the rect itself), so a fighter
+   *  launched past the blast line is KO'd right there, well within
+   *  COMBAT_ATTRIBUTION_TICKS of the hit. */
+  function koSim(items: typeof BASH_FIGHTER_ITEM_SET, settings: object, hazard = NO_HAZARD): Sim {
+    const arena: ArenaData = {
+      name: 'Item KO Box',
+      platforms: [{ minX: fx.fromInt(-30), maxX: fx.fromInt(30), y: fx.fromInt(0) }],
+      blastMinX: fx.fromInt(-40),
+      blastMaxX: fx.fromInt(40),
+      blastMinY: fx.fromInt(-40),
+      blastMaxY: fx.fromInt(40),
+      spawnPoints: [{ x: fx.fromInt(0), y: fx.fromInt(0) }],
+    };
+    return new Sim(218, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], arena, {
+      winCondition: 'timedKO',
+      shrinkFullyClosedTick: 1,
+      ...settings,
+    }, items, hazard);
+  }
+
+  /** Raw-buffer write, as combat.test.ts does, to set up a fighter's state
+   *  directly (high percent, or a pre-existing attacker credit). */
+  function poke(sim: Sim, index: number, field: number, value: number): void {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ((sim as any).data as Int32Array)[index * FighterField.FIELD_COUNT + field] = value;
+  }
+
+  /** Fighter 0 holds attack (to swing/throw/arm whatever it holds) for one
+   *  tick once it holds an item, then everyone stands still. Runs until
+   *  fighter 1 has died once, collecting every elimination event. */
+  function useItemUntilVictimDies(sim: Sim, maxTicks = 400): EliminationEvent[] {
+    const events: EliminationEvent[] = [];
+    let used = false;
+    for (let t = 0; t < maxTicks && sim.getFighter(1).deathCount === 0; t++) {
+      const use = !used && heldBy(sim, 0).length === 1;
+      if (use) used = true;
+      sim.advance([use ? makeInputFrame(BUTTON_ATTACK, 0, 0) : NEUTRAL, NEUTRAL]);
+      events.push(...sim.eliminationEvents);
+    }
+    assert.ok(used, 'fighter 0 should get and use an item');
+    assert.equal(sim.getFighter(1).deathCount, 1, 'fighter 1 should be launched out by the item');
+    return events;
+  }
+
+  function assertKoCreditedTo(sim: Sim, events: EliminationEvent[], attacker: number): void {
+    const ko = events.find((e) => e.fighterIndex === 1);
+    assert.ok(ko, 'expected an elimination event for fighter 1');
+    assert.equal(ko.cause, 'knockout', 'an item KO is a knockout, not a fall or ring death');
+    assert.equal(ko.attacker, attacker);
+    assert.equal(sim.getFighter(attacker).koCount, 1, `fighter ${attacker} gets the KO`);
+  }
+
+  it('ACCEPTANCE: a bat KO is credited to the bat\'s holder', () => {
+    // Weapon Drop hands fighter 0 a bat on the first tick; world spawns off.
+    const sim = koSim(only('melee'), { weaponSlots: [0], weaponUntilTick: 1, itemSpawnIntervalTicks: 1_000_000 });
+    sim.advance([NEUTRAL, NEUTRAL]);
+    poke(sim, 1, FighterField.PERCENT, fx.fromInt(150));
+    assertKoCreditedTo(sim, useItemUntilVictimDies(sim), 0);
+  });
+
+  it('a thrown item KO is credited to its thrower', () => {
+    // A brick spawns on the shared point and fighter 0 (lowest index) picks
+    // it up. A thrown brick moves 10 units on its first step, so stand
+    // fighter 1 there, on its path (fighter 0 faces right).
+    const sim = koSim(only('thrown'), { itemSpawnIntervalTicks: 5 });
+    for (let t = 0; t < 400 && heldBy(sim, 0).length === 0; t++) sim.advance([NEUTRAL, NEUTRAL]);
+    assert.ok(sim.getFighter(0).facing > 0);
+    poke(sim, 1, FighterField.POS_X, fx.fromInt(10));
+    poke(sim, 1, FighterField.PERCENT, fx.fromInt(150));
+    const events = useItemUntilVictimDies(sim);
+    assertKoCreditedTo(sim, events, 0);
+  });
+
+  it('a bomb credits its owner for hitting someone else, but never records its owner as their own attacker', () => {
+    const sim = koSim(only('explosive'), { itemSpawnIntervalTicks: 5 });
+    poke(sim, 1, FighterField.PERCENT, fx.fromInt(150));
+    // Fighter 0 already carries a recent hit from fighter 1: being caught in
+    // their own blast must not overwrite (or clear) that credit.
+    for (let t = 0; t < 400 && heldBy(sim, 0).length === 0; t++) sim.advance([NEUTRAL, NEUTRAL]);
+    poke(sim, 0, FighterField.LAST_ATTACKER, 1);
+    const events: EliminationEvent[] = [];
+    sim.advance([makeInputFrame(BUTTON_ATTACK, 0, 0), NEUTRAL]); // arm the bomb at our feet
+    let selfHitTick = -1;
+    for (let t = 0; t < 200 && sim.getFighter(1).deathCount === 0; t++) {
+      // Keep fighter 0's credit fresh right up to the blast.
+      if (sim.getFighter(0).percent === 0) poke(sim, 0, FighterField.LAST_HIT_TICK, sim.getTick());
+      sim.advance([NEUTRAL, NEUTRAL]);
+      events.push(...sim.eliminationEvents);
+      if (selfHitTick < 0 && sim.getFighter(0).percent > 0) selfHitTick = sim.getTick();
+    }
+    assert.ok(selfHitTick >= 0, 'the bomb should also catch its own owner, who stayed on it');
+    const self = sim.getFighter(0);
+    assert.equal(self.lastAttacker, 1, 'the owner\'s own bomb must not replace the real attacker');
+    assert.notEqual(self.lastAttacker, 0, 'never their own attacker');
+    assertKoCreditedTo(sim, events, 0);
+  });
+
+  it('hazard debris records no attacker: it leaves an existing one alone, and a debris-only death is not a KO', () => {
+    // Narrow rect so the debris spawn X always lands on the shared point.
+    const arena: ArenaData = {
+      name: 'Debris Alley',
+      platforms: [{ minX: fx.fromInt(-30), maxX: fx.fromInt(30), y: fx.fromInt(0) }],
+      blastMinX: fx.fromInt(-4),
+      blastMaxX: fx.fromInt(4),
+      blastMinY: fx.fromInt(-40),
+      blastMaxY: fx.fromInt(40),
+      spawnPoints: [{ x: fx.fromInt(0), y: fx.fromInt(0) }],
+    };
+    const debris = { ...BASH_FIGHTER_HAZARD, spawnIntervalMaxTicks: 30, spawnIntervalMinTicks: 30 };
+    const sim = new Sim(218, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], arena, {
+      winCondition: 'timedKO',
+      shrinkFullyClosedTick: 1,
+      itemSpawnIntervalTicks: 1_000_000,
+    }, [], debris);
+    // Fighter 0 carries an old credit from fighter 1 (well outside the
+    // attribution window); fighter 1 carries none.
+    poke(sim, 0, FighterField.LAST_ATTACKER, 1);
+    poke(sim, 0, FighterField.LAST_HIT_TICK, 0);
+    poke(sim, 1, FighterField.PERCENT, fx.fromInt(150));
+    const events: EliminationEvent[] = [];
+    let f0Hit = false;
+    for (let t = 0; t < 600 && sim.getFighter(1).deathCount === 0; t++) {
+      const before = sim.getFighter(0).percent;
+      sim.advance([NEUTRAL, NEUTRAL]);
+      events.push(...sim.eliminationEvents);
+      if (!f0Hit && sim.getFighter(0).percent > before) {
+        f0Hit = true;
+        assert.equal(sim.getFighter(0).lastAttacker, 1, 'debris must not overwrite the existing attacker');
+        assert.equal(sim.getFighter(0).lastHitTick, 0, '...or its hit tick');
+      }
+    }
+    assert.ok(f0Hit, 'debris should hit fighter 0');
+    const death = events.find((e) => e.fighterIndex === 1);
+    assert.ok(death, 'debris should launch fighter 1 out');
+    assert.notEqual(death.cause, 'knockout', 'a debris-only death is not a KO');
+    assert.equal(death.attacker, -1);
+    assert.equal(sim.getFighter(0).koCount + sim.getFighter(1).koCount, 0, 'nobody is credited');
   });
 });
