@@ -31,7 +31,7 @@ export const ANIMATION_BY_CHARACTER_NAME: Readonly<Record<string, AnimationParam
 
 /** Falls back to placeholder's params for any unknown/missing name. */
 export function resolveAnimation(characterName: string | null | undefined): AnimationParams {
-  if (characterName && characterName in ANIMATION_BY_CHARACTER_NAME) {
+  if (characterName && Object.hasOwn(ANIMATION_BY_CHARACTER_NAME, characterName)) {
     return ANIMATION_BY_CHARACTER_NAME[characterName] as AnimationParams;
   }
   return PLACEHOLDER_ANIMATION;
