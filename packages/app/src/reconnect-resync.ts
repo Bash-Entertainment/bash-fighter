@@ -15,3 +15,45 @@
 export function resyncLocalTickAfterSnapshot(localTick: number, snapshotTick: number): number {
   return snapshotTick > localTick ? snapshotTick : localTick;
 }
+
+/** The two confirmed server snapshots handleBinary() diffs for hit/KO
+ *  effects, plus the timing used for interpolation and hitch detection. */
+export interface SnapshotBaseline {
+  prevState: Int32Array | null;
+  currState: Int32Array | null;
+  atMs: number;
+  tick: number;
+}
+
+export function freshSnapshotBaseline(): SnapshotBaseline {
+  return { prevState: null, currState: null, atMs: 0, tick: 0 };
+}
+
+/** startMatch() runs again on every resume (the server re-sends matchStart),
+ *  so the pre-disconnect baseline must not survive into the new match: its
+ *  state is seconds old and its gap would be counted as a network hitch. */
+export function resetSnapshotBaseline(baseline: SnapshotBaseline): void {
+  baseline.prevState = null;
+  baseline.currState = null;
+  baseline.atMs = 0;
+  baseline.tick = 0;
+}
+
+/** Advances the baseline by one confirmed snapshot. Both outputs are empty
+ *  on the first snapshot after a fresh/reset baseline, so nothing is diffed
+ *  and no gap is timed; steady-state snapshots behave as before. */
+export function advanceSnapshotBaseline(
+  baseline: SnapshotBaseline,
+  state: Int32Array,
+  atMs: number,
+  tick: number,
+): { previousState: Int32Array | null; previousAtMs: number; gapMs: number } {
+  const previousState = baseline.currState;
+  const previousAtMs = baseline.atMs;
+  const gapMs = previousState === null ? 0 : atMs - previousAtMs;
+  baseline.prevState = previousState;
+  baseline.currState = state;
+  baseline.atMs = atMs;
+  baseline.tick = tick;
+  return { previousState, previousAtMs, gapMs };
+}

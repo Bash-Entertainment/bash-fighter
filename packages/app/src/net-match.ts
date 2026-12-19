@@ -33,7 +33,7 @@ import {
   type StageBounds,
 } from '@bash-fighter/render';
 import { currentArenaBounds, previewArenaBounds } from './arena-preview.ts';
-import { resyncLocalTickAfterSnapshot } from './reconnect-resync.ts';
+import { resyncLocalTickAfterSnapshot, freshSnapshotBaseline, resetSnapshotBaseline, advanceSnapshotBaseline, type SnapshotBaseline } from './reconnect-resync.ts';
 import { reconcilePrediction } from './prediction-replay.ts';
 import { PredictionSmoother, lifeChanged, type FighterLife } from './prediction-smoothing.ts';
 import { PredictionCorrectionTracker, InputAckRttTracker } from './prediction-telemetry.ts';
@@ -231,10 +231,7 @@ export class NetMatch {
   private localTick = 0;
   private readonly inputHistory = new Map<number, InputFrame>();
 
-  private prevSnapState: Int32Array | null = null;
-  private currSnapState: Int32Array | null = null;
-  private currSnapAt = 0;
-  private currSnapTick = 0;
+  private readonly snapshotBaseline: SnapshotBaseline = freshSnapshotBaseline();
   // Hash of the last-applied authoritative snapshot, shown in the F3
   // debug overlay (formatDebugText) so a live cross-reference against the
   // server's own state is possible at a glance -- see "Client-Server
@@ -772,8 +769,7 @@ export class NetMatch {
           this.localSim = null;
           this.renderSim = null;
           this.matchStarted = false;
-          this.prevSnapState = null;
-          this.currSnapState = null;
+          resetSnapshotBaseline(this.snapshotBaseline);
           this.ws?.close();
           this.connect(this.name, this.characterId);
           return;
@@ -866,6 +862,10 @@ export class NetMatch {
     // being played on -- feed the renderer that, not a default guess.
     this.renderer.setStageBounds(arenaDataToStageBounds(this.localSim.getArena()));
     this.localTick = 0;
+    // A resume re-enters startMatch() on this same client. Drop the previous
+    // match's snapshot baseline: otherwise the first snapshot after the gap
+    // diffs seconds-old state (phantom hits/KOs) and records a false hitch.
+    resetSnapshotBaseline(this.snapshotBaseline);
     this.inputHistory.clear();
     this.events.onStateChange?.(this.spectating ? 'spectating' : 'in-match');
 
@@ -985,19 +985,18 @@ export class NetMatch {
     const snap = this.snapshotDecoder.decode(bytes);
     if (!snap || !this.localSim) return;
 
-    const previousSnapState = this.currSnapState;
-    const previousSnapAt = this.currSnapAt;
-    this.prevSnapState = this.currSnapState;
-    this.currSnapState = snap.state;
-    this.currSnapAt = performance.now();
-    this.currSnapTick = snap.tick;
+    const { previousState: previousSnapState, previousAtMs: previousSnapAt, gapMs: measured } = advanceSnapshotBaseline(
+      this.snapshotBaseline,
+      snap.state,
+      performance.now(),
+      snap.tick,
+    );
     if (previousSnapState) {
       // Clamp to [0.5x, 4x] of the live-player interval: covers the 20Hz
       // live rate, the ~10Hz spectator rate (2x), and ordinary jitter,
       // while refusing to let a single stalled/coalesced message (a
       // background tab, a GC pause) blow the denominator out to seconds
       // and produce a visible snap on the next real snapshot.
-      const measured = this.currSnapAt - previousSnapAt;
       this.snapIntervalMs = Math.min(Math.max(measured, SNAPSHOT_INTERVAL_MS * 0.5), SNAPSHOT_INTERVAL_MS * 4);
       // Network-hitch signal only when the tab was actually visible: a
       // backgrounded tab coalescing/delaying messages (see comment
@@ -1015,7 +1014,7 @@ export class NetMatch {
       const straddledBackground =
         this.visibilityChangedAtMs !== null && this.visibilityChangedAtMs >= previousSnapAt;
       if (!document.hidden && !straddledBackground) {
-        this.networkHitchTracker.record(measured, this.currSnapAt);
+        this.networkHitchTracker.record(measured, this.snapshotBaseline.atMs);
       }
     }
 
@@ -1044,8 +1043,8 @@ export class NetMatch {
           [...fighterEvents, ...itemEvents],
           currF,
         );
-        this.pendingHitEffects.push(hitEffects, this.currSnapAt);
-        this.pendingEliminationEffects.push(eliminationEffects, this.currSnapAt);
+        this.pendingHitEffects.push(hitEffects, this.snapshotBaseline.atMs);
+        this.pendingEliminationEffects.push(eliminationEffects, this.snapshotBaseline.atMs);
         // Slow-frame attribution (2026-09-15, see docs/MEASUREMENT.md):
         // remember when a match-transition effect was last queued, so a
         // slow frame shortly after can be flagged as possibly caused by
@@ -1117,7 +1116,7 @@ export class NetMatch {
       this.predictionSmoother.onReconcile(beforePos, afterPos);
       this.predictionCorrections.record(Math.hypot(afterPos.x - beforePos.x, afterPos.y - beforePos.y));
     }
-    this.inputAckRtt.onSnapshotAck(snap.ackedInputTick, this.currSnapAt);
+    this.inputAckRtt.onSnapshotAck(snap.ackedInputTick, this.snapshotBaseline.atMs);
   }
 
   /** FighterSnapshots for the HUD -- same shape as Match.currentSnapshots()
@@ -1239,8 +1238,8 @@ export class NetMatch {
   currentSnapshots(): readonly FighterSnapshot[] {
     if (!this.localSim) return [];
     const out: FighterSnapshot[] = new Array(this.numFighters);
-    const source = this.currSnapState && this.renderSim ? this.renderSim : this.localSim;
-    if (this.currSnapState && this.renderSim) this.renderSim.loadState(this.currSnapState);
+    const source = this.snapshotBaseline.currState && this.renderSim ? this.renderSim : this.localSim;
+    if (this.snapshotBaseline.currState && this.renderSim) this.renderSim.loadState(this.snapshotBaseline.currState);
     for (let i = 0; i < this.numFighters; i++) out[i] = source.getFighter(i);
     if (!this.spectating && this.mySlot >= 0) out[this.mySlot] = this.localSim.getFighter(this.mySlot);
     return out;
@@ -1249,15 +1248,15 @@ export class NetMatch {
   private static readonly STALL_THRESHOLD_MS = SNAPSHOT_INTERVAL_MS * 8;
 
   private checkSnapshotStall(): void {
-    if (this.over || !this.currSnapState) return;
-    const staleMs = performance.now() - this.currSnapAt;
+    if (this.over || !this.snapshotBaseline.currState) return;
+    const staleMs = performance.now() - this.snapshotBaseline.atMs;
     if (staleMs < NetMatch.STALL_THRESHOLD_MS) return;
     const now = performance.now();
     if (now - this.lastStallWarnAt < NetMatch.STALL_THRESHOLD_MS) return;
     this.lastStallWarnAt = now;
     console.warn(
       '[net-match] snapshot stream stalled: ' + Math.round(staleMs) + 'ms since last authoritative snapshot ' +
-        '(last tick ' + this.currSnapTick + ', hash ' + (this.currSnapHash || '(none)') + '). ' +
+        '(last tick ' + this.snapshotBaseline.tick + ', hash ' + (this.currSnapHash || '(none)') + '). ' +
         'See wiki: Client-Server Match Divergence 2026-09-10.',
     );
   }
@@ -1275,18 +1274,18 @@ export class NetMatch {
     const fighters: RenderFighterState[] = new Array(this.numFighters);
 
     // Remote fighters: interpolate between the last two received snapshots.
-    if (this.currSnapState) {
-      const alpha = Math.min(1, Math.max(0, (performance.now() - this.currSnapAt) / this.snapIntervalMs));
-      this.renderSim.loadState(this.currSnapState);
+    if (this.snapshotBaseline.currState) {
+      const alpha = Math.min(1, Math.max(0, (performance.now() - this.snapshotBaseline.atMs) / this.snapIntervalMs));
+      this.renderSim.loadState(this.snapshotBaseline.currState);
       const currF: FighterSnapshot[] = [];
       for (let i = 0; i < this.numFighters; i++) currF.push(this.renderSim.getFighter(i));
 
       let prevF: FighterSnapshot[] = currF;
-      if (this.prevSnapState) {
-        this.renderSim.loadState(this.prevSnapState);
+      if (this.snapshotBaseline.prevState) {
+        this.renderSim.loadState(this.snapshotBaseline.prevState);
         prevF = [];
         for (let i = 0; i < this.numFighters; i++) prevF.push(this.renderSim.getFighter(i));
-        this.renderSim.loadState(this.currSnapState); // leave renderSim pointed at latest
+        this.renderSim.loadState(this.snapshotBaseline.currState); // leave renderSim pointed at latest
       }
 
       for (let i = 0; i < this.numFighters; i++) {
@@ -1320,7 +1319,7 @@ export class NetMatch {
     // path already has when no snapshot has arrived yet.
     const items: RenderItemState[] = [];
     const hazards: RenderHazardState[] = [];
-    if (this.currSnapState) {
+    if (this.snapshotBaseline.currState) {
       for (let i = 0; i < MAX_ITEMS; i++) {
         const it = this.renderSim.getItem(i);
         if (!it.active) {
@@ -1367,7 +1366,7 @@ export class NetMatch {
           : new Array(this.numFighters).fill(PLACEHOLDER_CHARACTER),
       items,
       hazards,
-      tick: this.currSnapTick,
+      tick: this.snapshotBaseline.tick,
       hash: this.currSnapHash,
       hitEffects: this.pendingHitEffects.flush(nowMs),
       eliminationEffects: this.pendingEliminationEffects.flush(nowMs),
@@ -1377,7 +1376,7 @@ export class NetMatch {
       liveArenaBounds: currentArenaBounds(this.renderSim.getCurrentBlastRect()),
       previewArenaBounds: previewArenaBounds(
         this.renderSim.getArena(),
-        this.currSnapTick,
+        this.snapshotBaseline.tick,
         fighters.filter((f) => !f.eliminated).length,
         this.numFighters,
         this.renderSim.getMatchSettings(),
