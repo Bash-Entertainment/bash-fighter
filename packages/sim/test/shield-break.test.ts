@@ -184,4 +184,29 @@ describe('Shield break opens the defender (#217)', () => {
     sim.advance([NEUTRAL, SHIELD]);
     assert.equal(sim.getFighter(1).state, FighterStateId.SHIELD, 'free to shield again once landed');
   });
+
+  it('an item or hazard hit during the break also ends it, so the fighter is not frozen in mid-air', () => {
+    const sim = duel();
+    breakShield(sim);
+    attackerRecovers(sim, NEUTRAL);
+    assert.ok(sim.getFighter(1).shieldStun > 60, 'still inside the break window');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const anySim = sim as any;
+    (anySim.data as Int32Array)[FighterField.FIELD_COUNT + FighterField.PERCENT] = fx.fromInt(150);
+    // A falling-debris style hit (straight up), applied through the item/hazard damage path.
+    anySim.applyItemDamage(1, fx.fromInt(10), fx.fromFloat(6), fx.fromFloat(0.1), 256, false);
+    let f1 = sim.getFighter(1);
+    assert.equal(f1.state, FighterStateId.HITSTUN);
+    assert.equal(f1.shieldStun, 0, 'the hit ends the break');
+    assert.equal(f1.shieldHealth, SHIELD_MAX_HEALTH, 'with a full shield');
+    while (f1.hitstun > 0) {
+      sim.advance([NEUTRAL, NEUTRAL]);
+      f1 = sim.getFighter(1);
+    }
+    assert.equal(f1.grounded, false, 'test setup: hitstun should end in the air');
+    const y = f1.posY;
+    sim.advance([NEUTRAL, NEUTRAL]);
+    sim.advance([NEUTRAL, NEUTRAL]);
+    assert.notEqual(sim.getFighter(1).posY, y, 'the fighter must not hang in mid-air after hitstun');
+  });
 });
