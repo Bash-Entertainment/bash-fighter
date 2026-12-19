@@ -331,6 +331,7 @@ export interface FighterSnapshot {
   inRingDanger: boolean; // taking ring (out-of-bounds) damage this tick -- presentation hook
   hitstopTicks: number; // ticks remaining of an active impact freeze, 0 = not frozen (see HITSTOP_* in knockback.ts)
   lastAttacker: number; // index of last fighter who damaged us, -1 if none (server-side hitsLanded/damageDealt telemetry, 2026-09-27)
+  lastHitTick?: number; // last tick a combat hit landed on this fighter, -1 if never -- presentation hook
 }
 
 export interface ItemSnapshot {
@@ -742,6 +743,7 @@ export class Sim {
       jumpsUsed: d[base + FighterField.JUMPS_USED] as number,
       hitstopTicks: d[base + FighterField.HITSTOP_TICKS] as number,
       lastAttacker: d[base + FighterField.LAST_ATTACKER] as number,
+      lastHitTick: d[base + FighterField.LAST_HIT_TICK] as number,
       // Presentation-only flag (see the field comment above): "did this
       // fighter take ring pressure on the tick that was just simulated".
       // RING_DAMAGE_TICK is written inside checkBlastZone using the
@@ -1765,8 +1767,12 @@ export class Sim {
         const holder = this.itemsData[base + ItemField.HOLDER] as number;
         const hBase = holder * FighterField.FIELD_COUNT;
         const holderState = this.data[hBase + FighterField.STATE] as number;
-        if (holder < 0 || holderState === FighterStateId.DEAD) {
-          // Holder eliminated mid-hold: drop it back into the world.
+        if (holder < 0 || holderState === FighterStateId.DEAD || holderState === FighterStateId.RESPAWN) {
+          // Holder eliminated or KO'd mid-hold: drop it back into the world
+          // where it was last carried (#220). A KO always happens outside
+          // the blast rect, so the item is normally despawned by the
+          // outsideBlastRect check on its next step rather than following
+          // its holder into limbo and back onto the respawn point.
           this.itemsData[base + ItemField.STATE] = ItemState.WORLD;
           this.itemsData[base + ItemField.HOLDER] = -1;
           this.itemsData[base + ItemField.VEL_X] = 0;
@@ -1853,11 +1859,14 @@ export class Sim {
         }
       } else {
         // WORLD: pickup check, ascending fighter index so the lowest index
-        // always wins a simultaneous overlap (task's determinism
-        // requirement for pickup tie-breaking).
+        // that can take it always wins a simultaneous overlap (task's
+        // determinism requirement for pickup tie-breaking). A fighter who
+        // already holds an item is skipped, so the next overlapping index
+        // gets it (#220).
         const itemBox = makeBoxCentered(posX, posY, type.boxWidth, type.boxHeight);
         for (let target = 0; target < this.numFighters; target++) {
           if (!this.isTargetable(target)) continue;
+          if (this.findHeldItemSlot(target) !== -1) continue;
           const tBase = target * FighterField.FIELD_COUNT;
           const tChar = this.characters[target] as CharacterData;
           const tBox = makeBoxCentered(

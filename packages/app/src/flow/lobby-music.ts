@@ -40,3 +40,13 @@ export function pauseLobbyMusic(audio: AudioManager): void {
 export function resumeLobbyMusic(audio: AudioManager): void {
   audio.startLobbyMusic();
 }
+
+// In-match music follows the same rule: started and stopped from the
+// match flow's own events (begin, announced start, match over, teardown),
+// never from sim state. Both calls are idempotent.
+export function startMatchMusic(audio: AudioManager): void {
+  audio.startMatchMusic();
+}
+export function stopMatchMusic(audio: AudioManager): void {
+  audio.stopMatchMusic();
+}

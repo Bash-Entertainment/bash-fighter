@@ -626,7 +626,18 @@ function handleText(conn: ClientConn, text: string): void {
       break;
     }
     case 'spectate': {
+      // Ignore pre-join {t:'spectate'} so a later hello cannot seat a ghost
+      // fighter whose inputs are dropped; ignore if already spectating.
+      if (!conn.match || conn.slot < 0 || conn.spectating) break;
+      const match = conn.match;
+      const prevSlot = conn.slot;
+      if (!conn.superseded) {
+        stashOrEmitSessionEnd({ pendingSessionEnds, seatKey, emitSessionEndOnce }, conn);
+        match.markDisconnected(prevSlot);
+      }
+      conn.slot = -1;
       conn.spectating = true;
+      logConn(conn, 'switched_to_spectate', { prevSlot });
       break;
     }
     case 'pong': {

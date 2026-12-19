@@ -37,3 +37,7 @@ to add it again on later PRs.
 - @lb1192176991-lab: I have read and agree to the Bash Fighter CLA (CLA.md).
 - @seois011011-hue: I have read and agree to the Bash Fighter CLA (CLA.md).
 - @maestro-00: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @andonos[bot]: I have read and agree to the Bash Fighter CLA (CLA.md). (Bash Entertainment project bot; PRs opened through the project GitHub app.)
+- @dheerajc8073: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @akapril: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @mdabydeen: I have read and agree to the Bash Fighter CLA (CLA.md).

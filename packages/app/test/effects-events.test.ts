@@ -181,3 +181,15 @@ test('detectFighterEvents: a real hit landing inside the ring still counts', () 
   const curr = [baseFighter({ percent: fx.fromFloat(48.12), hitstun: 25, velX: fx.fromFloat(10), inRingDanger: true })];
   assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 1);
 });
+
+test('detectFighterEvents: a follow-up hit inside the ring with equal hitstun still counts', () => {
+  const prev = [baseFighter({ percent: fx.fromFloat(40), hitstun: 20, inRingDanger: true })];
+  const curr = [baseFighter({ percent: fx.fromFloat(45.12), hitstun: 20, velX: fx.fromFloat(8), inRingDanger: true })];
+  assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 1);
+});
+
+test('detectFighterEvents: a follow-up hit inside the ring with shorter hitstun still counts when lastHitTick advances', () => {
+  const prev = [baseFighter({ percent: fx.fromFloat(40), hitstun: 30, inRingDanger: true, lastHitTick: 100 })];
+  const curr = [baseFighter({ percent: fx.fromFloat(44.12), hitstun: 10, velX: fx.fromFloat(6), inRingDanger: true, lastHitTick: 101 })];
+  assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 1);
+});

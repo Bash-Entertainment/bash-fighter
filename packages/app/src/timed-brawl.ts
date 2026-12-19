@@ -172,6 +172,15 @@ export function ownResultHeadline(standings: readonly TimedBrawlStanding[], winn
   return `You finished ${ordinal(own.place)} of ${standings.length}`;
 }
 
+/** True when the local player scored no KOs and did not finish first, so the
+ *  end screen leads with what happened rather than a bare rank. */
+export function finishedWithoutKos(standings: readonly TimedBrawlStanding[], localSlot: number | undefined | null): boolean {
+  const own = standings.find((s) => s.slot === localSlot);
+  return own !== undefined && own.koCount === 0 && own.place !== 1;
+}
+
+export const NO_KO_HEADLINE = 'No KOs this time';
+export const RANKING_RULE_LINE = 'Most KOs wins · fewer falls breaks ties';
 
 /** Subtitle under ownResultHeadline when the player shares first place. */
 export function sharedFirstLine(standings: readonly TimedBrawlStanding[]): string {

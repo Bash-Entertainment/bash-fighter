@@ -67,6 +67,7 @@ import { countdownLabel, GO_LABEL } from './start-countdown.ts';
 import { isEnemyInRange, type AttackHintSample } from './attack-hint.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
 import type { PendingHitEffect, PendingEliminationEffect } from '@bash-fighter/render';
+import { PendingEffectQueue } from './pending-effects.ts';
 
 // Placeholder used only until the real match arena is known (see
 // startMatch, which calls renderer.setStageBounds(...) with the actual
@@ -268,8 +269,8 @@ export class NetMatch {
   // tick()/handleBinary's reconciliation loop, so a mispredicted hit that
   // gets rolled back on reconciliation never plays a phantom sound: it
   // was never observed here in the first place.
-  private pendingHitEffects: PendingHitEffect[] = [];
-  private pendingEliminationEffects: PendingEliminationEffect[] = [];
+  private pendingHitEffects = new PendingEffectQueue<PendingHitEffect>();
+  private pendingEliminationEffects = new PendingEffectQueue<PendingEliminationEffect>();
 
   private readonly url: string;
   private readonly events: NetMatchEvents;
@@ -727,7 +728,7 @@ export class NetMatch {
         this.events.onLobby?.(msg.players, msg.capacity, msg.countdownTicks, msg.modeName);
         break;
       case 'matchStart':
-        this.startMatch(msg.numFighters, msg.seed, msg.slot, msg.characterIds, msg.arenaId, msg.names, msg.settings);
+        this.startMatch(msg.numFighters, msg.seed, msg.slot, msg.characterIds, msg.arenaId, msg.names, msg.settings, msg.matchId);
         break;
       case 'eliminated':
         if (msg.slot === this.mySlot && !this.spectating) {
@@ -763,6 +764,16 @@ export class NetMatch {
           // they are no longer part of -- open a brand-new connection into
           // a live or forming lobby instead of surfacing this as a result.
           this.resumedIntoEndedMatch = false;
+          // The old socket's close handler bails out once this.ws moves on,
+          // so stop the ended match's loop and drop its sim here; otherwise
+          // its HUD lingers over the new lobby and hasStarted() lies.
+          this.loop?.stop();
+          this.loop = null;
+          this.localSim = null;
+          this.renderSim = null;
+          this.matchStarted = false;
+          this.prevSnapState = null;
+          this.currSnapState = null;
           this.ws?.close();
           this.connect(this.name, this.characterId);
           return;
@@ -811,6 +822,7 @@ export class NetMatch {
     arenaId?: string,
     names?: string[],
     settings?: unknown,
+    matchId?: string,
   ): void {
     this.numFighters = numFighters;
     if (names) this.names = names;
@@ -820,7 +832,9 @@ export class NetMatch {
     // Count this as a played match for the taper (matches-played.ts),
     // but only for an actual seat -- a spectate-by-link connection never
     // fights and should not push the count toward 1.0x.
-    if (!this.spectating) recordMatchPlayed();
+    // Keyed by matchId+seed: a resume re-sends matchStart for the same match,
+    // and matchIds restart at every server deploy, so the seed disambiguates.
+    if (!this.spectating) recordMatchPlayed(matchId === undefined ? undefined : `${matchId}:${seed}`);
     // Per-seat characters as resolved server-side (characterIds is a
     // parallel array to slot index). Falls back to placeholder-for-all if
     // an older server ever omits the field, matching createMatchSim's own
@@ -872,6 +886,8 @@ export class NetMatch {
     this.predictionSmoother.reset();
     this.lastReconciledLife = null;
     this.lastTransitionEffectAtMs = null;
+    this.pendingHitEffects.clear();
+    this.pendingEliminationEffects.clear();
     this.contextLostCount = 0;
     this.renderStalled = false;
     this.matchStartAtMs = performance.now();
@@ -879,6 +895,7 @@ export class NetMatch {
     if (this.reportTimer) clearInterval(this.reportTimer);
     this.reportTimer = setInterval(() => this.sendSessionReport(), this.REPORT_INTERVAL_MS);
 
+    this.loop?.stop();
     this.loop = new FixedTimestepLoop(
       () => this.tick(),
       () => this.render(),
@@ -1027,8 +1044,8 @@ export class NetMatch {
           [...fighterEvents, ...itemEvents],
           currF,
         );
-        this.pendingHitEffects.push(...hitEffects);
-        this.pendingEliminationEffects.push(...eliminationEffects);
+        this.pendingHitEffects.push(hitEffects, this.currSnapAt);
+        this.pendingEliminationEffects.push(eliminationEffects, this.currSnapAt);
         // Slow-frame attribution (2026-09-15, see docs/MEASUREMENT.md):
         // remember when a match-transition effect was last queued, so a
         // slow frame shortly after can be flagged as possibly caused by
@@ -1352,8 +1369,8 @@ export class NetMatch {
       hazards,
       tick: this.currSnapTick,
       hash: this.currSnapHash,
-      hitEffects: this.pendingHitEffects,
-      eliminationEffects: this.pendingEliminationEffects,
+      hitEffects: this.pendingHitEffects.flush(nowMs),
+      eliminationEffects: this.pendingEliminationEffects.flush(nowMs),
       localPlayerIndex: !this.spectating && this.mySlot >= 0 ? this.mySlot : undefined,
       names: this.names,
       crownSlot: this.renderSim.getCrownHolder(),
@@ -1366,8 +1383,6 @@ export class NetMatch {
         this.renderSim.getMatchSettings(),
       ),
     };
-    this.pendingHitEffects = [];
-    this.pendingEliminationEffects = [];
     this.renderer.render(frame);
     // Slow-frame attribution (2026-09-15, see docs/MEASUREMENT.md
     // "Slow-frame attribution"): a single comparison on the hot path --

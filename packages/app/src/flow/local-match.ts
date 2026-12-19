@@ -4,7 +4,7 @@ import { SpectatorController } from '../spectator/controller.ts';
 import { isTimedBrawl } from '../timed-brawl.ts';
 import { PLACEHOLDER_CHARACTER, resolveCharacterId, ALL_CHARACTERS } from '@bash-fighter/content';
 import { type ArenaBounds } from '@bash-fighter/render';
-import { pauseLobbyMusic, resumeLobbyMusic } from './lobby-music.ts';
+import { pauseLobbyMusic, resumeLobbyMusic, startMatchMusic, stopMatchMusic } from './lobby-music.ts';
 import { hudClockInfo } from './hud-status.ts';
 import { localMatchParams } from './url-params.ts';
 import { LOCAL_SLOT, type MatchContext } from './match-context.ts';
@@ -49,6 +49,7 @@ export class LocalMatchFlow {
     }
     session.stopNetMatch();
 
+    stopMatchMusic(audio);
     pauseLobbyMusic(audio);
     audio.play('match_start');
     // Player 1 (the local slot) gets the chosen character; slot 1 stays the
@@ -64,6 +65,7 @@ export class LocalMatchFlow {
         inMatchButtons.hideAll();
         touchControls.hide();
         audio.play('match_end');
+        stopMatchMusic(audio);
         resumeLobbyMusic(audio);
         if (isTimedBrawl(settings) && leaderboard) {
           const scores = localMatch.currentSnapshots().map((s, slot) => ({ slot, koCount: s.koCount, deathCount: s.deathCount }));
@@ -131,6 +133,7 @@ export class LocalMatchFlow {
       return;
     }
     localMatch.start();
+    startMatchMusic(audio);
     // Local two-player harness: touch, if available, always drives slot 0
     // (the local human) same as online mode -- P2 stays keyboard/gamepad
     // only, matching the existing "second local player has no on-screen
