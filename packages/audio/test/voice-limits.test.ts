@@ -198,4 +198,35 @@ describe('AudioManager: a multi-hit-plus-KO frame stays bounded', () => {
     assert.ok(trim.gain.value > 0.7 && trim.gain.value < 1, 'makeup-gain trim keeps quiet sounds at their old level');
     assert.deepEqual(trim.outputs, [ctx.destination]);
   });
+
+  it('admits an own cue above the 14-voice non-own cap while staying bounded (#211)', () => {
+    const audio = newManager();
+    // Fill all 14 general voice slots with non-own cues across consecutive instants.
+    for (let i = 0; i < 6; i++) {
+      audio.playHit({ damage: 8, strength: 0.6, weight: 100, isOwn: false, seed: i });
+      ctx.currentTime += 0.005;
+    }
+    for (let i = 0; i < 4; i++) {
+      audio.playJump(false);
+      ctx.currentTime += 0.005;
+    }
+    for (let i = 0; i < 4; i++) {
+      audio.playItemPickup(false);
+      ctx.currentTime += 0.005;
+    }
+    assert.equal(audio.activeVoiceCount, 14);
+
+    // Additional non-own cues at the 14-voice cap are still dropped.
+    audio.playElimination(false);
+    assert.equal(audio.activeVoiceCount, 14);
+
+    // Own cues still get admitted via the reserve and remain bounded at <= 18.
+    audio.playHit({ damage: 14, strength: 1, weight: 100, isOwn: true, landed: true, seed: 99 });
+    assert.equal(audio.activeVoiceCount, 15);
+    for (let i = 0; i < 6; i++) {
+      audio.playHit({ damage: 14, strength: 1, weight: 100, isOwn: true, seed: 100 + i });
+      ctx.currentTime += 0.005;
+    }
+    assert.ok(audio.activeVoiceCount <= 18, `expected <= 18 total voices, got ${audio.activeVoiceCount}`);
+  });
 });

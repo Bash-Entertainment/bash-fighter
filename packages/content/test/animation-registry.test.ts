@@ -48,6 +48,12 @@ test('an unknown or missing name still resolves to something drawable', () => {
   assert.equal(resolveAnimation(null), PLACEHOLDER_ANIMATION);
 });
 
+for (const name of ['constructor', 'toString']) {
+  test(`inherited property "${name}" resolves to the placeholder animation`, () => {
+    assert.equal(resolveAnimation(name), PLACEHOLDER_ANIMATION);
+  });
+}
+
 test('no player-facing character name is developer scaffolding', () => {
   const banned = /placeholder|todo|tbd|test|dummy|temp|wip|unnamed|character \d/i;
   for (const entry of ALL_CHARACTERS) {
