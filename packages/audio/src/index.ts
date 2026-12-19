@@ -27,6 +27,8 @@
 // numbers via computeHitSoundParams, which is a pure function you can
 // unit-test without a real AudioContext.
 
+import { HIT_DUCK, KO_DUCK, MatchMusic } from './match-music.ts';
+
 export type SoundName = 'match_start' | 'match_end';
 
 const SOUND_FILES: Record<SoundName, string> = {
@@ -58,6 +60,7 @@ export function parseStoredVolume(raw: string | null): number {
 // one tick) drops the newest-over-cap voices rather than stealing older
 // ones, so the sounds a player already started hearing finish cleanly.
 const MAX_VOICES = 14;
+const MAX_OWN_VOICES = 18;
 // Per-cue limits (2026-12-14 playtester report of a loud, continuous sound in crowded 20-fighter
 // frames): without them one cue could take every voice above, and identical-instant onsets of
 // the same cue sum into one transient far louder than any single voice was designed to be.
@@ -260,6 +263,7 @@ export class AudioManager {
   private lobbyMusicBuffer: AudioBuffer | null = null;
   /** Bumped by every stop, so a start still awaiting its first fetch knows it was cancelled. */
   private lobbyMusicGeneration = 0;
+  private matchMusic: MatchMusic | null = null;
   private readonly assetBase: string;
   private initialized = false;
   // Shared, short-lived noise buffer reused by every noise-mixed hit
@@ -388,6 +392,7 @@ export class AudioManager {
     limiter.connect(trim);
     trim.connect(ctx.destination);
     this.masterGain = gain;
+    this.matchMusic = new MatchMusic(ctx, gain);
     this.noiseBuffer = this.buildNoiseBuffer(ctx);
     for (const name of Object.keys(SOUND_FILES) as SoundName[]) void this.load(name);
   }
@@ -442,10 +447,12 @@ export class AudioManager {
   }
 
   /** Whether one more voice of `cue` starting at `startsAt` fits under the global cap, the
-   * per-cue cap and the same-instant cap. Over-cap voices are dropped, never stolen. */
-  private hasVoiceRoom(cue: string, startsAt: number): boolean {
+   * per-cue cap and the same-instant cap. Local-player (`isOwn`) cues keep a small reserve above
+   * MAX_VOICES so crowded non-own hits cannot drown out the player's own cues. */
+  private hasVoiceRoom(cue: string, startsAt: number, isOwn = false): boolean {
     this.pruneFinishedVoices();
-    if (this.activeVoices.length >= MAX_VOICES) return false;
+    const globalCap = isOwn ? MAX_OWN_VOICES : MAX_VOICES;
+    if (this.activeVoices.length >= globalCap) return false;
     const sameCue = this.activeVoices.filter((v) => v.cue === cue);
     const cueCap = cue.startsWith('playHit') ? MAX_HIT_VOICES : MAX_VOICES_PER_CUE;
     if (sameCue.length >= cueCap) return false;
@@ -470,10 +477,11 @@ export class AudioManager {
    * body all audible, with small deterministic variation. */
   playHit(input: HitSoundInput): void {
     this.logCue('playHit');
+    this.matchMusic?.duck(HIT_DUCK.depth, HIT_DUCK.holdSec);
     // The local player's own hits get their own budget, so a crowd of distant hits arriving
     // earlier in the same frame can never crowd out the one the player actually caused or took.
     const cue = input.isOwn ? 'playHit:own' : 'playHit';
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime)) return;
+    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime, input.isOwn === true)) return;
     const p = computeHitSoundParams(input);
     const gainMul = this.ownGain(input.isOwn);
     this.playImpactVoice(cue, p, gainMul);
@@ -568,7 +576,7 @@ export class AudioManager {
     isOwn: boolean | undefined,
     waveform: OscillatorType = 'sine',
   ): void {
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime)) return;
+    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime, isOwn === true)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -591,7 +599,7 @@ export class AudioManager {
    * tone. `rising` true = good news (item spawn, victory build); false
    * = bad news (elimination, hazard incoming). */
   private playChirp(cue: string, baseFreq: number, rising: boolean, duration: number, gain: number, isOwn?: boolean): void {
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime)) return;
+    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime, isOwn === true)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -615,6 +623,7 @@ export class AudioManager {
   /** The local player just knocked someone out: low boom plus a bright amber-register ping. */
   playKnockout(): void {
     this.logCue('playKnockout');
+    this.matchMusic?.duck(KO_DUCK.depth, KO_DUCK.holdSec);
     this.playTone('playKnockout', 70, 0.35, 0.8, true, 'sine');
     this.playChirp('playKnockout', 880, true, 0.22, 0.45, true);
   }
@@ -624,7 +633,8 @@ export class AudioManager {
    * went out" without it fighting for attention against their own game. */
   playElimination(isOwn: boolean): void {
     this.logCue('playElimination');
-    if (isOwn) this.playChirp('playElimination', 220, false, 0.5, 0.65);
+    this.matchMusic?.duck(KO_DUCK.depth, KO_DUCK.holdSec);
+    if (isOwn) this.playChirp('playElimination', 220, false, 0.5, 0.65, true);
     else this.playChirp('playElimination', 300, false, 0.28, 0.3, false);
   }
 
@@ -792,6 +802,24 @@ export class AudioManager {
     this.lobbyMusicSource?.stop();
     this.lobbyMusicSource = null;
     this.lobbyMusicGain = null;
+  }
+
+  /** Starts the in-match loop (see match-music.ts). Routed through
+   * masterGain like the lobby loop, so mute and the volume slider
+   * (including 0 = silent) apply with no special-casing, and un-muting
+   * mid-match brings the music back. Safe to call repeatedly. Presentation
+   * only: packages/app calls it from match-flow events, never from the sim. */
+  startMatchMusic(): void {
+    this.matchMusic?.start();
+  }
+
+  /** Stops the in-match loop (short fade). Safe when not playing. */
+  stopMatchMusic(): void {
+    this.matchMusic?.stop();
+  }
+
+  get isMatchMusicPlaying(): boolean {
+    return this.matchMusic?.isPlaying ?? false;
   }
 
   /** Test/dev-only: whether the lobby loop is currently the thing

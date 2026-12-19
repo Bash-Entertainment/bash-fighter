@@ -23,7 +23,7 @@ export interface ArenaEntry {
 
 export const DEFAULT_ARENA_ID = 'battle-royale-20';
 
-/** All selectable stages, in rotation order (see nextArenaId). */
+/** All selectable stages, picked deterministically by seed (see pickArenaId). */
 export const ALL_ARENAS: readonly ArenaEntry[] = [
   { id: 'battle-royale-20', arena: BATTLE_ROYALE_20_ARENA },
   { id: 'the-undercroft', arena: THE_UNDERCROFT_ARENA },
@@ -56,7 +56,8 @@ export function isKnownArenaId(id: string | null | undefined): boolean {
  * though the server still always sends arenaId explicitly rather than
  * relying on a client to recompute this. */
 export function pickArenaId(seed: number): string {
-  const index = Math.abs(seed) % ALL_ARENAS.length;
+  if (!Number.isFinite(seed)) return DEFAULT_ARENA_ID;
+  const index = Math.floor(Math.abs(seed)) % ALL_ARENAS.length;
   return ALL_ARENAS[index]!.id;
 }
 
@@ -68,5 +69,6 @@ export const FIRST_MATCH_ARENA_IDS: readonly string[] = ['the-spire', 'battle-ro
 
 export function pickFirstMatchArenaId(seed: number): string {
   if (FIRST_MATCH_ARENA_IDS.length === 0) return pickArenaId(seed);
-  return FIRST_MATCH_ARENA_IDS[Math.abs(seed) % FIRST_MATCH_ARENA_IDS.length]!;
+  if (!Number.isFinite(seed)) return FIRST_MATCH_ARENA_IDS[0]!;
+  return FIRST_MATCH_ARENA_IDS[Math.floor(Math.abs(seed)) % FIRST_MATCH_ARENA_IDS.length]!;
 }
