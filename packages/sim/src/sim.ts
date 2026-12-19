@@ -1679,6 +1679,16 @@ export class Sim {
     if (defenderState === FighterStateId.DEAD || defenderState === FighterStateId.RESPAWN) return;
     if ((d[dBase + FighterField.INVULN_TIMER] as number) > 0) return;
 
+    // Same as a melee hit (tryApplyHit): a hit ends any shield break or
+    // shieldstun. A leftover SHIELD_STUN would freeze the fighter in place
+    // once hitstun ends, mid-air included.
+    if ((d[dBase + FighterField.SHIELD_STUN] as number) > 0) {
+      d[dBase + FighterField.SHIELD_STUN] = 0;
+      if ((d[dBase + FighterField.SHIELD_HEALTH] as number) <= 0) {
+        d[dBase + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
+      }
+    }
+
     const defenderChar = this.characters[defender] as CharacterData;
     const percentBefore = d[dBase + FighterField.PERCENT] as number;
     const percentAfter = fx.add(percentBefore, damage);
