@@ -40,6 +40,7 @@ import { findItemType, ItemTypeId, type ItemSet, type ItemTypeDef } from './item
 import { DEFAULT_ITEM_SET } from './items/default-items.ts';
 import type { HazardConfig } from './hazards/types.ts';
 import { DEFAULT_HAZARD_CONFIG } from './hazards/default-hazard.ts';
+import { hazardSpawnInterval } from './hazards/spawn-interval.ts';
 
 export const MIN_FIGHTERS = 2;
 export const MAX_FIGHTERS = 32;
@@ -2026,10 +2027,9 @@ export class Sim {
     if (this.hazardSpawnCooldown > 0) return;
 
     const cfg = this.hazardConfig;
+    // progress is Q16.16 in [0, fx.ONE], not 0..1 (#216).
     const progress = computeShrinkProgress(this.tick, this.aliveCount(), this.numFighters, this.settings);
-    const span = cfg.spawnIntervalMaxTicks - cfg.spawnIntervalMinTicks;
-    const interval = cfg.spawnIntervalMaxTicks - Math.round(span * progress);
-    this.hazardSpawnCooldown = interval < cfg.spawnIntervalMinTicks ? cfg.spawnIntervalMinTicks : interval;
+    this.hazardSpawnCooldown = hazardSpawnInterval(cfg, progress);
 
     const xDraw = nextBounded(this.rng, 1000);
     this.rng = xDraw.state;
