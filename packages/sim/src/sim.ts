@@ -40,6 +40,7 @@ import { findItemType, ItemTypeId, type ItemSet, type ItemTypeDef } from './item
 import { DEFAULT_ITEM_SET } from './items/default-items.ts';
 import type { HazardConfig } from './hazards/types.ts';
 import { DEFAULT_HAZARD_CONFIG } from './hazards/default-hazard.ts';
+import { hazardSpawnInterval } from './hazards/spawn-interval.ts';
 
 export const MIN_FIGHTERS = 2;
 export const MAX_FIGHTERS = 32;
@@ -398,6 +399,12 @@ export class Sim {
   // Scratch arrays reused every tick inside resolveHits, preallocated once
   // so the hot path never allocates.
   private readonly activeFlag: Uint8Array;
+  // Per-fighter attacker snapshot taken right before the hit-resolution
+  // loop (see advance()), so a hit resolved earlier in the same tick can't
+  // cancel a later slot's own attack (#219). Preallocated like the others.
+  private readonly hitAttacking: Uint8Array;
+  private readonly hitMoveId: Int32Array;
+  private readonly hitMoveFrame: Int32Array;
   private readonly itemsData: Int32Array;
   private readonly hazardsData: Int32Array;
   private readonly itemSet: ItemSet;
@@ -425,6 +432,9 @@ export class Sim {
     this.data = new Int32Array(numFighters * FighterField.FIELD_COUNT);
     this.dedup = new Int32Array(numFighters * numFighters);
     this.activeFlag = new Uint8Array(numFighters);
+    this.hitAttacking = new Uint8Array(numFighters);
+    this.hitMoveId = new Int32Array(numFighters);
+    this.hitMoveFrame = new Int32Array(numFighters);
     this.grid = new SpatialGrid(numFighters);
     this.rng = seedRng(seed);
     this.characters =
@@ -988,6 +998,21 @@ export class Sim {
         return s !== FighterStateId.DEAD && s !== FighterStateId.RESPAWN;
       },
     );
+    // Same-frame trades (#219): every attacker's hitboxes come from where
+    // its move stood *before* any hit this tick, so a fighter hit by a
+    // lower slot still lands its own same-frame hit instead of having it
+    // cancelled by that hit's HITSTUN (which clears MOVE_ID/MOVE_FRAME).
+    // Only these three fields need snapshotting: a hit never changes an
+    // attacker's FACING, POS_X/POS_Y or MOVE_INSTANCE (only stepFighter
+    // does). The defender side stays live and is still applied in slot
+    // order, so several attackers stacking on one defender behave exactly
+    // as before.
+    for (let i = 0; i < this.numFighters; i++) {
+      const base = i * FighterField.FIELD_COUNT;
+      this.hitAttacking[i] = (this.data[base + FighterField.STATE] as number) === FighterStateId.ATTACK ? 1 : 0;
+      this.hitMoveId[i] = this.data[base + FighterField.MOVE_ID] as number;
+      this.hitMoveFrame[i] = this.data[base + FighterField.MOVE_FRAME] as number;
+    }
     for (let attacker = 0; attacker < this.numFighters; attacker++) {
       this.resolveHitsFor(attacker);
     }
@@ -1191,6 +1216,11 @@ export class Sim {
     if (shieldStun > 0) {
       shieldStun = (shieldStun - 1) | 0;
       if (shieldStun === 0) {
+        // Only a shield break leaves health at 0 (#217): refill it as the
+        // break stun ends. Ordinary shieldstun keeps whatever health is left.
+        if ((d[base + FighterField.SHIELD_HEALTH] as number) <= 0) {
+          d[base + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
+        }
         this.setState(base, FighterStateId.IDLE);
       }
       this.writeBack(base, { posX, posY, velX: 0, velY: 0, grounded, facing, moveId: -1, moveFrame: 0, hitstun, shieldStun });
@@ -1446,20 +1476,21 @@ export class Sim {
     d[base + FighterField.SHIELD_STUN] = v.shieldStun;
   }
 
-  /** For fighter `attacker` currently in the ATTACK state, find its active
-   * window's hitboxes (if any) and resolve overlap against nearby
+  /** For fighter `attacker` that was in the ATTACK state when hit
+   * resolution began this tick (the snapshot in advance(), #219), find its
+   * active window's hitboxes (if any) and resolve overlap against nearby
    * defenders via the broad-phase grid. One hit per target per move
    * activation, enforced via the MOVE_INSTANCE / dedup table. */
   private resolveHitsFor(attacker: number): void {
     const d = this.data;
     const aBase = attacker * FighterField.FIELD_COUNT;
-    if ((d[aBase + FighterField.STATE] as number) !== FighterStateId.ATTACK) return;
+    if ((this.hitAttacking[attacker] as number) !== 1) return;
 
     const attackerChar = this.characters[attacker] as CharacterData;
-    const moveId = d[aBase + FighterField.MOVE_ID] as number;
+    const moveId = this.hitMoveId[attacker] as number;
     const move = findMove(attackerChar, moveId as never) as MoveDef | undefined;
     if (!move) return;
-    const moveFrame = d[aBase + FighterField.MOVE_FRAME] as number;
+    const moveFrame = this.hitMoveFrame[attacker] as number;
     // moveFrame was already incremented for *this* tick in stepFighter, so
     // the window we just finished executing is (moveFrame - 1).
     const located = windowAtFrame(move, moveFrame - 1);
@@ -1531,8 +1562,13 @@ export class Sim {
       const healthAfter = fx.sub(healthBefore, shieldLoss);
       d[dBase + FighterField.SHIELD_HEALTH] = healthAfter > 0 ? healthAfter : 0;
       if (healthAfter <= 0) {
-        d[dBase + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
+        // Shield break (#217): drop the shield so the defender is actually
+        // open for the whole break stun. Staying in SHIELD meant the next
+        // hit landed on the shield again and overwrote the break stun with
+        // a small shieldstun. Health stays at 0 for the break and is
+        // refilled when the stun ends (stepFighter's shieldStun branch).
         d[dBase + FighterField.SHIELD_STUN] = SHIELD_BREAK_HITSTUN_TICKS;
+        this.setState(dBase, FighterStateId.IDLE);
       } else {
         const stunTicks = fx.toInt(fx.mul(hb.damage, SHIELD_STUN_PER_DAMAGE));
         d[dBase + FighterField.SHIELD_STUN] = stunTicks < 1 ? 1 : stunTicks;
@@ -1540,6 +1576,16 @@ export class Sim {
       d[dBase + FighterField.VEL_X] = 0;
       d[dBase + FighterField.VEL_Y] = 0;
       return;
+    }
+
+    // Hit during a shield break (#217): the hit ends the break, as is the
+    // genre convention for punishing a broken shield. Clear the break stun
+    // and refill the shield before applying the hit, so the fighter is
+    // launched normally and is free once hitstun ends (a leftover break
+    // stun would freeze them in place, mid-air included).
+    if ((d[dBase + FighterField.SHIELD_STUN] as number) > 0 && (d[dBase + FighterField.SHIELD_HEALTH] as number) <= 0) {
+      d[dBase + FighterField.SHIELD_STUN] = 0;
+      d[dBase + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
     }
 
     // Crowd-aware damage scale (see knockback.ts crowdDamageScale): a
@@ -2026,10 +2072,9 @@ export class Sim {
     if (this.hazardSpawnCooldown > 0) return;
 
     const cfg = this.hazardConfig;
+    // progress is Q16.16 in [0, fx.ONE], not 0..1 (#216).
     const progress = computeShrinkProgress(this.tick, this.aliveCount(), this.numFighters, this.settings);
-    const span = cfg.spawnIntervalMaxTicks - cfg.spawnIntervalMinTicks;
-    const interval = cfg.spawnIntervalMaxTicks - Math.round(span * progress);
-    this.hazardSpawnCooldown = interval < cfg.spawnIntervalMinTicks ? cfg.spawnIntervalMinTicks : interval;
+    this.hazardSpawnCooldown = hazardSpawnInterval(cfg, progress);
 
     const xDraw = nextBounded(this.rng, 1000);
     this.rng = xDraw.state;
