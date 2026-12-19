@@ -364,6 +364,10 @@ export class Match {
    *  of elimination = combat; otherwise boundary/other). */
   private lastPercent: number[] = [];
   private lastDamageTick: number[] = [];
+  /** Per-slot LAST_HIT_TICK seen on the previous tick, so tickOnce only
+   *  credits hitsLanded/damageDealt on a tick where a real hit landed
+   *  (#238). -1 matches the sim's own "never hit" value. */
+  private lastSeenHitTick: number[] = [];
   /** Per-slot death-count tracking so a stock-consuming death (stocks mode
    *  only: respawns without eliminating) can be logged exactly once, the
    *  moment DEATH_COUNT increments without ELIMINATED being set. Stocks
@@ -685,6 +689,7 @@ export class Match {
     this.sim = createMatchSim(this.seed, this.seats.length, settingsOverride, characters, this.arenaId);
     this.lastPercent = new Array(this.seats.length).fill(0);
     this.lastDamageTick = new Array(this.seats.length).fill(-Match.COMBAT_WINDOW_TICKS - 1);
+    this.lastSeenHitTick = new Array(this.seats.length).fill(-1);
     this.lastDeathCount = new Array(this.seats.length).fill(0);
     this.matchStartedAtTick = this.tick;
     const difficulty = botDifficultyFromEnv();
@@ -788,18 +793,28 @@ export class Match {
       if (seat.eliminated) continue;
       const snap = sim.getFighter(seat.slot);
       const pct = snap.percent;
+      // A real hit landed this tick iff the sim moved LAST_HIT_TICK (#238).
+      const hitThisTick = snap.lastHitTick !== this.lastSeenHitTick[seat.slot];
+      this.lastSeenHitTick[seat.slot] = snap.lastHitTick;
       if (pct > this.lastPercent[seat.slot]) {
         this.lastDamageTick[seat.slot] = this.tick;
         // Credit whoever the sim says last hit this fighter for the %
-        // gain this tick (see FighterSnapshot.lastAttacker) -- exact when
-        // only one hit lands on a fighter per tick, which is the normal
-        // case; a fighter hit by two attackers on the exact same tick has
-        // the whole tick's damage credited to only the most recent of the
-        // two (sim.ts applies hits in attacker-index order and overwrites
-        // LAST_ATTACKER each time), an acceptable approximation for a
-        // "did they land anything" newcomer metric, not a scoreboard.
+        // gain this tick (see FighterSnapshot.lastAttacker), but only on a
+        // tick where a real hit landed (#238): ring chip damage raises
+        // percent every tick a fighter spends outside the soft blast rect
+        // without touching LAST_ATTACKER or LAST_HIT_TICK, so it used to be
+        // credited, one "hit" per tick, to whoever last hit them. Item and
+        // hazard hits only count once the sim records LAST_HIT_TICK for
+        // them (items do from #218; ownerless hazard debris never does).
+        // Exact when only one hit lands on a fighter per tick, which is
+        // the normal case; a fighter hit by two attackers on the exact
+        // same tick has the whole tick's damage credited to only the most
+        // recent of the two (sim.ts applies hits in attacker-index order
+        // and overwrites LAST_ATTACKER each time), an acceptable
+        // approximation for a "did they land anything" newcomer metric,
+        // not a scoreboard.
         const attackerSlot = snap.lastAttacker;
-        const attackerSeat = attackerSlot >= 0 ? this.seats[attackerSlot] : undefined;
+        const attackerSeat = hitThisTick && attackerSlot >= 0 ? this.seats[attackerSlot] : undefined;
         if (attackerSeat) {
           attackerSeat.hitsLanded++;
           attackerSeat.damageDealt += pct - this.lastPercent[seat.slot];

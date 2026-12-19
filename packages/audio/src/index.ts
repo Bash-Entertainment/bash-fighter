@@ -424,7 +424,13 @@ export class AudioManager {
     const promise = this.fetchAndDecode(SOUND_FILES[name]);
     this.loadPromises.set(name, promise);
     const buf = await promise;
-    if (buf) this.buffers.set(name, buf);
+    if (buf) {
+      this.buffers.set(name, buf);
+    } else {
+      // A transient fetch or decode failure must not make this cue silent for
+      // the rest of the page session. The next play() should retry it.
+      if (this.loadPromises.get(name) === promise) this.loadPromises.delete(name);
+    }
     return buf;
   }
 
