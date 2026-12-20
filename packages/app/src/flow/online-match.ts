@@ -13,7 +13,7 @@ import type { WaitingScreen } from '../ui/waiting-screen.ts';
 import { SPECTATE_OFFER, type MatchOverlayContent } from '../ui/match-overlay.ts';
 import { PALETTE } from '@bash-fighter/render';
 import type { MatchSettings } from '@bash-fighter/sim';
-import { pauseLobbyMusic, resumeLobbyMusic, startMatchMusic, stopMatchMusic } from './lobby-music.ts';
+import { pauseLobbyMusic, resumeLobbyMusic } from './lobby-music.ts';
 import { hudClockInfo } from './hud-status.ts';
 import { isQaSession, requestedArenaId, serverUrl } from './url-params.ts';
 import { LOCAL_SLOT, type MatchContext } from './match-context.ts';
@@ -158,7 +158,6 @@ export class OnlineMatchFlow {
       session.match = null;
     }
     session.stopNetMatch();
-    stopMatchMusic(this.ctx.audio);
     canvasRoot.innerHTML = '';
 
     // Whatever the player typed on the start screen (persisted to
@@ -250,7 +249,6 @@ export class OnlineMatchFlow {
         actions: [{ label: 'Reload', onClick: () => location.reload() }],
       });
     } else if (state === 'disconnected' || state === 'error') {
-      stopMatchMusic(this.ctx.audio);
       matchOverlay.show({
         title: state === 'error' ? 'Could not reach the match server' : 'Disconnected from the match',
         message: 'The connection dropped and could not be resumed automatically. Your last match is over, but you can jump straight back into a new one.',
@@ -313,7 +311,6 @@ export class OnlineMatchFlow {
     // The sim has genuinely finished in every branch below (resolved
     // or an abandoned teardown) -- resume here once, rather than in
     // each branch, so nothing can fall through without it.
-    stopMatchMusic(audio);
     resumeLobbyMusic(audio);
     this.ctx.eliminationRatingPanel.hide();
     this.ctx.hud.hide();
@@ -486,7 +483,6 @@ export class OnlineMatchFlow {
           announcedStart = true;
           pauseLobbyMusic(audio);
           audio.play('match_start');
-          startMatchMusic(audio);
           controlsHint.maybeShow(this.ctx.isTouchActive());
           attackHint.reset();
           attackHintEligible = ATTACK_HINT_ENABLED && getMatchesPlayed() === 1;
