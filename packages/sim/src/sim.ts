@@ -2053,8 +2053,9 @@ export class Sim {
       this.hazardsData[base + HazardField.VEL_Y] = velY;
       this.hazardsData[base + HazardField.POS_Y] = posY;
 
+      let hit = false;
       const box = makeBoxCentered(posX, posY, cfg.boxWidth, cfg.boxHeight);
-      for (let target = 0; target < this.numFighters; target++) {
+      for (let target = 0; target < this.numFighters && !hit; target++) {
         if (!this.isTargetable(target)) continue;
         const tBase = target * FighterField.FIELD_COUNT;
         const tChar = this.characters[target] as CharacterData;
@@ -2066,12 +2067,13 @@ export class Sim {
         );
         if (aabbOverlap(box, tBox)) {
           this.applyItemDamage(target, cfg.damage, cfg.baseKnockback, cfg.knockbackGrowth, cfg.angleIdx, false);
+          hit = true;
         }
       }
 
       const timer = ((this.hazardsData[base + HazardField.TIMER] as number) - 1) | 0;
       this.hazardsData[base + HazardField.TIMER] = timer;
-      if (timer <= 0 || (posY as number) < (this.blastMinY as number)) {
+      if (hit || timer <= 0 || (posY as number) < (this.blastMinY as number)) {
         this.hazardsData[base + HazardField.ACTIVE] = 0;
       }
     }
