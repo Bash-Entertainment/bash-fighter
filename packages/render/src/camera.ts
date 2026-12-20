@@ -127,6 +127,10 @@ const REDUCED_MOTION_TAU_MS = 500;
  * new match, a stage change or a spectator switching whom they watch.
  * Easing across it would look like a long, wrong slide. */
 const SNAP_DISTANCE_VIEWS = 1.5;
+/** Tau while following the local fighter at a zoom that cannot fit everyone:
+ * they are the whole subject then, so the view must not trail a fast launch
+ * off the edge of a narrow screen. */
+const LOCAL_FOLLOW_TAU_MS = 100;
 
 /** Forget where the camera was, so the next frame starts exactly on its
  * target instead of gliding in from a stale position. Call this whenever
@@ -169,7 +173,11 @@ export function computeCamera(
   // (what the reduced-motion damping used to use) makes the camera crawl
   // on a slow phone, which is exactly the device that can least afford
   // a camera lagging behind the fight.
-  const tau = cameraReducedMotion ? REDUCED_MOTION_TAU_MS : FOLLOW_TAU_MS;
+  const tau = cameraReducedMotion
+    ? REDUCED_MOTION_TAU_MS
+    : raw.minSizeFollow
+      ? LOCAL_FOLLOW_TAU_MS
+      : FOLLOW_TAU_MS;
   const dt = Math.max(0, Math.min(250, dtMs));
   const t = 1 - Math.exp(-dt / tau);
   const jumpX = Math.abs(raw.centerX - smoothedView.centerX) * raw.scale;
@@ -528,9 +536,17 @@ function applyMinFighterSizeFloor(
   localPlayerPos?: { x: number; y: number } | null,
 ): CameraView {
   const minSizeScale = (cfg.minFighterPx ?? MIN_FIGHTER_PX) / FIGHTER_WORLD_HEIGHT;
-  if (positions.length === 0 || fitEveryone.scale >= minSizeScale) return fitEveryone;
+  if (positions.length === 0) return fitEveryone;
+  // The fit-everyone scale is also floored by the arena footprint, so it can
+  // sit above the legibility minimum yet still be too tight to hold every
+  // fighter (a tall arena floor on a narrow phone, 2 fighters far apart).
+  // Follow the local player then, so at least they stay in frame.
+  const localCropped =
+    !!localPlayerPos &&
+    Math.abs(localPlayerPos.x - fitEveryone.centerX) > cfg.viewWidth / 2 / fitEveryone.scale;
+  if (fitEveryone.scale >= minSizeScale && !localCropped) return fitEveryone;
 
-  const scale = minSizeScale;
+  const scale = Math.max(minSizeScale, fitEveryone.scale);
   let centerX: number;
   let centerY: number;
   if (localPlayerPos) {
