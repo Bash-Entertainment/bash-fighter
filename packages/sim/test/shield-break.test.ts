@@ -194,7 +194,7 @@ describe('Shield break opens the defender (#217)', () => {
     const anySim = sim as any;
     (anySim.data as Int32Array)[FighterField.FIELD_COUNT + FighterField.PERCENT] = fx.fromInt(150);
     // A falling-debris style hit (straight up), applied through the item/hazard damage path.
-    anySim.applyItemDamage(1, fx.fromInt(10), fx.fromFloat(6), fx.fromFloat(0.1), 256, false);
+    anySim.applyItemDamage(-1, 1, fx.fromInt(10), fx.fromFloat(6), fx.fromFloat(0.1), 256, false); // no attacker, like debris
     let f1 = sim.getFighter(1);
     assert.equal(f1.state, FighterStateId.HITSTUN);
     assert.equal(f1.shieldStun, 0, 'the hit ends the break');
