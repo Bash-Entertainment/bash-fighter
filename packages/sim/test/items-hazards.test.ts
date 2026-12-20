@@ -414,6 +414,38 @@ describe('Hazards: damage', () => {
     assert.ok(tookDamage, 'expected the falling hazard to damage the fighter standing in its path');
   });
 
+  it('a falling hazard deactivates on hit so percent rises by exactly cfg.damage for one pass', () => {
+    const arena: ArenaData = {
+      name: 'Hazard Single Hit Alley',
+      platforms: [{ minX: fx.fromInt(-100), maxX: fx.fromInt(100), y: fx.fromInt(0) }],
+      blastMinX: fx.fromInt(-4),
+      blastMaxX: fx.fromInt(4),
+      blastMinY: fx.fromInt(-50),
+      blastMaxY: fx.fromInt(50),
+      spawnPoints: [{ x: fx.fromInt(0), y: fx.fromInt(0) }],
+    };
+    const hazard = { ...BASH_FIGHTER_HAZARD, spawnIntervalMaxTicks: 30, spawnIntervalMinTicks: 30 };
+    const sim = new Sim(3, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], arena, {}, [], hazard);
+    const before = sim.getFighter(0).percent;
+    let hitTick = -1;
+    for (let t = 0; t < 300; t++) {
+      sim.advance([NEUTRAL, NEUTRAL]);
+      if (hitTick < 0 && sim.getFighter(0).percent > before) {
+        hitTick = t;
+        for (let slot = 0; slot < MAX_HAZARDS; slot++) {
+          assert.equal(sim.getHazard(slot).active, false, 'hazard must deactivate on the tick it hits a fighter');
+        }
+      }
+      if (hitTick >= 0 && t >= hitTick + 5) break;
+    }
+    assert.ok(hitTick >= 0, 'expected the falling hazard to hit fighter 0');
+    assert.equal(
+      sim.getFighter(0).percent,
+      fx.add(before, hazard.damage),
+      'falling hazard must deal exactly cfg.damage once across its pass instead of hitting on consecutive ticks',
+    );
+  });
+
   it('a hazard slot goes inactive again after despawning (does not leak forever)', () => {
     const arena: ArenaData = {
       name: 'Hazard Alley 2',
