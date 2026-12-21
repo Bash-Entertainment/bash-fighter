@@ -1132,6 +1132,7 @@ export class Renderer {
     let fightersAlive = 0;
     let fightersOnScreen = 0;
     this.spotlight.clear();
+    const trailView = { cam, viewWidth: vw, viewHeight: vh };
     for (let i = 0; i < frame.fighters.length; i++) {
       const f = frame.fighters[i] as RenderFighterState;
       const sprite = this.sprites[i] as FighterSprite;
@@ -1146,7 +1147,7 @@ export class Renderer {
       if (screen.x >= 0 && screen.x <= vw && screen.y >= 0 && screen.y <= vh) fightersOnScreen += 1;
       sprite.root.position.set(screen.x, screen.y);
       sprite.root.scale.set(cam.scale); // silhouette is drawn in world units
-      this.effects.trailFighter(i, screen.x, screen.y, f.hitstun > 0);
+      this.effects.trailFighter(i, f.x, f.y, f.hitstun > 0, dtMs, trailView);
       const char = frame.characters[i] as CharacterData | undefined;
       const isLocalPlayer = frame.localPlayerIndex === i;
       if (isLocalPlayer) this.drawSpotlight(now, screen.x, screen.y, cam.scale);
