@@ -488,6 +488,18 @@ let bottomLeftInsetPx = 0;
  * placed beside the stick instead. Mirrors the CSS `max-height: 500px`. */
 const SHORT_VIEW_HEIGHT_PX = 500;
 
+/** Caption beside the local damage readout for a browser's first matches.
+ * A paid playtester (12-21) could not tell whether a high % was good or
+ * bad; this states the rule in the one place the number is read. */
+export const LOCAL_DAMAGE_CAPTION_TEXT = 'higher % = you fly farther';
+export const LOCAL_DAMAGE_CAPTION_FONT_SIZE = 12;
+/** Lifetime matches (this one included) that still show the caption. */
+export const LOCAL_DAMAGE_CAPTION_MATCHES = 2;
+
+export function showLocalDamageCaption(matchesPlayedIncludingThis: number): boolean {
+  return matchesPlayedIncludingThis >= 1 && matchesPlayedIncludingThis <= LOCAL_DAMAGE_CAPTION_MATCHES;
+}
+
 export function setLocalReadoutBottomInset(px: number): void {
   bottomLeftInsetPx = Number.isFinite(px) && px > 0 ? px : 0;
 }

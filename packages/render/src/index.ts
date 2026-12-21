@@ -29,6 +29,8 @@ import {
   computeBadgePlacements,
   computeLocalPointer,
   computeLocalDamageReadout,
+  LOCAL_DAMAGE_CAPTION_TEXT,
+  LOCAL_DAMAGE_CAPTION_FONT_SIZE,
   type LocalPointerInput,
   LOCAL_DAMAGE_READOUT_FONT_SIZE,
   BADGE_STROKE_WIDTH_PX,
@@ -63,7 +65,7 @@ export { type BackdropId } from './backdrop.ts';
 export type { ArenaBounds, CameraView, CameraConfig } from './camera.ts';
 export { computeCamera, resetCameraSmoothing, worldToScreen } from './camera.ts';
 export { computeFollowCamera, computeOverviewCamera, SmoothedCamera, type FollowConfig } from './spectator-camera.ts';
-export { setLocalReadoutBottomInset } from './badge-layout.ts';
+export { setLocalReadoutBottomInset, showLocalDamageCaption } from './badge-layout.ts';
 export { PALETTE, FONT_FAMILY, UI_FONT_FAMILY } from './palette.ts';
 export { clampRenderResolution } from './resolution.ts';
 export { AdaptiveResolutionGovernor } from './adaptive-resolution.ts';
@@ -303,6 +305,11 @@ export class Renderer {
     text: '',
     style: { fontFamily: 'monospace', fontSize: LOCAL_DAMAGE_READOUT_FONT_SIZE, fill: PALETTE.hud, fontWeight: 'bold' },
   });
+  private readonly localDamageCaption = new Text({
+    text: LOCAL_DAMAGE_CAPTION_TEXT,
+    style: { fontFamily: 'monospace', fontSize: LOCAL_DAMAGE_CAPTION_FONT_SIZE, fill: PALETTE.hud },
+  });
+  private damageCaptionEnabled = false;
   private readonly debugText = makeDebugText();
   private stageBounds: StageBounds;
   private readonly effects = new EffectsLayer();
@@ -519,6 +526,10 @@ export class Renderer {
     this.badgeContainer.addChild(this.crownMarker);
     this.localDamageText.anchor.set(0, 1);
     this.badgeContainer.addChild(this.localDamageText);
+    this.localDamageCaption.anchor.set(0, 1);
+    this.localDamageCaption.alpha = 0.75;
+    this.localDamageCaption.visible = false;
+    this.badgeContainer.addChild(this.localDamageCaption);
 
     this.ready = true;
   }
@@ -888,12 +899,23 @@ export class Renderer {
     const readout = computeLocalDamageReadout(percent, this.viewSize);
     if (!readout) {
       this.localDamageText.visible = false;
+      this.localDamageCaption.visible = false;
       return;
     }
     this.localDamageText.visible = true;
     this.localDamageText.text = readout.text;
     this.localDamageText.position.set(readout.x, readout.y);
     this.localDamageText.style.fill = readout.danger ? PALETTE.danger : PALETTE.hud;
+    this.localDamageCaption.visible = this.damageCaptionEnabled;
+    if (this.damageCaptionEnabled) {
+      this.localDamageCaption.position.set(readout.x + this.localDamageText.width + 8, readout.y - 6);
+    }
+  }
+
+  /** Shows the "higher % = you fly farther" caption beside the local
+   * damage readout (see showLocalDamageCaption in badge-layout.ts). */
+  setDamageCaptionEnabled(enabled: boolean): void {
+    this.damageCaptionEnabled = enabled;
   }
 
   /** Ground-truth check of the browser's own WebGL context, independent
