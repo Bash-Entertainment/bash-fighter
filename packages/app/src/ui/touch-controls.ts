@@ -58,6 +58,7 @@ export class TouchControls {
   private stickPointer: StickPointerState | null = null;
 
   private readonly buttonPointers = new Map<number, TouchButton>();
+  private readonly buttonElements = new Map<TouchButton, HTMLButtonElement>();
 
   /** Told the height the controls occupy in the bottom-left corner, so the
    * canvas can move anything drawn there (the local damage percent) out
@@ -93,6 +94,7 @@ export class TouchControls {
 
     parent.appendChild(this.root);
     this.attachStickHandlers();
+    this.attachPageReleaseHandlers();
   }
 
   show(): void {
@@ -127,7 +129,33 @@ export class TouchControls {
     this.stickPointer = null;
     this.buttonPointers.clear();
     this.stickNub.style.transform = 'translate(0, 0)';
+    for (const btn of this.buttonElements.values()) btn.classList.remove('pressed');
     this.source.reset();
+  }
+
+  private releaseStick(): void {
+    this.stickPointer = null;
+    this.stickNub.style.transform = 'translate(0, 0)';
+    this.source.setStick(0, 0);
+    this.updateActiveCount();
+  }
+
+  /** Release whatever this finger was holding, wherever its end event
+   * was delivered. */
+  private releasePointer(pointerId: number): void {
+    if (this.stickPointer?.pointerId === pointerId) this.releaseStick();
+    const name = this.buttonPointers.get(pointerId);
+    const btn = name && this.buttonElements.get(name);
+    if (name && btn) this.releaseButton(name, btn, pointerId);
+  }
+
+  /** No finger is on the screen any more, so nothing touch-driven can
+   * still be held. Keyboard holds on a focused button are left alone. */
+  private releaseAllFingers(): void {
+    if (this.stickPointer) this.releaseStick();
+    for (const pointerId of [...this.buttonPointers.keys()]) {
+      if (pointerId !== KEYBOARD_POINTER_ID) this.releasePointer(pointerId);
+    }
   }
 
   private updateActiveCount(): void {
@@ -176,6 +204,7 @@ export class TouchControls {
     btn.className = `touch-btn touch-btn-${name}`;
     btn.textContent = label;
     btn.dataset.button = name;
+    this.buttonElements.set(name, btn);
     const onDown = (e: PointerEvent): void => {
       e.preventDefault();
       // setPointerCapture can throw (invalid/stale pointer id, pointer
@@ -223,6 +252,7 @@ export class TouchControls {
     btn.addEventListener('pointerdown', onDown);
     btn.addEventListener('pointerup', onUp);
     btn.addEventListener('pointercancel', onUp);
+    btn.addEventListener('lostpointercapture', onUp);
     btn.addEventListener('keydown', onKeyDown);
     btn.addEventListener('keyup', onKeyUp);
     btn.addEventListener('blur', onBlur);
@@ -231,7 +261,11 @@ export class TouchControls {
 
   private attachStickHandlers(): void {
     const onDown = (e: PointerEvent): void => {
-      if (this.stickPointer) return; // one finger drives the stick at a time
+      // One finger drives the stick at a time, and the newest one wins. A
+      // new finger landing on the stick while we still track another means
+      // the old finger's release never reached us (iOS Safari, 2026-12-21):
+      // refusing the new finger here is what latched the stick in its last
+      // direction for the rest of the match.
       e.preventDefault();
       // See the button handler's onDown for why this is guarded the
       // same way: a thrown setPointerCapture must not stop the stick
@@ -260,14 +294,36 @@ export class TouchControls {
     };
     const onUp = (e: PointerEvent): void => {
       if (!this.stickPointer || e.pointerId !== this.stickPointer.pointerId) return;
-      this.stickPointer = null;
-      this.stickNub.style.transform = 'translate(0, 0)';
-      this.source.setStick(0, 0);
-      this.updateActiveCount();
+      this.releaseStick();
     };
     this.stickBase.addEventListener('pointerdown', onDown);
     this.stickBase.addEventListener('pointermove', onMove);
     this.stickBase.addEventListener('pointerup', onUp);
     this.stickBase.addEventListener('pointercancel', onUp);
+    // Losing capture means no further events for this finger will reach
+    // the stick, so its pointerup may never arrive here.
+    this.stickBase.addEventListener('lostpointercapture', onUp);
+  }
+
+  // A held control must never outlive the finger holding it. The element
+  // handlers above only see end events the browser routes to the control;
+  // these page-level listeners catch the ones it does not: a release
+  // delivered elsewhere (capture failed or was lost), a gesture the system
+  // took over without a pointer end event, and the page losing focus.
+  private attachPageReleaseHandlers(): void {
+    const onPointerEnd = (e: PointerEvent): void => this.releasePointer(e.pointerId);
+    const onTouchEnd = (e: TouchEvent): void => {
+      if (e.touches.length === 0) this.releaseAllFingers();
+    };
+    const onLeave = (): void => this.reset();
+    window.addEventListener('pointerup', onPointerEnd, true);
+    window.addEventListener('pointercancel', onPointerEnd, true);
+    window.addEventListener('touchend', onTouchEnd, true);
+    window.addEventListener('touchcancel', onTouchEnd, true);
+    window.addEventListener('blur', onLeave);
+    window.addEventListener('pagehide', onLeave);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) onLeave();
+    });
   }
 }

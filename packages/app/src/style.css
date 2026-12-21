@@ -1276,15 +1276,6 @@ html, body {
    overlays use for "you") is never one scroll away from view. Falls back
    to a single column under 700px, where two columns would be too narrow
    to read (see the small-screen query at the end of this file). */
-.tb-rank-line,
-.tb-rule-line {
-  font-size: 14px;
-}
-
-.tb-rank-line {
-  margin-top: 10px;
-}
-
 .tb-standings {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -126,20 +126,43 @@ class FakeElement extends EventTarget {
   }
 }
 
-function installFakeDom(): { restore: () => void } {
+class FakeDocument extends EventTarget {
+  hidden = false;
+  createElement(_tag: string): FakeElement {
+    return new FakeElement();
+  }
+}
+
+/** Window and document are real EventTargets so the page-level release
+ * paths (blur, pagehide, visibilitychange, touchend, stray pointerup)
+ * can be driven exactly as a browser would deliver them. */
+function installFakeDom(): { restore: () => void; win: EventTarget; doc: FakeDocument } {
   const g = globalThis as Record<string, unknown>;
   const prevDocument = g.document;
+  const prevWindow = g.window;
   const prevHTMLDivElement = g.HTMLDivElement;
-  g.document = {
-    createElement: (_tag: string) => new FakeElement(),
-  };
+  const doc = new FakeDocument();
+  const win = new EventTarget();
+  g.document = doc;
+  g.window = win;
   g.HTMLDivElement = FakeElement;
   return {
+    win,
+    doc,
     restore(): void {
       g.document = prevDocument;
+      g.window = prevWindow;
       g.HTMLDivElement = prevHTMLDivElement;
     },
   };
+}
+
+/** A touchend/touchcancel as iOS delivers it: `touches` lists the fingers
+ * still on the screen after this one lifted. */
+function fireTouchEnd(target: EventTarget, type: 'touchend' | 'touchcancel', remaining: number): void {
+  const ev = new Event(type, { bubbles: true, cancelable: true }) as Event & { touches: { length: number } };
+  ev.touches = { length: remaining };
+  target.dispatchEvent(ev);
 }
 
 
@@ -271,6 +294,129 @@ test('pointercancel (what a real phone sends on an interrupting call/notificatio
     dom.restore();
   }
 });
+
+// -- Stuck stick (paid playtester, iOS Safari, 2026-12-21) -------------
+// "The joystick would randomly stop responding and get stuck in a
+// specific position ... all the other buttons continued to work." The
+// stick latched one pointer id and ignored every new finger until that
+// exact id sent pointerup/pointercancel to the stick element. When the
+// browser never delivered that end event to the stick, the last vector
+// stayed applied for the rest of the match.
+
+function pressStickRight(tc: { source: unknown }, stickBase: FakeElement, pointerId: number): void {
+  firePointer(stickBase, 'pointerdown', { pointerId, clientX: 50, clientY: 50 });
+  firePointer(stickBase, 'pointermove', { pointerId, clientX: 90, clientY: 50 });
+  assert.ok((tc.source as { poll(): { stickX: number } }).poll().stickX > 0, 'sanity: stick reads right while held');
+}
+
+function assertStickNeutral(tc: { source: { poll(): { stickX: number; stickY: number } } }, why: string): void {
+  const frame = tc.source.poll();
+  assert.equal(frame.stickX, 0, why);
+  assert.equal(frame.stickY, 0, why);
+}
+
+test('a new finger on the stick takes it over when the old finger\'s release never arrived', async () => {
+  const dom = installFakeDom();
+  try {
+    const TouchControls = await loadTouchControls();
+    const tc = new TouchControls(new FakeElement() as unknown as HTMLElement);
+    const stickBase = (tc as unknown as { stickBase: FakeElement }).stickBase;
+
+    pressStickRight(tc, stickBase, 51);
+    // Finger 51's pointerup is lost. The player lifts and puts a thumb
+    // back on the stick, pushing left.
+    firePointer(stickBase, 'pointerdown', { pointerId: 52, clientX: 50, clientY: 50 });
+    firePointer(stickBase, 'pointermove', { pointerId: 52, clientX: 10, clientY: 50 });
+    assert.ok(tc.source.poll().stickX < 0, 'the new finger must steer the stick');
+
+    firePointer(stickBase, 'pointerup', { pointerId: 52 });
+    assertStickNeutral(tc, 'lifting the new finger must return the stick to neutral');
+    assert.ok(!tc.source.isActive());
+  } finally {
+    dom.restore();
+  }
+});
+
+test('lostpointercapture on the stick releases it', async () => {
+  const dom = installFakeDom();
+  try {
+    const TouchControls = await loadTouchControls();
+    const tc = new TouchControls(new FakeElement() as unknown as HTMLElement);
+    const stickBase = (tc as unknown as { stickBase: FakeElement }).stickBase;
+
+    pressStickRight(tc, stickBase, 61);
+    firePointer(stickBase, 'lostpointercapture', { pointerId: 61 });
+    assertStickNeutral(tc, 'losing capture means no more events for this finger -- the stick must not stay latched');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('a pointerup that lands outside the stick (no capture) still releases it', async () => {
+  const dom = installFakeDom();
+  try {
+    const TouchControls = await loadTouchControls();
+    const tc = new TouchControls(new FakeElement() as unknown as HTMLElement);
+    const stickBase = (tc as unknown as { stickBase: FakeElement }).stickBase;
+    stickBase.throwOnCapture = true;
+
+    pressStickRight(tc, stickBase, 71);
+    firePointer(dom.win as unknown as FakeElement, 'pointerup', { pointerId: 71 });
+    assertStickNeutral(tc, 'a release delivered elsewhere on the page must still clear the stick');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('the last finger leaving the screen releases the stick even with no pointer end event', async () => {
+  const dom = installFakeDom();
+  try {
+    const TouchControls = await loadTouchControls();
+    const tc = new TouchControls(new FakeElement() as unknown as HTMLElement);
+    const stickBase = (tc as unknown as { stickBase: FakeElement }).stickBase;
+    const jumpBtn = findButton(getButtonsRow(tc).children, 'jump');
+
+    pressStickRight(tc, stickBase, 81);
+    firePointer(jumpBtn, 'pointerdown', { pointerId: 82 });
+    firePointer(jumpBtn, 'pointerup', { pointerId: 82 });
+    fireTouchEnd(dom.win, 'touchend', 1);
+    assert.ok(tc.source.poll().stickX > 0, 'a thumb still on the screen keeps the stick held');
+
+    fireTouchEnd(dom.win, 'touchcancel', 0);
+    assertStickNeutral(tc, 'zero touches left means no finger can be holding the stick');
+    assert.ok(!tc.source.isActive());
+  } finally {
+    dom.restore();
+  }
+});
+
+for (const leave of ['blur', 'pagehide', 'visibilitychange'] as const) {
+  test(`${leave} releases the stick and every held button`, async () => {
+    const dom = installFakeDom();
+    try {
+      const TouchControls = await loadTouchControls();
+      const tc = new TouchControls(new FakeElement() as unknown as HTMLElement);
+      const stickBase = (tc as unknown as { stickBase: FakeElement }).stickBase;
+      const shieldBtn = findButton(getButtonsRow(tc).children, 'shield');
+
+      pressStickRight(tc, stickBase, 91);
+      firePointer(shieldBtn, 'pointerdown', { pointerId: 92 });
+      if (leave === 'visibilitychange') {
+        dom.doc.hidden = true;
+        dom.doc.dispatchEvent(new Event('visibilitychange'));
+      } else {
+        dom.win.dispatchEvent(new Event(leave));
+      }
+
+      assertStickNeutral(tc, `${leave} must not leave a direction applied`);
+      assert.equal(tc.source.poll().buttons, 0, `${leave} must not leave a button held`);
+      assert.ok(!shieldBtn.classList.contains('pressed'), 'the button must not still look pressed');
+      assert.ok(!tc.source.isActive());
+    } finally {
+      dom.restore();
+    }
+  });
+}
 
 test('pointercancel on a button clears it -- no permanently-held action button', async () => {
   const dom = installFakeDom();
