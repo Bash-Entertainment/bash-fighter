@@ -5,6 +5,15 @@
 // advance() cadence. See EffectsLayer.spawnHit/spawnElimination/shake.
 import { Container, Graphics } from 'pixi.js';
 import { PALETTE } from './palette.ts';
+import { worldToScreen, type CameraView } from './camera.ts';
+
+/** This frame's camera and viewport, used to turn world positions into
+ * screen positions for drawing. Never used to decide speed. */
+export interface TrailView {
+  cam: CameraView;
+  viewWidth: number;
+  viewHeight: number;
+}
 
 export interface HitEffectInput {
   /** Screen-space contact point (already camera-transformed). */
@@ -56,12 +65,20 @@ const POP_COLOR = PALETTE.hud;
 const TRAIL_COLOR = PALETTE.hud;
 const LAUNCH_TRAIL_COLOR = 0xe8b23c;
 
-// A fighter has to be moving at least this many screen pixels per
-// frame-equivalent (16.6667ms) while in hitstun before it earns a
-// launch trail -- normal walking/jumping never crosses this, only a
-// real knockback launch does, so the trail reads as "that hit was
-// violent" rather than appearing on ordinary movement.
-const TRAIL_SPEED_THRESHOLD_PX = 9;
+// A fighter has to be moving at least this fast in world space while in
+// hitstun before it earns a launch trail -- normal walking/jumping never
+// crosses this, only a real knockback launch does, so the trail reads as
+// "that hit was violent" rather than appearing on ordinary movement.
+// Measured in world units per ms so neither the frame rate nor camera
+// pans/zooms change the decision. Derived from the original screen-space
+// tuning: 9px per 16.6667ms frame at the 20-fighter zoom (scale 1.6 px per
+// world unit, matchCameraConfig's minScale) = 5.625 world units per frame.
+const TUNED_FRAME_MS = 1000 / 60;
+const TUNED_SCALE_PX_PER_UNIT = 1.6;
+const TRAIL_SPEED_THRESHOLD = 9 / TUNED_SCALE_PX_PER_UNIT / TUNED_FRAME_MS; // 0.3375 units/ms
+// Speed above the threshold at which a trail reaches full thickness and
+// alpha: the original 40px-per-frame ramp, converted the same way.
+const TRAIL_SPEED_RAMP = 40 / TUNED_SCALE_PX_PER_UNIT / TUNED_FRAME_MS; // 1.5 units/ms
 // Legibility pass (2026-09-19, impact-feedback task): at 20-fighter zoom
 // (minScale 1.6, see cameraConfig in packages/render/src/index.ts) a
 // fighter's own sprite is only ~22px wide on screen, so the original
@@ -133,10 +150,10 @@ export class EffectsLayer {
   getLiveEffectsLoad(): number {
     return this.particles.length + this.pops.length + this.trails.length;
   }
-  // Last known screen position per fighter index, used only to measure
-  // frame-to-frame screen-space speed for the launch trail -- never
-  // read from or fed back into sim state.
   private launchRemainingMs = new Map<number, number>();
+  // Last known world position per fighter index, used only to measure
+  // world-space speed for the launch trail -- never read from or fed
+  // back into sim state.
   private lastTrailPos = new Map<number, { x: number; y: number }>();
 
   // Per-fighter-index flash timers (index -> remaining ms + total ms for
@@ -241,24 +258,30 @@ export class EffectsLayer {
     this.launchRemainingMs.set(fighterIndex, ms);
   }
 
-  /** Called once per fighter per render frame with its current screen
-   * position and whether it's currently in hitstun. Presentation-only:
-   * reads screen coordinates the renderer already computed from sim
-   * state, never sim velocity/PRNG, and never writes anything back.
-   * When the fighter is moving fast enough while in hitstun, drops a
-   * short fading streak behind it so a big launch reads as violent
-   * motion rather than a silent teleport-slide. Capped so 20
-   * simultaneous launches degrade to fewer/shorter segments instead of
-   * piling up Graphics nodes. */
-  trailFighter(fighterIndex: number, x: number, y: number, inHitstun: boolean): void {
+  /** Called once per fighter per render frame with its current world
+   * position, the ms since the previous render frame and this frame's
+   * camera. Presentation-only: reads positions the renderer already has,
+   * never sim velocity/PRNG, and never writes anything back. Speed is
+   * world-space displacement over elapsed ms, so frame rate and camera
+   * motion do not change whether a trail is drawn. When the fighter is
+   * moving fast enough while in hitstun, drops a short fading streak
+   * behind it so a big launch reads as violent motion rather than a
+   * silent teleport-slide. Capped so 20 simultaneous launches degrade to
+   * fewer/shorter segments instead of piling up Graphics nodes. */
+  trailFighter(
+    fighterIndex: number,
+    worldX: number,
+    worldY: number,
+    inHitstun: boolean,
+    dtMs: number,
+    view: TrailView,
+  ): void {
     const prev = this.lastTrailPos.get(fighterIndex);
-    this.lastTrailPos.set(fighterIndex, { x, y });
+    this.lastTrailPos.set(fighterIndex, { x: worldX, y: worldY });
     const launched = (this.launchRemainingMs.get(fighterIndex) ?? 0) > 0;
-    if (!prev || !(inHitstun || launched)) return;
-    const dx = x - prev.x;
-    const dy = y - prev.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < TRAIL_SPEED_THRESHOLD_PX) return;
+    if (!prev || !(inHitstun || launched) || dtMs <= 0) return;
+    const speed = Math.hypot(worldX - prev.x, worldY - prev.y) / dtMs;
+    if (speed < TRAIL_SPEED_THRESHOLD) return;
     if (this.trails.length >= MAX_TRAIL_SEGMENTS) {
       // Drop the oldest segment rather than skip the new one -- under
       // heavy load this keeps the *most recent* hits visible, which is
@@ -267,11 +290,15 @@ export class EffectsLayer {
       const oldest = this.trails.shift();
       oldest?.g.destroy();
     }
-    const speedFrac = Math.min(1, (dist - TRAIL_SPEED_THRESHOLD_PX) / 40);
+    const speedFrac = Math.min(1, (speed - TRAIL_SPEED_THRESHOLD) / TRAIL_SPEED_RAMP);
     const thickness = launched ? 7 + speedFrac * 8 : 3 + speedFrac * 4;
+    // Both ends go through this frame's camera, so the streak shows only
+    // the fighter's own motion, not how far the view moved.
+    const from = worldToScreen(prev.x, prev.y, view.cam, view.viewWidth, view.viewHeight);
+    const to = worldToScreen(worldX, worldY, view.cam, view.viewWidth, view.viewHeight);
     const g = new Graphics();
-    g.moveTo(prev.x, prev.y);
-    g.lineTo(x, y);
+    g.moveTo(from.x, from.y);
+    g.lineTo(to.x, to.y);
     g.stroke({ color: launched ? LAUNCH_TRAIL_COLOR : TRAIL_COLOR, width: thickness, alpha: 0.5 + speedFrac * 0.3 });
     this.trailLayer.addChild(g);
     this.trails.push({ g, ageMs: 0, lifeMs: 110 + speedFrac * 80 });
