@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BEST_KEY, nextGoalLine, zeroKoNextLine, safeLocalStorage, standingScoreLabel, recordKos, type StorageLike } from '../src/personal-best.ts';
+import { BEST_KEY, nextGoalLine, safeLocalStorage, standingScoreLabel, recordKos, type StorageLike } from '../src/personal-best.ts';
 
 const mem = (init?: string): StorageLike & { v: string | null } => ({
   v: init ?? null,
@@ -78,9 +78,4 @@ test('safeLocalStorage returns the storage when it is readable', () => {
     if (had) g.window = prev;
     else delete g.window;
   }
-});
-
-test('zero-KO next line names the attack input only for players who never scored', () => {
-  assert.match(zeroKoNextLine(0), /with F/);
-  assert.equal(zeroKoNextLine(3), 'Next: knock one fighter off the edge');
 });

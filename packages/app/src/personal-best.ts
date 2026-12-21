@@ -58,9 +58,4 @@ export function standingScoreLabel(kos: number, falls: number): string {
   return `${kos} ${kos === 1 ? 'KO' : 'KOs'} · ${falls} ${falls === 1 ? 'fall' : 'falls'}`;
 }
 
-/** Next-step line after a 0-KO match. Players who have never scored also get the attack input. */
-export function zeroKoNextLine(best: number): string {
-  return best > 0
-    ? 'Next: knock one fighter off the edge'
-    : 'Next: hit a fighter with F (or the attack button on touch) and knock them off the edge';
-}
+export const ZERO_KO_TIP = 'Tip: attack with F (or the attack button on touch) and knock rivals off the stage to score.';
