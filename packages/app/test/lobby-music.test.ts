@@ -66,18 +66,18 @@ test('pauseLobbyMusic/resumeLobbyMusic are thin wrappers with no sim access', ()
   );
 });
 
-test('startLobbyMusic and stopLobbyMusic route through the shared masterGain, not a bypass path', () => {
+test('startLobbyMusic and stopLobbyMusic route through the shared mix bus, not a bypass path', () => {
   assert.match(
     audioSrc,
-    /startLobbyMusic\(\)[\s\S]{0,900}gain\.connect\(this\.masterGain\)/,
-    'the lobby music gain node must connect into masterGain, the same node the mute control and volume slider already govern',
+    /startLobbyMusic\(\)[\s\S]{0,900}gain\.connect\(this\.mixBus\)/,
+    'the lobby music gain node must connect into mixBus, which feeds the limiter and the master gain the mute control and volume slider govern',
   );
 });
 
 test('startLobbyMusic is a no-op while already playing (safe to call repeatedly)', () => {
   assert.match(
     audioSrc,
-    /startLobbyMusic\(\): void \{\s*if \(!this\.ctx \|\| !this\.masterGain \|\| this\.lobbyMusicSource\) return;/,
+    /startLobbyMusic\(\): void \{\s*if \(!this\.ctx \|\| !this\.mixBus \|\| this\.lobbyMusicSource\) return;/,
     'startLobbyMusic must bail out immediately if lobbyMusicSource already exists',
   );
 });
