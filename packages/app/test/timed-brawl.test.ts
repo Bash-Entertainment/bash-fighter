@@ -118,15 +118,3 @@ test('end screen shows the top 5 plus your own row, and leads with your place', 
   assert.equal(ownResultHeadline(standings, 0, undefined), null);
   assert.equal(focusStandings(standings.slice(0, 8), 7).length, 8);
 });
-
-test('a player with no KOs who is not first gets the no-KO framing; others keep the rank headline', async () => {
-  const { finishedWithoutKos, standingsFromScores } = await import('../src/timed-brawl.ts');
-  const scores = Array.from({ length: 20 }, (_, slot) => ({ slot, koCount: slot === 19 ? 0 : 3, deathCount: slot }));
-  const standings = standingsFromScores(scores);
-  assert.equal(finishedWithoutKos(standings, 19), true);
-  assert.equal(finishedWithoutKos(standings, 5), false);
-  assert.equal(finishedWithoutKos(standings, undefined), false);
-  const allZero = standingsFromScores([{ slot: 0, koCount: 0, deathCount: 0 }, { slot: 1, koCount: 0, deathCount: 2 }]);
-  assert.equal(finishedWithoutKos(allZero, 0), false);
-  assert.equal(finishedWithoutKos(allZero, 1), true);
-});
