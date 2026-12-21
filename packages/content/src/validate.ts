@@ -164,13 +164,17 @@ export function validateArena(arena: ArenaData): ValidationError[] {
   if (!Number.isInteger(arena.blastMaxY)) {
     errors.push({ path: 'blastMaxY', message: 'blastMaxY must be a finite integer, got ' + arena.blastMaxY });
   }
-  for (const p of arena.platforms) {
+  arena.platforms.forEach((p, i) => {
     const withinX = p.minX >= arena.blastMinX && p.maxX <= arena.blastMaxX;
     const withinY = p.y >= arena.blastMinY && p.y <= arena.blastMaxY;
     if (!withinX || !withinY) {
-      errors.push({ path: 'platforms', message: 'a platform lies outside the blast zone rectangle' });
+      const axes = [...(!withinX ? ['x'] : []), ...(!withinY ? ['y'] : [])].join(' and ');
+      errors.push({
+        path: `platforms[${i}]`,
+        message: `platform lies outside the blast zone rectangle (${axes} range)`,
+      });
     }
-  }
+  });
   (arena.walls ?? []).forEach((w, i) => {
     const path = `walls[${i}]`;
     if (!Number.isInteger(w.x)) {
