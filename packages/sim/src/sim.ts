@@ -399,12 +399,14 @@ export class Sim {
   // Scratch arrays reused every tick inside resolveHits, preallocated once
   // so the hot path never allocates.
   private readonly activeFlag: Uint8Array;
-  // Per-fighter attacker snapshot taken right before the hit-resolution
-  // loop (see advance()), so a hit resolved earlier in the same tick can't
-  // cancel a later slot's own attack (#219). Preallocated like the others.
+  // Per-fighter snapshot taken right before the hit-resolution loop (see
+  // advance()), so a hit resolved earlier in the same tick can't cancel a
+  // later slot's own attack (#219) or change how a later slot's hit lands
+  // on a shielding defender (#264). Preallocated like the others.
   private readonly hitAttacking: Uint8Array;
   private readonly hitMoveId: Int32Array;
   private readonly hitMoveFrame: Int32Array;
+  private readonly hitShielding: Uint8Array;
   private readonly itemsData: Int32Array;
   private readonly hazardsData: Int32Array;
   private readonly itemSet: ItemSet;
@@ -435,6 +437,7 @@ export class Sim {
     this.hitAttacking = new Uint8Array(numFighters);
     this.hitMoveId = new Int32Array(numFighters);
     this.hitMoveFrame = new Int32Array(numFighters);
+    this.hitShielding = new Uint8Array(numFighters);
     this.grid = new SpatialGrid(numFighters);
     this.rng = seedRng(seed);
     this.characters =
@@ -1004,14 +1007,19 @@ export class Sim {
     // cancelled by that hit's HITSTUN (which clears MOVE_ID/MOVE_FRAME).
     // Only these three fields need snapshotting: a hit never changes an
     // attacker's FACING, POS_X/POS_Y or MOVE_INSTANCE (only stepFighter
-    // does). The defender side stays live and is still applied in slot
-    // order, so several attackers stacking on one defender behave exactly
-    // as before.
+    // does).
+    // The defender's shield state is snapshotted too (#264): whether a hit
+    // lands on the shield depends on whether the defender *started* the
+    // tick shielding, not on whether a lower slot already broke it this
+    // tick. Every other defender field stays live and is applied in slot
+    // order, so damage and knockback from several attackers still stack.
     for (let i = 0; i < this.numFighters; i++) {
       const base = i * FighterField.FIELD_COUNT;
-      this.hitAttacking[i] = (this.data[base + FighterField.STATE] as number) === FighterStateId.ATTACK ? 1 : 0;
+      const state = this.data[base + FighterField.STATE] as number;
+      this.hitAttacking[i] = state === FighterStateId.ATTACK ? 1 : 0;
       this.hitMoveId[i] = this.data[base + FighterField.MOVE_ID] as number;
       this.hitMoveFrame[i] = this.data[base + FighterField.MOVE_FRAME] as number;
+      this.hitShielding[i] = state === FighterStateId.SHIELD ? 1 : 0;
     }
     for (let attacker = 0; attacker < this.numFighters; attacker++) {
       this.resolveHitsFor(attacker);
@@ -1556,7 +1564,13 @@ export class Sim {
     d[dBase + FighterField.LAST_ATTACKER] = attacker;
     d[dBase + FighterField.LAST_HIT_TICK] = this.tick;
 
-    if (defenderState === FighterStateId.SHIELD) {
+    // Same-tick shield hits (#264): use the defender's shield state from the
+    // start of the tick, so the outcome doesn't depend on slot order. A hit
+    // that lands on the same tick as a break is absorbed by the broken
+    // shield too (health stays 0, the break stun is kept), rather than
+    // ending the break and launching the defender only when its attacker
+    // happens to have the higher slot.
+    if ((this.hitShielding[defender] as number) === 1) {
       const shieldLoss = fx.mul(hb.damage, SHIELD_DAMAGE_MULTIPLIER);
       const healthBefore = d[dBase + FighterField.SHIELD_HEALTH] as number;
       const healthAfter = fx.sub(healthBefore, shieldLoss);
@@ -1570,8 +1584,12 @@ export class Sim {
         d[dBase + FighterField.SHIELD_STUN] = SHIELD_BREAK_HITSTUN_TICKS;
         this.setState(dBase, FighterStateId.IDLE);
       } else {
+        // Keep the longer shieldstun (#264): two chips on the same tick get
+        // the same stun in either slot order, and a chip never shortens a
+        // break stun set earlier this tick.
         const stunTicks = fx.toInt(fx.mul(hb.damage, SHIELD_STUN_PER_DAMAGE));
-        d[dBase + FighterField.SHIELD_STUN] = stunTicks < 1 ? 1 : stunTicks;
+        const stun = stunTicks < 1 ? 1 : stunTicks;
+        if (stun > (d[dBase + FighterField.SHIELD_STUN] as number)) d[dBase + FighterField.SHIELD_STUN] = stun;
       }
       d[dBase + FighterField.VEL_X] = 0;
       d[dBase + FighterField.VEL_Y] = 0;
