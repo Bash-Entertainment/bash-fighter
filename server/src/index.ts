@@ -34,6 +34,7 @@ import type { HandlerDeps } from './handlers/deps.ts';
 import { handleResume } from './handlers/resume.ts';
 import { handleSpectateHello } from './handlers/spectate.ts';
 import { retireIncumbentConn, stashOrEmitSessionEnd } from './session-end-stash.ts';
+import { rememberSessionEnd } from './session-end-dedup.ts';
 
 export interface ServerOptions {
   port?: number;
@@ -88,12 +89,7 @@ function emitSessionEndOnce(
 ): void {
   const key = seatKey(match.id, connLike.slot);
   if (emittedSessionEnds.has(key)) return;
-  // The de-dup set would otherwise grow for the process's whole lifetime
-  // (one entry per seat per match). Matches are reaped after a minute, so
-  // old keys can never come back; drop the lot once the set is far larger
-  // than any plausible set of live matches rather than tracking teardown.
-  if (emittedSessionEnds.size > EMITTED_SESSION_END_KEYS_MAX) emittedSessionEnds.clear();
-  emittedSessionEnds.add(key);
+  rememberSessionEnd(emittedSessionEnds, key, EMITTED_SESSION_END_KEYS_MAX);
   logSessionEnd(connLike, match);
   statsRecorder.recordSessionEnd(connLike, match);
 }

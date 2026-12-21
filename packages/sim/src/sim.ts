@@ -1664,8 +1664,11 @@ export class Sim {
    * combat hits do. `mirror` is true when the source point is to the
    * defender's... no — mirroring here follows the *source's* facing
    * (thrown item's travel direction, or true for hazards which have no
-   * facing and always mean "launch on the LUT's own axis"). */
+   * facing and always mean "launch on the LUT's own axis").
+   * `attacker` is the fighter credited for the hit (the bat's swinger, a
+   * thrown or explosive item's owner), or -1 for ownerless hazards. */
   private applyItemDamage(
+    attacker: number,
     defender: number,
     damage: Fixed,
     baseKnockback: Fixed,
@@ -1687,6 +1690,16 @@ export class Sim {
       if ((d[dBase + FighterField.SHIELD_HEALTH] as number) <= 0) {
         d[dBase + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
       }
+    }
+
+    // KO credit (#218): record the attacker exactly like a normal hit, so an
+    // item KO counts as a knockout for its owner. A hit with no attacker
+    // (hazard debris) or from the defender's own bomb leaves the existing
+    // LAST_ATTACKER/LAST_HIT_TICK alone, so it can't erase a real
+    // attacker's credit.
+    if (attacker >= 0 && attacker !== defender) {
+      d[dBase + FighterField.LAST_ATTACKER] = attacker;
+      d[dBase + FighterField.LAST_HIT_TICK] = this.tick;
     }
 
     const defenderChar = this.characters[defender] as CharacterData;
@@ -1767,7 +1780,7 @@ export class Sim {
           tChar.hurtboxHeight,
         );
         if (aabbOverlap(box, tBox)) {
-          this.applyItemDamage(target, type.damage, type.baseKnockback, type.knockbackGrowth, type.angleIdx, facing < 0);
+          this.applyItemDamage(fighterIndex, target, type.damage, type.baseKnockback, type.knockbackGrowth, type.angleIdx, facing < 0);
         }
       }
       this.itemsData[base + ItemField.ACTIVE] = 0;
@@ -1862,7 +1875,7 @@ export class Sim {
           );
           if (aabbOverlap(box, tBox)) {
             const mirror = (this.itemsData[base + ItemField.VEL_X] as number) < 0;
-            this.applyItemDamage(target, type.damage, type.baseKnockback, type.knockbackGrowth, type.angleIdx, mirror);
+            this.applyItemDamage(owner, target, type.damage, type.baseKnockback, type.knockbackGrowth, type.angleIdx, mirror);
             hit = true;
           }
         }
@@ -1892,6 +1905,7 @@ export class Sim {
         this.itemsData[base + ItemField.FUSE] = fuse;
         if (fuse <= 0) {
           const blastBox = makeBoxCentered(posX, posY, type.boxWidth, type.boxHeight);
+          const owner = this.itemsData[base + ItemField.OWNER] as number;
           for (let target = 0; target < this.numFighters; target++) {
             if (!this.isTargetable(target)) continue;
             const tBase = target * FighterField.FIELD_COUNT;
@@ -1906,7 +1920,7 @@ export class Sim {
             // task calls for punishing a holder too slow to clear the
             // blast, so unlike a thrown item this has no owner exclusion.
             if (aabbOverlap(blastBox, tBox)) {
-              this.applyItemDamage(target, type.damage, type.baseKnockback, type.knockbackGrowth, type.angleIdx, false);
+              this.applyItemDamage(owner, target, type.damage, type.baseKnockback, type.knockbackGrowth, type.angleIdx, false);
             }
           }
           this.itemsData[base + ItemField.ACTIVE] = 0;
@@ -2053,8 +2067,9 @@ export class Sim {
       this.hazardsData[base + HazardField.VEL_Y] = velY;
       this.hazardsData[base + HazardField.POS_Y] = posY;
 
+      let hit = false;
       const box = makeBoxCentered(posX, posY, cfg.boxWidth, cfg.boxHeight);
-      for (let target = 0; target < this.numFighters; target++) {
+      for (let target = 0; target < this.numFighters && !hit; target++) {
         if (!this.isTargetable(target)) continue;
         const tBase = target * FighterField.FIELD_COUNT;
         const tChar = this.characters[target] as CharacterData;
@@ -2065,13 +2080,14 @@ export class Sim {
           tChar.hurtboxHeight,
         );
         if (aabbOverlap(box, tBox)) {
-          this.applyItemDamage(target, cfg.damage, cfg.baseKnockback, cfg.knockbackGrowth, cfg.angleIdx, false);
+          this.applyItemDamage(-1, target, cfg.damage, cfg.baseKnockback, cfg.knockbackGrowth, cfg.angleIdx, false);
+          hit = true;
         }
       }
 
       const timer = ((this.hazardsData[base + HazardField.TIMER] as number) - 1) | 0;
       this.hazardsData[base + HazardField.TIMER] = timer;
-      if (timer <= 0 || (posY as number) < (this.blastMinY as number)) {
+      if (hit || timer <= 0 || (posY as number) < (this.blastMinY as number)) {
         this.hazardsData[base + HazardField.ACTIVE] = 0;
       }
     }

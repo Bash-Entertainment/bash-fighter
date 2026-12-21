@@ -27,8 +27,6 @@
 // numbers via computeHitSoundParams, which is a pure function you can
 // unit-test without a real AudioContext.
 
-import { HIT_DUCK, KO_DUCK, MatchMusic } from './match-music.ts';
-
 export type SoundName = 'match_start' | 'match_end';
 
 const SOUND_FILES: Record<SoundName, string> = {
@@ -263,7 +261,6 @@ export class AudioManager {
   private lobbyMusicBuffer: AudioBuffer | null = null;
   /** Bumped by every stop, so a start still awaiting its first fetch knows it was cancelled. */
   private lobbyMusicGeneration = 0;
-  private matchMusic: MatchMusic | null = null;
   private readonly assetBase: string;
   private initialized = false;
   // Shared, short-lived noise buffer reused by every noise-mixed hit
@@ -392,7 +389,6 @@ export class AudioManager {
     limiter.connect(trim);
     trim.connect(ctx.destination);
     this.masterGain = gain;
-    this.matchMusic = new MatchMusic(ctx, gain);
     this.noiseBuffer = this.buildNoiseBuffer(ctx);
     for (const name of Object.keys(SOUND_FILES) as SoundName[]) void this.load(name);
   }
@@ -483,7 +479,6 @@ export class AudioManager {
    * body all audible, with small deterministic variation. */
   playHit(input: HitSoundInput): void {
     this.logCue('playHit');
-    this.matchMusic?.duck(HIT_DUCK.depth, HIT_DUCK.holdSec);
     // The local player's own hits get their own budget, so a crowd of distant hits arriving
     // earlier in the same frame can never crowd out the one the player actually caused or took.
     const cue = input.isOwn ? 'playHit:own' : 'playHit';
@@ -629,7 +624,6 @@ export class AudioManager {
   /** The local player just knocked someone out: low boom plus a bright amber-register ping. */
   playKnockout(): void {
     this.logCue('playKnockout');
-    this.matchMusic?.duck(KO_DUCK.depth, KO_DUCK.holdSec);
     this.playTone('playKnockout', 70, 0.35, 0.8, true, 'sine');
     this.playChirp('playKnockout', 880, true, 0.22, 0.45, true);
   }
@@ -639,7 +633,6 @@ export class AudioManager {
    * went out" without it fighting for attention against their own game. */
   playElimination(isOwn: boolean): void {
     this.logCue('playElimination');
-    this.matchMusic?.duck(KO_DUCK.depth, KO_DUCK.holdSec);
     if (isOwn) this.playChirp('playElimination', 220, false, 0.5, 0.65, true);
     else this.playChirp('playElimination', 300, false, 0.28, 0.3, false);
   }
@@ -808,24 +801,6 @@ export class AudioManager {
     this.lobbyMusicSource?.stop();
     this.lobbyMusicSource = null;
     this.lobbyMusicGain = null;
-  }
-
-  /** Starts the in-match loop (see match-music.ts). Routed through
-   * masterGain like the lobby loop, so mute and the volume slider
-   * (including 0 = silent) apply with no special-casing, and un-muting
-   * mid-match brings the music back. Safe to call repeatedly. Presentation
-   * only: packages/app calls it from match-flow events, never from the sim. */
-  startMatchMusic(): void {
-    this.matchMusic?.start();
-  }
-
-  /** Stops the in-match loop (short fade). Safe when not playing. */
-  stopMatchMusic(): void {
-    this.matchMusic?.stop();
-  }
-
-  get isMatchMusicPlaying(): boolean {
-    return this.matchMusic?.isPlaying ?? false;
   }
 
   /** Test/dev-only: whether the lobby loop is currently the thing
