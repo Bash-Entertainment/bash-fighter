@@ -623,6 +623,7 @@ export class NetMatch {
       // exactly what froze the client on a "Match complete" chip while the
       // server's own logs showed the real match still running (2026-09-09,
       // see wiki "End-of-Match Screen Missing Entirely" and its follow-up).
+      if (this.stopped) return;
       if (this.ws !== ws) return;
       if (typeof ev.data === 'string') {
         this.handleControl(JSON.parse(ev.data) as ServerControlMessage);
