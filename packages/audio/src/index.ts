@@ -252,6 +252,55 @@ export function computeEffectiveGain(muted: boolean, volume: number): number {
 // buffer-backed sounds through the same voice cap and mute control.
 // ---------------------------------------------------------------------
 
+// -- Ring-damage pulse ------------------------------------------------
+
+// Ring-damage pulse tuning (#277). A playtester called the old cue (a 0.5-gain
+// sawtooth every ~0.3 s while outside the safe zone) "loud and repetitive". The
+// local player's pulse keeps its pitch and length so it still reads as the same
+// warning, but uses a softer triangle wave, starts quieter and fades over the
+// first few pulses of a streak to a floor it never drops below, so it keeps
+// sounding for as long as the damage continues.
+const RING_DAMAGE_FREQ = 140;
+const RING_DAMAGE_DURATION_S = 0.12;
+const RING_DAMAGE_WAVEFORM: OscillatorType = 'triangle';
+/** Own cue's gain on the first pulse of a streak (was 0.5). */
+const RING_DAMAGE_OWN_GAIN = 0.3;
+/** How much quieter each following pulse of a streak is, down to the floor. */
+const RING_DAMAGE_OWN_GAIN_STEP = 0.04;
+/** The own cue never fades below this while damage continues. */
+export const RING_DAMAGE_OWN_GAIN_FLOOR = 0.18;
+/** Another fighter's ring-damage cue, unchanged (before the shared non-own attenuation). */
+const RING_DAMAGE_OTHER_GAIN = 0.15;
+/** A gap longer than this between pulses ends the streak; the next pulse starts loud again.
+ * Callers pulse every ~0.3 s while the damage lasts. */
+const RING_DAMAGE_STREAK_RESET_S = 0.5;
+
+export interface RingDamageInput {
+  /** The local player's own ring damage (true) or another fighter's (false). */
+  isOwn: boolean;
+  /** 0 for the first pulse of a streak, then 1, 2, ... while the damage continues. */
+  pulseIndex: number;
+}
+
+export interface RingDamageParams {
+  freq: number;
+  duration: number;
+  /** 0..1 gain before the shared own/non-own attenuation and the master volume. */
+  gain: number;
+  waveform: OscillatorType;
+}
+
+/** Pure function: how the `pulseIndex`-th ring-damage pulse of a streak should sound (#277).
+ * The own cue starts at RING_DAMAGE_OWN_GAIN and steps down by RING_DAMAGE_OWN_GAIN_STEP per
+ * pulse to RING_DAMAGE_OWN_GAIN_FLOOR; another fighter's cue stays at RING_DAMAGE_OTHER_GAIN. */
+export function computeRingDamageParams(input: RingDamageInput): RingDamageParams {
+  const pulse = Math.max(0, Math.floor(input.pulseIndex));
+  const gain = input.isOwn
+    ? Math.max(RING_DAMAGE_OWN_GAIN_FLOOR, RING_DAMAGE_OWN_GAIN - pulse * RING_DAMAGE_OWN_GAIN_STEP)
+    : RING_DAMAGE_OTHER_GAIN;
+  return { freq: RING_DAMAGE_FREQ, duration: RING_DAMAGE_DURATION_S, gain, waveform: RING_DAMAGE_WAVEFORM };
+}
+
 type ActiveVoice = { cue: string; startsAt: number; stop: () => void; endsAt: number };
 
 export class AudioManager {
@@ -273,6 +322,9 @@ export class AudioManager {
   private lobbyMusicGeneration = 0;
   private readonly assetBase: string;
   private initialized = false;
+  /** The local player's ring-damage streak (#277): when the last own pulse played, and its index. */
+  private lastOwnRingPulseAt = -Infinity;
+  private ownRingPulseIndex = 0;
   // Shared, short-lived noise buffer reused by every noise-mixed hit
   // instead of allocating a new Float32Array per event -- built once on
   // init, never touched on the hot path.
@@ -692,13 +744,25 @@ export class AudioManager {
     this.playChirp('playHazardWarning', 650, false, 0.15, isOwn ? 0.55 : 0.2, isOwn);
   }
 
-  /** Repeating low, harsh pulse for actually taking ring (out-of-bounds) damage, distinct from
-   * the single rising playHazardWarning chirp that announces crossing into danger. Caller
-   * throttles how often this fires (roughly once per 0.3s while inRingDanger stays true) so it
-   * reads as a damage-over-time alarm, not a continuous drone. */
+  /** Repeating low pulse for actually taking ring (out-of-bounds) damage, distinct from the
+   * single rising playHazardWarning chirp that announces crossing into danger. Caller throttles
+   * how often this fires (roughly once per 0.3s while inRingDanger stays true) so it reads as a
+   * damage-over-time alarm, not a continuous drone. The local player's pulses form a streak:
+   * each one is a little quieter than the last, down to a floor, and a gap of more than
+   * RING_DAMAGE_STREAK_RESET_S starts a new streak at full gain (computeRingDamageParams, #277).
+   * Still a plain playTone voice: mix bus, voice limits and master volume as before. */
   playRingDamage(isOwn: boolean): void {
     this.logCue('playRingDamage');
-    this.playTone('playRingDamage', 140, 0.12, isOwn ? 0.5 : 0.15, isOwn, 'sawtooth');
+    if (!this.ctx) return;
+    let pulseIndex = 0;
+    if (isOwn) {
+      const now = this.ctx.currentTime;
+      this.ownRingPulseIndex = now - this.lastOwnRingPulseAt > RING_DAMAGE_STREAK_RESET_S ? 0 : this.ownRingPulseIndex + 1;
+      this.lastOwnRingPulseAt = now;
+      pulseIndex = this.ownRingPulseIndex;
+    }
+    const p = computeRingDamageParams({ isOwn, pulseIndex });
+    this.playTone('playRingDamage', p.freq, p.duration, p.gain, isOwn, p.waveform);
   }
 
   /** Pre-match countdown beep: a short flat tone for 3/2/1, a higher, longer one for GO. */
