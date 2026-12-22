@@ -29,8 +29,8 @@ function createFakeAudio() {
     playItemPickup(isOwn?: boolean): void {
       cues.push({ name: 'playItemPickup', args: [isOwn] });
     },
-    playItemUse(): void {
-      cues.push({ name: 'playItemUse', args: [] });
+    playItemUse(isOwn?: boolean): void {
+      cues.push({ name: 'playItemUse', args: [isOwn] });
     },
     playJump(isOwn?: boolean): void {
       cues.push({ name: 'playJump', args: [isOwn] });
@@ -220,7 +220,8 @@ test('itemPickup, itemUse, jump, finalTwo, and victory each play their cue once'
   const events: EffectEvent[] = [
     { type: 'itemPickup', fighterIndex: 0 },
     { type: 'itemPickup', fighterIndex: 2 },
-    { type: 'itemUse', slot: 0 },
+    { type: 'itemUse', slot: 0, fighterIndex: 0 },
+    { type: 'itemUse', slot: 1, fighterIndex: 2 },
     { type: 'jump', fighterIndex: 0 },
     { type: 'jump', fighterIndex: 1 },
     { type: 'finalTwo' },
@@ -232,7 +233,8 @@ test('itemPickup, itemUse, jump, finalTwo, and victory each play their cue once'
   assert.deepEqual(cues, [
     { name: 'playItemPickup', args: [true] },
     { name: 'playItemPickup', args: [false] },
-    { name: 'playItemUse', args: [] },
+    { name: 'playItemUse', args: [true] },
+    { name: 'playItemUse', args: [false] },
     { name: 'playJump', args: [true] },
     { name: 'playJump', args: [false] },
     { name: 'playFinalTwo', args: [] },
