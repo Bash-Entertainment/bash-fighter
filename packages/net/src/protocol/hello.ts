@@ -270,11 +270,15 @@ export function sanitiseJoinCode(value: unknown): string | undefined {
 }
 
 export function sanitiseName(name: string): string {
-  return name
-    .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+  const cleaned = name
+    // Strip C0/C1 controls plus zero-width and bidi direction controls.
+    // Keep U+200C (ZWNJ) and U+200D (ZWJ) for scripts and emoji sequences,
+    // returning '' below if nothing visible survives.
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
     .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, MAX_NAME_LENGTH);
+    .trim();
+  if (cleaned.replace(/[\u200c\u200d\s]/g, '').length === 0) return '';
+  return cleaned.slice(0, MAX_NAME_LENGTH);
 }
 
 /** De-duplicates a sanitised name against names already in use (case-
