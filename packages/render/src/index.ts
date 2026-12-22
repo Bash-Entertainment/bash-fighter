@@ -70,7 +70,7 @@ export { PALETTE, FONT_FAMILY, UI_FONT_FAMILY } from './palette.ts';
 export { clampRenderResolution } from './resolution.ts';
 export { AdaptiveResolutionGovernor } from './adaptive-resolution.ts';
 export { renderCharacterIcon } from './character-icon.ts';
-export type { RenderFighterState, RenderItemState, RenderHazardState, PendingHitEffect, PendingEliminationEffect, RenderFrame } from './types.ts';
+export type { RenderFighterState, RenderItemState, RenderHazardState, HitFeedbackPart, PendingHitEffect, PendingEliminationEffect, RenderFrame } from './types.ts';
 
 // Camera framing-floor geometry lives in framing.ts (extracted so it can be
 // unit-tested without pulling in Pixi/DOM -- see test/framing.test.ts). The
@@ -1099,6 +1099,8 @@ export class Renderer {
     };
 
     for (const hit of frame.hitEffects ?? []) {
+      if (hit.landed && hit.part !== 'impact') this.effects.markLaunch(hit.fighterIndex, 250 + hit.strength * 450);
+      if (hit.part === 'launch') continue;
       const screen = worldToScreen(hit.worldX, hit.worldY, cam, vw, vh);
       // Direction is a vector, not a point: flip Y (world Y-up -> screen
       // Y-down) without translating.
@@ -1113,7 +1115,6 @@ export class Renderer {
       });
       this.effects.flashFighter(hit.fighterIndex, hit.strong || !!hit.landed);
       if (hit.landed) {
-        this.effects.markLaunch(hit.fighterIndex, 250 + hit.strength * 450);
         // Hit-pause: hold the picture briefly; heavier hits hold longer.
         this.freezeRemainingMs = Math.max(this.freezeRemainingMs, 40 + hit.strength * 60);
       }

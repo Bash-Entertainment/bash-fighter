@@ -8,7 +8,8 @@ import { makeInputFrame, type InputFrame, type Sim, type StateBuffer } from '@ba
 /** Rebuilds `sim` from `snapshotState` and replays the unacked inputs for
  * `slot` (-1 when spectating: no replay). Drops acked entries from
  * `history` in place. Other fighters get neutral input -- they are drawn
- * from snapshots, never from this sim. */
+ * from snapshots, never from this sim. `onReplayed` runs after each replayed
+ * tick. */
 export function reconcilePrediction(
   sim: Sim,
   snapshotState: StateBuffer,
@@ -16,6 +17,7 @@ export function reconcilePrediction(
   ackedTick: number,
   slot: number,
   numFighters: number,
+  onReplayed?: (inputTick: number) => void,
 ): void {
   sim.loadState(snapshotState);
   for (const tick of Array.from(history.keys())) {
@@ -27,5 +29,6 @@ export function reconcilePrediction(
   for (const tick of ticks) {
     inputs[slot] = history.get(tick) as InputFrame;
     sim.advance(inputs);
+    onReplayed?.(tick);
   }
 }

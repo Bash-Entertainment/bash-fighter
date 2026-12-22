@@ -11,11 +11,27 @@
 // that causes a duplicate/phantom sound during client-side prediction --
 // callers achieve that by only calling detect() with *confirmed* state
 // (see net-match.ts, which calls this from handleBinary on the
-// server snapshot, not from the per-tick local prediction advance()).
+// server snapshot). The one exception is a hit the local player lands,
+// which predicted-hits.ts detects early and pairs with its confirmation.
 import { fixed as fx, FighterStateId, type FighterSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
+import type { HitFeedbackPart } from '@bash-fighter/render';
+
+export interface HitEvent {
+  type: 'hit';
+  fighterIndex: number;
+  strength: number;
+  strong: boolean;
+  medium: boolean;
+  damage: number;
+  dirX: number;
+  dirY: number;
+  attackerIndex: number;
+  /** Set when online prediction splits one hit in two: 'impact' plays at once, 'launch' when the server confirms it. */
+  part?: HitFeedbackPart;
+}
 
 export type EffectEvent =
-  | { type: 'hit'; fighterIndex: number; strength: number; strong: boolean; medium: boolean; damage: number; dirX: number; dirY: number; attackerIndex: number }
+  | HitEvent
   | { type: 'block'; fighterIndex: number }
   | { type: 'eliminated'; fighterIndex: number }
   | { type: 'knockout'; fighterIndex: number }
@@ -75,7 +91,7 @@ function countAlive(snapshots: readonly FighterSnapshot[], numFighters: number):
  * produces the events that happened between them. Callers own dedup: for
  * a local per-tick loop, call every tick; for a server-confirmed stream,
  * call once per received snapshot with the last-confirmed and current
- * snapshot pair (never with predicted/rolled-back state). */
+ * snapshot pair (predicted state only via predicted-hits.ts). */
 export function detectFighterEvents(
   prev: readonly FighterSnapshot[],
   curr: readonly FighterSnapshot[],
