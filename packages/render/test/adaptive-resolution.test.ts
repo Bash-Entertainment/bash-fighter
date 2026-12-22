@@ -1,6 +1,6 @@
 // Regression tests for the frame-time-driven adaptive resolution
 // governor added 2026-09-21 (see wiki: Real Player Measurements
-// 2026-09-14 -- 82% of real sessions are touch, p95 71ms, and the
+// 2026-09-14 -- real phones run well over the frame budget, and the
 // static MAX_RESOLUTION clamp cannot help a phone still too slow at
 // resolution 2). Pure module, no DOM/Pixi -- see adaptive-resolution.ts.
 import { test } from 'node:test';

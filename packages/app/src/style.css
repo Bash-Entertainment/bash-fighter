@@ -2639,7 +2639,7 @@ body.end-screen-open #net-mode-line {
 
   /* The elimination overlay used to take 414px of a 493px-tall phone
      screen behind a near-opaque backdrop, so "keep watching this one play
-     out" was an empty offer -- and 71% of real sessions end at the
+     out" was an empty offer -- and many sessions end at the
      player's own elimination. On a phone it becomes a compact bottom
      sheet with the match still visible above it. */
   .match-overlay {

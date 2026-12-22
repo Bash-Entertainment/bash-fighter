@@ -315,8 +315,8 @@ export class Renderer {
   private readonly effects = new EffectsLayer();
   private lastFrameTimeMs: number | null = null;
   // Frame-time-driven adaptive resolution governor (2026-09-21, see
-  // wiki: Real Player Measurements 2026-09-14 -- 82% of real sessions
-  // are touch, p95 client frame time 71ms, and MAX_RESOLUTION's static
+  // wiki: Real Player Measurements 2026-09-14 -- real phones
+  // run well over the frame budget, and MAX_RESOLUTION's static
   // clamp to 2 cannot help a phone still too slow at resolution 2).
   // Constructed once `init()` knows this device's initial (already
   // clamped) resolution; null until then, and left null entirely if a
