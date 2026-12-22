@@ -69,4 +69,9 @@ export interface PendingSessionEnd {
   lastReport: SessionReportMessage | null;
   reconnectCount: number;
   requeuedAtJoin: boolean;
+  /** Wall-clock time (ms) and match tick captured when the seat disconnected,
+   *  so a session that expires out of its reconnect window isn't credited
+   *  with the 45s grace period. Dropped if the player resumes. */
+  leftAtMs?: number;
+  leftAtTick?: number;
 }

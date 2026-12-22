@@ -107,6 +107,43 @@ describe('validateCharacter: error cases', () => {
     assert.ok(errors.some((e) => e.message.includes('duplicate hitbox id')));
   });
 
+  it('rejects duplicate hitbox ids across different windows of the same move', () => {
+    const bad = clone();
+    const activeWindow = bad.moves[0]!.windows.find((w) => w.kind === 'active')!;
+    bad.moves[0]!.windows = [
+      ...bad.moves[0]!.windows,
+      {
+        kind: 'active',
+        duration: 2,
+        hitboxes: [{ ...activeWindow.hitboxes[0]! }],
+      },
+    ];
+    const errors = validateCharacter(bad);
+    assert.ok(errors.some((e) => e.message.includes('duplicate hitbox id within this move')));
+  });
+
+  it('rejects out-of-range angleIdx on a character hitbox (< 0 or >= 1024)', () => {
+    for (const badAngle of [-3, -1, 1024, 5000]) {
+      const bad = clone();
+      const activeWindow = bad.moves[0]!.windows.find((w) => w.kind === 'active')!;
+      activeWindow.hitboxes[0]!.angleIdx = badAngle;
+      const errors = validateCharacter(bad);
+      assert.ok(
+        errors.some((e) => e.path.endsWith('.angleIdx')),
+        `expected .angleIdx error for ${badAngle}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('accepts boundary angleIdx values 0 and 1023 on a character hitbox', () => {
+    for (const angle of [0, 1023]) {
+      const ok = clone();
+      const activeWindow = ok.moves[0]!.windows.find((w) => w.kind === 'active')!;
+      activeWindow.hitboxes[0]!.angleIdx = angle;
+      assert.deepEqual(validateCharacter(ok), []);
+    }
+  });
+
   it('rejects negative damage on a hitbox', () => {
     const bad = clone();
     const activeWindow = bad.moves[0]!.windows.find((w: { kind: string }) => w.kind === 'active') as unknown as
@@ -227,6 +264,18 @@ describe('validateItemSet: error cases', () => {
       );
     }
   });
+
+  it('rejects out-of-range angleIdx on an item (< 0 or >= 1024)', () => {
+    for (const badAngle of [-3, 5000]) {
+      const bad = JSON.parse(JSON.stringify(BASH_FIGHTER_ITEM_SET));
+      bad[0].angleIdx = badAngle;
+      const errors = validateItemSet(bad);
+      assert.ok(
+        errors.some((e) => e.path.endsWith('.angleIdx')),
+        `expected .angleIdx error for ${badAngle}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
 });
 
 describe('validateHazardConfig: the shipped hazard', () => {
@@ -254,6 +303,14 @@ describe('validateHazardConfig: the shipped hazard', () => {
           `expected path === ${field} for ${String(badVal)}, got ${JSON.stringify(errors)}`,
         );
       }
+    }
+  });
+
+  it('rejects out-of-range angleIdx on a hazard (< 0 or >= 1024)', () => {
+    for (const badAngle of [-3, 5000]) {
+      const bad = { ...BASH_FIGHTER_HAZARD, angleIdx: badAngle };
+      const errors = validateHazardConfig(bad);
+      assert.ok(errors.some((e) => e.path === 'angleIdx'));
     }
   });
 });
