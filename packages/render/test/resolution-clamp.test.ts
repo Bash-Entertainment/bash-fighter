@@ -3,8 +3,8 @@
 // Background: Pixi's Application defaults `resolution` to the raw
 // `window.devicePixelRatio` when unspecified. On desktop that's DPR 1-2,
 // fine, but production has seen DPR-3 phones -- exactly the devices
-// already struggling (82% of real sessions are touch, p95 client frame
-// time 71ms vs ~17ms desktop, per Real Player Measurements 2026-09-14).
+// already struggling to hold frame rate (see Real Player Measurements
+// 2026-09-14).
 // An unclamped DPR-3 canvas renders 9x the pixel-shader samples of DPR1
 // (3x3, because both canvas dimensions scale), not 3x -- a direct
 // fill-rate cost that got worse the moment camera zoom went up in
