@@ -19,6 +19,19 @@ export const DEFAULT_CAPACITY = 20;
  *  match is easier to read and has stakes a newcomer can feel. */
 export const FIRST_MATCH_FIGHTERS = 8;
 
+/** The rest of the newcomer matches: a step between the first match's 8
+ *  and the full 20. Two playtesters in a row lost track of themselves in
+ *  20-fighter crowds. 10 is also the most the HUD shows without its
+ *  sidebar. */
+export const NEWCOMER_FIGHTERS = 10;
+
+/** Seats in a match opened by a player with this many finished matches. */
+export function fightersFor(requeued: boolean, matchesPlayed: number | undefined, fullCapacity: number): number {
+  if (isFirstMatchJoin(requeued, matchesPlayed)) return Math.min(fullCapacity, FIRST_MATCH_FIGHTERS);
+  if (matchesPlayed !== undefined && matchesPlayed < NEWCOMER_TIMED_MATCHES) return Math.min(fullCapacity, NEWCOMER_FIGHTERS);
+  return fullCapacity;
+}
+
 /** True for a fresh visitor's first match (the client's matchesPlayed is 0,
  *  or absent on a non-requeued join). */
 export function isFirstMatchJoin(requeued: boolean, matchesPlayed?: number): boolean {
@@ -173,10 +186,17 @@ export class RoomManager {
     return undefined;
   }
 
-  private createMatch(requeued: boolean, firstMatch = false): Match {
+  /** Opens a match shaped for the player who triggered it. */
+  private createMatchFor(requeued: boolean, matchesPlayed?: number): Match {
+    const newcomer = matchesPlayed !== undefined && matchesPlayed < NEWCOMER_TIMED_MATCHES;
+    const capacity = MODE_ROTATION_DISABLED ? this.capacity : fightersFor(requeued, matchesPlayed, this.capacity);
+    const firstMatch = isFirstMatchJoin(requeued, matchesPlayed) && !MODE_ROTATION_DISABLED;
+    return this.createMatch(requeued && !newcomer, firstMatch, capacity);
+  }
+
+  private createMatch(requeued: boolean, firstMatch = false, capacity = this.capacity): Match {
     const matchNumber = this.nextId;
     const id = `m${this.nextId++}`;
-    const capacity = firstMatch ? Math.min(this.capacity, FIRST_MATCH_FIGHTERS) : this.capacity;
     const match = new Match(id, capacity, Math.min(this.minimum, capacity), this.makeEvents(id));
     // Mode rotation (2026-09-11, Timed Brawl launch, see
     // server/src/mode-rotation.ts): decided once per created match, not
@@ -242,14 +262,14 @@ export class RoomManager {
       if (existing && existing.phase === 'lobby') {
         match = existing;
       } else {
-        match = this.createMatch(requeued && !(matchesPlayed !== undefined && matchesPlayed < NEWCOMER_TIMED_MATCHES), isFirstMatchJoin(requeued, matchesPlayed) && !MODE_ROTATION_DISABLED);
+        match = this.createMatchFor(requeued, matchesPlayed);
         match.joinCode = joinCode;
         this.coded.set(joinCode, match);
         freshMatch = true;
       }
     } else {
       if (!this.filling || this.filling.phase !== 'lobby') {
-        match = this.createMatch(requeued && !(matchesPlayed !== undefined && matchesPlayed < NEWCOMER_TIMED_MATCHES), isFirstMatchJoin(requeued, matchesPlayed) && !MODE_ROTATION_DISABLED);
+        match = this.createMatchFor(requeued, matchesPlayed);
         this.filling = match;
         freshMatch = true;
       } else {
