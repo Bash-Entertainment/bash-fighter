@@ -529,6 +529,11 @@ export function computeRawCamera(
 // existing constant above -- it only ever overrides their *output* when
 // that output would be unreadably small, which is why desktop (already
 // well above the floor) is completely unaffected.
+/** Half-width of a fighter's rendered body in world units, used to keep the
+ *  local fighter completely inside the viewport rather than half-clipped at
+ *  the screen edge when fit-everyone framing is kept. */
+const LOCAL_FIGHTER_HALF_WIDTH = 16;
+
 function applyMinFighterSizeFloor(
   fitEveryone: CameraView,
   cfg: CameraConfig,
@@ -544,7 +549,17 @@ function applyMinFighterSizeFloor(
   const localCropped =
     !!localPlayerPos &&
     Math.abs(localPlayerPos.x - fitEveryone.centerX) > cfg.viewWidth / 2 / fitEveryone.scale;
-  if (fitEveryone.scale >= minSizeScale && !localCropped) return fitEveryone;
+  if (fitEveryone.scale >= minSizeScale && !localCropped) {
+    if (!localPlayerPos) return fitEveryone;
+    const halfViewWorldX = cfg.viewWidth / 2 / fitEveryone.scale;
+    const maxOffset = Math.max(0, halfViewWorldX - LOCAL_FIGHTER_HALF_WIDTH);
+    const dx = localPlayerPos.x - fitEveryone.centerX;
+    if (Math.abs(dx) <= maxOffset) return fitEveryone;
+    return {
+      ...fitEveryone,
+      centerX: localPlayerPos.x - Math.sign(dx) * maxOffset,
+    };
+  }
 
   const scale = Math.max(minSizeScale, fitEveryone.scale);
   let centerX: number;
