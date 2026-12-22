@@ -256,17 +256,24 @@ describe('Item hitbox geometry: items hit at the scale of a fighter body', () =>
   });
 
   for (const entry of ALL_CHARACTERS) {
-    it(`${entry.id}: bat and thrown brick connect body to body`, () => {
+    it(`${entry.id}: bat, thrown brick and bomb connect body to body`, () => {
       const bodyToBody = halfWidth(entry.character) * 2;
       assert.ok(useItemHits(ItemTypeId.BAT, bodyToBody, entry.character), 'bat');
       assert.ok(useItemHits(ItemTypeId.THROWN, bodyToBody, entry.character), 'brick');
+      assert.ok(useItemHits(ItemTypeId.BOMB, bodyToBody + CONTACT_MARGIN, entry.character), 'bomb');
     });
   }
 
-  it('bat and brick have a hit box within [0.5x, 3x] of the placeholder hurtbox width', () => {
+  it('bomb hits a fighter touching its blast box and not one beyond it', () => {
+    const edge = fx.toFloat(item(ItemTypeId.BOMB).hitWidth) / 2 + halfWidth(PLACEHOLDER);
+    assert.ok(useItemHits(ItemTypeId.BOMB, edge - CONTACT_MARGIN));
+    assert.equal(useItemHits(ItemTypeId.BOMB, edge + CONTACT_MARGIN), false);
+  });
+
+  it('every damaging item has a hit box within [0.5x, 3x] of the placeholder hurtbox width', () => {
     const unit = fx.toFloat(PLACEHOLDER.hurtboxWidth);
     for (const it of BASH_FIGHTER_ITEM_SET) {
-      if (it.kind === 'heal' || it.kind === 'explosive') continue;
+      if (it.kind === 'heal') continue;
       for (const field of ['hitWidth', 'hitHeight'] as const) {
         const ratio = fx.toFloat(it[field]) / unit;
         assert.ok(ratio >= 0.5 && ratio <= 3, `${it.name} ${field} ratio ${ratio.toFixed(3)} outside band: looks like a units mismatch.`);

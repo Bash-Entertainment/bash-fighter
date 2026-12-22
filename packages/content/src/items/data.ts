@@ -19,8 +19,8 @@
 // Sizes: fighters are 10-24 wide and 24-36 tall. The box fields are the
 // pickup area, kept small so an item is only taken by walking over it. The
 // hit fields match what packages/render/src/item-sprite.ts draws: the brick's
-// body, and the held bat from fist to the end of its glow (24 units in front
-// of the holder).
+// body, the held bat from fist to the end of its glow (24 units in front of
+// the holder), and the armed bomb's warning ring.
 //
 // Numbers are this project's own first-cut tuning (see the per-move table
 // in Combat Model wiki page for the scale they should feel consistent
@@ -71,8 +71,8 @@ export const BASH_FIGHTER_ITEM_SET: ItemSet = [
     kind: 'explosive',
     boxWidth: fx.fromFloat(4.0),
     boxHeight: fx.fromFloat(4.0),
-    hitWidth: fx.fromFloat(4.0),
-    hitHeight: fx.fromFloat(4.0),
+    hitWidth: fx.fromFloat(40.0),
+    hitHeight: fx.fromFloat(40.0),
     hitOffsetX: 0,
     damage: fx.fromInt(18),
     baseKnockback: fx.fromFloat(9.0),
