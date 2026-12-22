@@ -11,6 +11,7 @@ import { THE_SPIRE_ARENA } from './arenas/the-spire/data.ts';
 import { THE_FOUNDRY_ARENA } from './arenas/the-foundry/data.ts';
 import { THE_ATOLL_ARENA } from './arenas/the-atoll/data.ts';
 import { THE_QUARRY_ARENA } from './arenas/the-quarry/data.ts';
+import { THE_ROOFTOPS_ARENA } from './arenas/the-rooftops/data.ts';
 
 export interface ArenaEntry {
   /** Stable wire/storage identifier -- never the display name. Sent to
@@ -31,6 +32,7 @@ export const ALL_ARENAS: readonly ArenaEntry[] = [
   { id: 'the-foundry', arena: THE_FOUNDRY_ARENA },
   { id: 'the-atoll', arena: THE_ATOLL_ARENA },
   { id: 'the-quarry', arena: THE_QUARRY_ARENA },
+  { id: 'the-rooftops', arena: THE_ROOFTOPS_ARENA },
 ];
 
 /** Resolves a wire-supplied arena id to its ArenaData, falling back to the
@@ -62,9 +64,9 @@ export function pickArenaId(seed: number): string {
 }
 
 /** Stages a player's first match is drawn from (2026-12-12 experiment):
- * the two where first-match players most often stayed to the end
- * (32% vs 16-29% elsewhere, 351 sessions since 11-14). Later matches use
- * every stage. Empty the list to go back to pickArenaId for all. */
+ * the two where first-match players most often stayed to the end.
+ * Later matches use every stage. Empty the list to go back to
+ * pickArenaId for all. */
 export const FIRST_MATCH_ARENA_IDS: readonly string[] = ['the-spire', 'battle-royale-20'];
 
 export function pickFirstMatchArenaId(seed: number): string {
