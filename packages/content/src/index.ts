@@ -25,6 +25,7 @@ export { THE_UNDERCROFT_ARENA } from './arenas/the-undercroft/data.ts';
 export { THE_SPIRE_ARENA } from './arenas/the-spire/data.ts';
 export {
   ALL_ARENAS,
+  ROTATION_ARENA_IDS,
   DEFAULT_ARENA_ID,
   resolveArenaId,
   isKnownArenaId,

@@ -1,10 +1,10 @@
 // First-match stage pool (2026-12-12 experiment): a player's first match
-// is drawn only from FIRST_MATCH_ARENA_IDS; later matches use every stage.
+// is drawn only from FIRST_MATCH_ARENA_IDS; later matches use every stage in the rotation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RoomManager } from '../src/rooms.ts';
 import type { MatchEvents } from '../src/match.ts';
-import { ALL_ARENAS, FIRST_MATCH_ARENA_IDS } from '@bash-fighter/content/src/index.ts';
+import { ALL_ARENAS, FIRST_MATCH_ARENA_IDS, ROTATION_ARENA_IDS } from '@bash-fighter/content/src/index.ts';
 
 function noopEvents(): MatchEvents {
   return { onStart: () => {}, onSnapshot: () => {}, onEliminated: () => {}, onMatchEnd: () => {}, onSeatGraceExpired: () => {} };
@@ -33,6 +33,6 @@ test('a first match only ever lands on a first-match stage', () => {
   assert.equal(seen.size, FIRST_MATCH_ARENA_IDS.length);
 });
 
-test('later matches still use every stage', () => {
-  assert.equal(stagesFor(false).size, ALL_ARENAS.length);
+test('later matches use every stage in the rotation and no other', () => {
+  assert.deepEqual([...stagesFor(false)].sort(), [...ROTATION_ARENA_IDS].sort());
 });
