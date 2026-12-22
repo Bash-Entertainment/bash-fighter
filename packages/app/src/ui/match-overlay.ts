@@ -16,8 +16,8 @@ export interface MatchOverlayAction {
   kind?: 'primary' | 'plain';
   /** When set, this action fires on its own after this many seconds and
    * its label counts down so the player can see it coming. Added
-   * 2026-09-19: 71% of real sessions end at the player's own
-   * elimination, median in-match time 31s, while the button that would
+   * 2026-09-19: many sessions end at the player's own
+   * elimination, while the button that would
    * have given them another match sat there unpressed. Any other action
    * on the overlay cancels the countdown. */
   autoAfterSec?: number;

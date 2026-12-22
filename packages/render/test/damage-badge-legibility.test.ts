@@ -334,7 +334,7 @@ test('a staggered badge gets a leader line back to its own head, a settled one d
 
 // 2026-09-19, measured at 256 CSS px: the local damage percent, the biggest
 // number on screen, was drawn under the touch movement stick -- i.e. under
-// the player's left thumb on the platform 82% of real sessions use.
+// the player's left thumb on a touch device.
 test('the local damage readout clears whatever covers the bottom-left corner', () => {
   const view = { width: 390, height: 844 };
   const base = computeLocalDamageReadout(46, view);
