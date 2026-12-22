@@ -275,6 +275,10 @@ export class TouchControls {
       } catch {
         // Ignored -- capture is a nice-to-have, not a requirement.
       }
+      if (this.stickPointer && this.stickPointer.pointerId !== e.pointerId) {
+        this.stickNub.style.transform = 'translate(0, 0)';
+        this.source.setStick(0, 0);
+      }
       this.stickPointer = { pointerId: e.pointerId, originX: e.clientX, originY: e.clientY };
       this.updateActiveCount();
     };

@@ -33,11 +33,24 @@ html, body {
   position: relative;
   width: 100vw;
   height: 100vh;
+  /* Fast thumb taps must not highlight text, open the iOS callout or
+     double-tap zoom the page (playtest report, 2026-12-22). */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+#app :is(input, textarea) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 #canvas-root {
   position: absolute;
   inset: 0;
+  /* Two thumbs on the stage are play, not a pinch. */
+  touch-action: none;
 }
 
 /* Reserve the dense HUD's sidebar width so the game world is never
@@ -2639,7 +2652,7 @@ body.end-screen-open #net-mode-line {
 
   /* The elimination overlay used to take 414px of a 493px-tall phone
      screen behind a near-opaque backdrop, so "keep watching this one play
-     out" was an empty offer -- and 71% of real sessions end at the
+     out" was an empty offer -- and many sessions end at the
      player's own elimination. On a phone it becomes a compact bottom
      sheet with the match still visible above it. */
   .match-overlay {

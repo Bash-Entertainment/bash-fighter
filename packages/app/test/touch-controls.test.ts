@@ -337,6 +337,24 @@ test('a new finger on the stick takes it over when the old finger\'s release nev
   }
 });
 
+test('a new finger taking over the stick resets it to neutral (0, 0) at touchdown before moving', async () => {
+  const dom = installFakeDom();
+  try {
+    const TouchControls = await loadTouchControls();
+    const tc = new TouchControls(new FakeElement() as unknown as HTMLElement);
+    const stickBase = (tc as unknown as { stickBase: FakeElement }).stickBase;
+    const stickNub = (tc as unknown as { stickNub: FakeElement }).stickNub;
+
+    pressStickRight(tc, stickBase, 53);
+    // Finger 54 lands while finger 53 is still tracked, without moving yet.
+    firePointer(stickBase, 'pointerdown', { pointerId: 54, clientX: 50, clientY: 50 });
+    assertStickNeutral(tc, 'takeover touchdown must immediately clear the previous finger direction');
+    assert.equal(stickNub.style.transform, 'translate(0, 0)', 'takeover touchdown must reset the nub visual transform');
+  } finally {
+    dom.restore();
+  }
+});
+
 test('lostpointercapture on the stick releases it', async () => {
   const dom = installFakeDom();
   try {
