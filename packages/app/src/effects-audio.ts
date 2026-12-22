@@ -102,7 +102,7 @@ export class EffectsAudioBridge {
       } else if (ev.type === 'itemPickup') {
         this.audio.playItemPickup(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'itemUse') {
-        this.audio.playItemUse();
+        this.audio.playItemUse(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'jump') {
         this.audio.playJump(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'finalTwo') {
