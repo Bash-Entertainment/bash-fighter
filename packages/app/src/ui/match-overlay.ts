@@ -174,12 +174,13 @@ export class MatchOverlay {
     winnerSlot: number | null,
     localSlot: number | null | undefined,
     nameFor?: (slot: number) => string,
+    note = '',
   ): void {
     const already = this.messageEl.dataset.winnerAnnounced === String(winnerSlot);
     if (already) return;
     const line = winnerAnnouncementLine(winnerSlot, localSlot, nameFor);
     const base = messageAfterMatchEnd(this.messageEl.textContent ?? '');
-    this.messageEl.textContent = `${base} ${line}`.trim();
+    this.messageEl.textContent = `${base} ${line} ${note}`.trim();
     this.messageEl.dataset.winnerAnnounced = String(winnerSlot);
     // Once the match has genuinely ended there is nothing left to spectate,
     // so a "Keep spectating" action would dismiss the overlay into a frozen
