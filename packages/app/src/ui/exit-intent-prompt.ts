@@ -1,4 +1,4 @@
-import { EXIT_INTENT_MIN_MATCH_AGE_SEC, EXIT_INTENT_SHOWN_KEY, shouldShowExitIntent } from '../exit-intent.ts';
+import { EXIT_INTENT_MIN_MATCH_AGE_SEC, EXIT_INTENT_SHOWN_KEY, shouldShowExitIntent, stayTitle, type MatchStanding } from '../exit-intent.ts';
 import { settleLeavePrompt } from '../leave-prompt.ts';
 import { mountQuickRating } from './quick-rating.ts';
 
@@ -9,6 +9,7 @@ export interface ExitIntentDeps {
   matchAgeSec: () => number;
   matchIndex: () => number;
   isTouchActive: () => boolean;
+  standing?: () => MatchStanding | null;
 }
 
 function wasShown(): boolean {
@@ -60,7 +61,9 @@ export function installExitIntentPrompt(deps: ExitIntentDeps): void {
   });
 }
 
-function mount(deps: ExitIntentDeps, title: string, trigger: string): void {
+function mount(deps: ExitIntentDeps, fallbackTitle: string, trigger: string): void {
+  const stay = stayTitle(deps.matchIndex(), deps.standing?.() ?? null);
+  const title = stay ?? fallbackTitle;
   const root = document.createElement('div');
   root.id = 'exit-intent';
   root.className = 'exit-intent';
@@ -71,11 +74,17 @@ function mount(deps: ExitIntentDeps, title: string, trigger: string): void {
     `  <span class="exit-intent-title">${title}</span>`,
     '  <button type="button" class="exit-intent-close" aria-label="Dismiss">\u00d7</button>',
     '</div>',
+    stay ? '<button type="button" class="exit-intent-stay">Keep playing</button>' : '',
     '<div class="exit-intent-body"></div>',
   ].join('');
   document.body.appendChild(root);
+  const stayButton = root.querySelector('.exit-intent-stay') as HTMLButtonElement | null;
+  stayButton?.addEventListener('click', () => {
+    stayButton.blur();
+    root.remove();
+  });
   mountQuickRating(root.querySelector('.exit-intent-body') as HTMLElement, {
-    extra: () => ({ trigger, matchAgeSec: deps.matchAgeSec(), matchIndex: deps.matchIndex() }),
+    extra: () => ({ trigger, matchAgeSec: deps.matchAgeSec(), matchIndex: deps.matchIndex(), stayPrompt: stay !== null }),
     isTouchActive: deps.isTouchActive,
     onDone: () => {
       settleLeavePrompt();

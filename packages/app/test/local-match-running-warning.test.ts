@@ -65,11 +65,16 @@ for (const name of ['Move reference', 'Controls'] as const) {
 }
 
 // main.ts starts the whole game on import, so keep a small supplementary
-// wiring check for both entry points; panel behavior is exercised above.
+// source-level wiring check for both entry points (in-match buttons and
+// keyboard shortcuts); panel behavior is exercised above.
 test('buttons and keyboard shortcuts only flag local matches', () => {
-  const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-  assert.match(main, /inMatchMovesButton\.addEventListener\('click', \(\) => movesPanel\.show\(undefined, Boolean\(match && !netMatch\)\)\)/);
-  assert.match(main, /inMatchSettingsButton\.addEventListener\('click', \(\) => settingsPanel\.show\(Boolean\(match && !netMatch\)\)\)/);
-  assert.match(main, /else movesPanel\.show\(undefined, Boolean\(match && !netMatch\)\)/);
-  assert.match(main, /else settingsPanel\.show\(Boolean\(match && !netMatch\)\)/);
+  const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const main = read('../src/main.ts');
+  const shortcuts = read('../src/flow/shortcuts.ts');
+  const session = read('../src/flow/match-session.ts');
+  assert.match(session, /isLocalMatchRunning\(\): boolean \{\s*return Boolean\(this\.match && !this\.netMatch\);/);
+  assert.match(main, /const openMoves = \(\): void => movesPanel\.show\(undefined, session\.isLocalMatchRunning\(\)\);/);
+  assert.match(main, /const openSettings = \(\): void => settingsPanel\.show\(session\.isLocalMatchRunning\(\)\);/);
+  assert.match(shortcuts, /else movesPanel\.show\(undefined, session\.isLocalMatchRunning\(\)\)/);
+  assert.match(shortcuts, /else settingsPanel\.show\(session\.isLocalMatchRunning\(\)\)/);
 });

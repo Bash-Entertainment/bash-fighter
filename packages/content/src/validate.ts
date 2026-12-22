@@ -12,7 +12,15 @@ export interface ValidationError {
 }
 
 function isFinitePositive(n: number): boolean {
-  return Number.isFinite(n) && n > 0;
+  return isFinitePositiveInt(n);
+}
+
+function isFinitePositiveInt(n: number): boolean {
+  return Number.isInteger(n) && n > 0;
+}
+
+function isFiniteNonNegativeInt(n: number): boolean {
+  return Number.isInteger(n) && n >= 0;
 }
 
 function validateWindow(w: FrameWindow, movePath: string, index: number, errors: ValidationError[]): void {
@@ -35,17 +43,32 @@ function validateWindow(w: FrameWindow, movePath: string, index: number, errors:
       errors.push({ path: hbPath + '.id', message: 'duplicate hitbox id within this move: ' + hb.id });
     }
     seenIds.add(hb.id);
-    if (hb.width <= 0 || hb.height <= 0) {
-      errors.push({ path: hbPath, message: 'hitbox width/height must be > 0' });
+    if (!Number.isInteger(hb.offsetX)) {
+      errors.push({ path: hbPath + '.offsetX', message: 'offsetX must be a finite integer, got ' + hb.offsetX });
     }
-    if (hb.damage < 0) {
-      errors.push({ path: hbPath + '.damage', message: 'damage must be >= 0' });
+    if (!Number.isInteger(hb.offsetY)) {
+      errors.push({ path: hbPath + '.offsetY', message: 'offsetY must be a finite integer, got ' + hb.offsetY });
     }
-    if (hb.baseKnockback < 0 || hb.knockbackGrowth < 0) {
-      errors.push({ path: hbPath, message: 'baseKnockback/knockbackGrowth must be >= 0' });
+    if (!isFinitePositiveInt(hb.width)) {
+      errors.push({ path: hbPath + '.width', message: 'hitbox width must be a finite integer > 0, got ' + hb.width });
+    }
+    if (!isFinitePositiveInt(hb.height)) {
+      errors.push({ path: hbPath + '.height', message: 'hitbox height must be a finite integer > 0, got ' + hb.height });
+    }
+    if (!isFiniteNonNegativeInt(hb.damage)) {
+      errors.push({ path: hbPath + '.damage', message: 'damage must be >= 0 (finite integer), got ' + hb.damage });
+    }
+    if (!isFiniteNonNegativeInt(hb.baseKnockback)) {
+      errors.push({ path: hbPath + '.baseKnockback', message: 'baseKnockback must be a finite integer >= 0, got ' + hb.baseKnockback });
+    }
+    if (!isFiniteNonNegativeInt(hb.knockbackGrowth)) {
+      errors.push({ path: hbPath + '.knockbackGrowth', message: 'knockbackGrowth must be a finite integer >= 0, got ' + hb.knockbackGrowth });
     }
     if (!Number.isInteger(hb.angleIdx)) {
       errors.push({ path: hbPath + '.angleIdx', message: 'angleIdx must be an integer LUT index' });
+    }
+    if (!isFiniteNonNegativeInt(hb.priority)) {
+      errors.push({ path: hbPath + '.priority', message: 'priority must be a finite integer >= 0, got ' + hb.priority });
     }
   }
 }
@@ -110,6 +133,18 @@ export function validateArena(arena: ArenaData): ValidationError[] {
     if (p.minX >= p.maxX) {
       errors.push({ path, message: 'platform minX must be < maxX' });
     }
+    if (!Number.isInteger(p.minX)) {
+      errors.push({ path: `${path}.minX`, message: 'platform minX must be a finite integer, got ' + p.minX });
+    }
+    if (!Number.isInteger(p.maxX)) {
+      errors.push({ path: `${path}.maxX`, message: 'platform maxX must be a finite integer, got ' + p.maxX });
+    }
+    if (!Number.isInteger(p.y)) {
+      errors.push({ path: `${path}.y`, message: 'platform y must be a finite integer, got ' + p.y });
+    }
+    if (p.kind !== undefined && p.kind !== 'solid' && p.kind !== 'pass-through') {
+      errors.push({ path: `${path}.kind`, message: `unknown platform kind: ${String(p.kind)}` });
+    }
   });
   if (arena.blastMinX >= arena.blastMaxX) {
     errors.push({ path: 'blastMinX/blastMaxX', message: 'blastMinX must be < blastMaxX' });
@@ -117,18 +152,64 @@ export function validateArena(arena: ArenaData): ValidationError[] {
   if (arena.blastMinY >= arena.blastMaxY) {
     errors.push({ path: 'blastMinY/blastMaxY', message: 'blastMinY must be < blastMaxY' });
   }
-  for (const p of arena.platforms) {
+  if (!Number.isInteger(arena.blastMinX)) {
+    errors.push({ path: 'blastMinX', message: 'blastMinX must be a finite integer, got ' + arena.blastMinX });
+  }
+  if (!Number.isInteger(arena.blastMaxX)) {
+    errors.push({ path: 'blastMaxX', message: 'blastMaxX must be a finite integer, got ' + arena.blastMaxX });
+  }
+  if (!Number.isInteger(arena.blastMinY)) {
+    errors.push({ path: 'blastMinY', message: 'blastMinY must be a finite integer, got ' + arena.blastMinY });
+  }
+  if (!Number.isInteger(arena.blastMaxY)) {
+    errors.push({ path: 'blastMaxY', message: 'blastMaxY must be a finite integer, got ' + arena.blastMaxY });
+  }
+  arena.platforms.forEach((p, i) => {
     const withinX = p.minX >= arena.blastMinX && p.maxX <= arena.blastMaxX;
     const withinY = p.y >= arena.blastMinY && p.y <= arena.blastMaxY;
     if (!withinX || !withinY) {
-      errors.push({ path: 'platforms', message: 'a platform lies outside the blast zone rectangle' });
+      const axes = [...(!withinX ? ['x'] : []), ...(!withinY ? ['y'] : [])].join(' and ');
+      errors.push({
+        path: `platforms[${i}]`,
+        message: `platform lies outside the blast zone rectangle (${axes} range)`,
+      });
     }
-  }
+  });
+  (arena.walls ?? []).forEach((w, i) => {
+    const path = `walls[${i}]`;
+    if (!Number.isInteger(w.x)) {
+      errors.push({ path: `${path}.x`, message: 'wall x must be a finite integer, got ' + w.x });
+    }
+    if (!Number.isInteger(w.minY)) {
+      errors.push({ path: `${path}.minY`, message: 'wall minY must be a finite integer, got ' + w.minY });
+    }
+    if (!Number.isInteger(w.maxY)) {
+      errors.push({ path: `${path}.maxY`, message: 'wall maxY must be a finite integer, got ' + w.maxY });
+    }
+    if (w.minY >= w.maxY) {
+      errors.push({ path: `${path}.maxY`, message: 'wall minY must be < maxY' });
+    }
+    if (!(w.x >= arena.blastMinX && w.x <= arena.blastMaxX)) {
+      errors.push({ path: `${path}.x`, message: 'wall lies outside the blast zone rectangle' });
+    }
+    if (!(w.minY >= arena.blastMinY)) {
+      errors.push({ path: `${path}.minY`, message: 'wall lies outside the blast zone rectangle' });
+    }
+    if (!(w.maxY <= arena.blastMaxY)) {
+      errors.push({ path: `${path}.maxY`, message: 'wall lies outside the blast zone rectangle' });
+    }
+  });
   if (arena.spawnPoints.length === 0) {
     errors.push({ path: 'spawnPoints', message: 'arena must define at least one spawn point' });
   }
   arena.spawnPoints.forEach((sp, i) => {
     const path = `spawnPoints[${i}]`;
+    if (!Number.isInteger(sp.x)) {
+      errors.push({ path, message: 'spawn point x must be a finite integer, got ' + sp.x });
+    }
+    if (!Number.isInteger(sp.y)) {
+      errors.push({ path, message: 'spawn point y must be a finite integer, got ' + sp.y });
+    }
     if (sp.x < arena.blastMinX || sp.x > arena.blastMaxX || sp.y < arena.blastMinY || sp.y > arena.blastMaxY) {
       errors.push({ path, message: 'spawn point lies outside the blast zone rectangle' });
     }
@@ -151,26 +232,32 @@ function validateItemType(item: ItemTypeDef, errors: ValidationError[]): void {
   if (!item.name || item.name.trim().length === 0) {
     errors.push({ path: path + '.name', message: 'item name must be non-empty' });
   }
-  if (item.boxWidth <= 0 || item.boxHeight <= 0) {
-    errors.push({ path, message: 'boxWidth/boxHeight must be > 0' });
+  if (!isFinitePositiveInt(item.boxWidth)) {
+    errors.push({ path: path + '.boxWidth', message: 'boxWidth must be a finite integer > 0, got ' + item.boxWidth });
   }
-  if (item.damage < 0) {
-    errors.push({ path: path + '.damage', message: 'damage must be >= 0' });
+  if (!isFinitePositiveInt(item.boxHeight)) {
+    errors.push({ path: path + '.boxHeight', message: 'boxHeight must be a finite integer > 0, got ' + item.boxHeight });
   }
-  if (item.baseKnockback < 0 || item.knockbackGrowth < 0) {
-    errors.push({ path, message: 'baseKnockback/knockbackGrowth must be >= 0' });
+  if (!isFiniteNonNegativeInt(item.damage)) {
+    errors.push({ path: path + '.damage', message: 'damage must be >= 0 (finite integer), got ' + item.damage });
+  }
+  if (!isFiniteNonNegativeInt(item.baseKnockback)) {
+    errors.push({ path: path + '.baseKnockback', message: 'baseKnockback must be a finite integer >= 0, got ' + item.baseKnockback });
+  }
+  if (!isFiniteNonNegativeInt(item.knockbackGrowth)) {
+    errors.push({ path: path + '.knockbackGrowth', message: 'knockbackGrowth must be a finite integer >= 0, got ' + item.knockbackGrowth });
   }
   if (!Number.isInteger(item.angleIdx)) {
     errors.push({ path: path + '.angleIdx', message: 'angleIdx must be an integer LUT index' });
   }
-  if (item.kind === 'thrown' && item.projectileSpeed <= 0) {
-    errors.push({ path: path + '.projectileSpeed', message: 'thrown items need projectileSpeed > 0' });
+  if (item.kind === 'thrown' && !isFinitePositiveInt(item.projectileSpeed)) {
+    errors.push({ path: path + '.projectileSpeed', message: 'thrown items need finite integer projectileSpeed > 0, got ' + item.projectileSpeed });
   }
-  if (item.kind === 'explosive' && item.fuseTicks < 1) {
-    errors.push({ path: path + '.fuseTicks', message: 'explosive items need fuseTicks >= 1' });
+  if (item.kind === 'explosive' && !isFinitePositiveInt(item.fuseTicks)) {
+    errors.push({ path: path + '.fuseTicks', message: 'explosive items need fuseTicks to be a finite integer >= 1, got ' + item.fuseTicks });
   }
-  if (item.kind === 'heal' && item.healAmount <= 0) {
-    errors.push({ path: path + '.healAmount', message: 'heal items need healAmount > 0' });
+  if (item.kind === 'heal' && !isFinitePositiveInt(item.healAmount)) {
+    errors.push({ path: path + '.healAmount', message: 'heal items need finite integer healAmount > 0, got ' + item.healAmount });
   }
   if (!Number.isInteger(item.despawnTicks) || item.despawnTicks < 1) {
     errors.push({ path: path + '.despawnTicks', message: 'despawnTicks must be a positive integer' });
@@ -216,14 +303,20 @@ export function validateHazardConfig(hazard: HazardConfig): ValidationError[] {
       message: 'need 0 < spawnIntervalMinTicks <= spawnIntervalMaxTicks',
     });
   }
-  if (hazard.boxWidth <= 0 || hazard.boxHeight <= 0) {
-    errors.push({ path: 'boxWidth/boxHeight', message: 'must be > 0' });
+  if (!isFinitePositiveInt(hazard.boxWidth)) {
+    errors.push({ path: 'boxWidth', message: 'must be a finite integer > 0, got ' + hazard.boxWidth });
   }
-  if (hazard.damage < 0) {
-    errors.push({ path: 'damage', message: 'must be >= 0' });
+  if (!isFinitePositiveInt(hazard.boxHeight)) {
+    errors.push({ path: 'boxHeight', message: 'must be a finite integer > 0, got ' + hazard.boxHeight });
   }
-  if (hazard.baseKnockback < 0 || hazard.knockbackGrowth < 0) {
-    errors.push({ path: 'baseKnockback/knockbackGrowth', message: 'must be >= 0' });
+  if (!isFiniteNonNegativeInt(hazard.damage)) {
+    errors.push({ path: 'damage', message: 'must be >= 0 (finite integer), got ' + hazard.damage });
+  }
+  if (!isFiniteNonNegativeInt(hazard.baseKnockback)) {
+    errors.push({ path: 'baseKnockback', message: 'must be a finite integer >= 0, got ' + hazard.baseKnockback });
+  }
+  if (!isFiniteNonNegativeInt(hazard.knockbackGrowth)) {
+    errors.push({ path: 'knockbackGrowth', message: 'must be a finite integer >= 0, got ' + hazard.knockbackGrowth });
   }
   if (!Number.isInteger(hazard.angleIdx)) {
     errors.push({ path: 'angleIdx', message: 'must be an integer LUT index' });

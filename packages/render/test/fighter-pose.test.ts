@@ -119,6 +119,23 @@ test('attack pose facing flips the sign of lean/limb angle', () => {
   assert.equal(right.limbAngle, -left.limbAngle);
 });
 
+test('special pose reads heavier than a tilt: deeper charge, longer lunge, slumped recovery', () => {
+  // Placeholder Haymaker: startup 0-13, active 14-17, endlag 18-43.
+  const special = (moveFrame: number) =>
+    computePose(baseInput({ state: FighterStateId.ATTACK, moveId: MoveId.SPECIAL, moveFrame }));
+  const tilt = (moveFrame: number) =>
+    computePose(baseInput({ state: FighterStateId.ATTACK, moveId: MoveId.FTILT, moveFrame }));
+  const tiltMove = character.moves.find((m) => m.id === MoveId.FTILT)!;
+  const tiltStartupEnd = tiltMove.windows[0]!.duration - 1;
+
+  assert.ok(Math.abs(special(13).bodyLean) > Math.abs(tilt(tiltStartupEnd).bodyLean), 'deeper charge');
+  assert.ok(special(13).bodyScaleY < 1, 'squashes while charging');
+  assert.ok(special(15).limbExtend > 1, 'over-extends while the hitbox is live');
+  assert.ok(special(17).limbExtend > tilt(tiltStartupEnd + 1).limbExtend);
+  assert.ok(special(30).bodyScaleY < 1, 'still slumped mid-endlag');
+  assert.deepEqual(special(43).limbExtend, 0, 'settles to neutral at the last endlag frame');
+});
+
 test('unknown moveId or out-of-range moveFrame falls back to neutral pose', () => {
   const badMove = computePose(baseInput({ state: FighterStateId.ATTACK, moveId: 999, moveFrame: 0 }));
   assert.deepEqual(badMove, NEUTRAL_POSE);

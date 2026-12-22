@@ -13,6 +13,7 @@ import { drawAnchorSilhouette } from './fighter-shape-anchor.ts';
 import { drawZephyrSilhouette } from './fighter-shape-zephyr.ts';
 import { drawWispSilhouette } from './fighter-shape-wisp.ts';
 import { drawPlaceholderSilhouette } from './fighter-shape-placeholder.ts';
+import { drawLancerSilhouette } from './fighter-shape-lancer.ts';
 
 export function drawSilhouetteForCharacter(
   g: Graphics,
@@ -35,6 +36,8 @@ export function drawSilhouetteForCharacter(
     drawZephyrSilhouette(g, tint, facing, pose);
   } else if (characterName === 'Wisp') {
     drawWispSilhouette(g, tint, facing, pose);
+  } else if (characterName === 'Lancer') {
+    drawLancerSilhouette(g, tint, facing, pose);
   } else {
     drawPlaceholderSilhouette(g, tint, facing, pose);
   }

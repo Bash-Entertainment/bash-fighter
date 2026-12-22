@@ -81,6 +81,27 @@ export interface CameraConfig {
 // determinism.
 let cameraReducedMotion = false;
 let smoothedView: CameraView | null = null;
+let smoothedScaleFloor: number | null = null;
+/** The widest zoom the camera may use is derived every frame from how many
+ * fighters are alive and how far apart they stand, so it jumps whenever
+ * someone is knocked out, respawns or gets launched. In production that
+ * floor was the binding zoom on ~80% of frames, which turned every such
+ * event straight into a zoom pump the follow damping never saw. It is
+ * eased like the view: pulling back is fairly quick, so a spreading crowd
+ * is rarely cropped, and pushing back in is slow. Measured with
+ * scripts/camera-motion-metrics.mjs. */
+const FLOOR_ZOOM_OUT_TAU_MS = 200;
+const FLOOR_ZOOM_IN_TAU_MS = 2000;
+
+function easeScaleFloor(target: number, dtMs: number): number {
+  if (smoothedScaleFloor === null) {
+    smoothedScaleFloor = target;
+    return target;
+  }
+  const tau = target < smoothedScaleFloor ? FLOOR_ZOOM_OUT_TAU_MS : FLOOR_ZOOM_IN_TAU_MS;
+  smoothedScaleFloor += (target - smoothedScaleFloor) * (1 - Math.exp(-dtMs / tau));
+  return smoothedScaleFloor;
+}
 
 
 /** Time constants for the camera's follow damping, in milliseconds: the
@@ -100,18 +121,23 @@ let smoothedView: CameraView | null = null;
 // fighter is anchored (0.35 puts the ground ~65% down the screen); also the
 // lowest the followed local fighter may sit when a clamp pushes the view.
 const GROUND_BIAS = 0.35;
-const FOLLOW_TAU_MS = 90;
-const REDUCED_MOTION_TAU_MS = 260;
+const FOLLOW_TAU_MS = 300;
+const REDUCED_MOTION_TAU_MS = 500;
 /** A jump this large (in fractions of the view) is a cut, not a move: a
  * new match, a stage change or a spectator switching whom they watch.
  * Easing across it would look like a long, wrong slide. */
 const SNAP_DISTANCE_VIEWS = 1.5;
+/** Tau while following the local fighter at a zoom that cannot fit everyone:
+ * they are the whole subject then, so the view must not trail a fast launch
+ * off the edge of a narrow screen. */
+const LOCAL_FOLLOW_TAU_MS = 100;
 
 /** Forget where the camera was, so the next frame starts exactly on its
  * target instead of gliding in from a stale position. Call this whenever
  * the thing being watched changes discontinuously. */
 export function resetCameraSmoothing(): void {
   smoothedView = null;
+  smoothedScaleFloor = null;
 }
 
 export function setCameraReducedMotion(reduced: boolean): void {
@@ -120,6 +146,7 @@ export function setCameraReducedMotion(reduced: boolean): void {
   // fresh from wherever the camera actually is, rather than blending
   // from a stale, possibly far-away point.
   smoothedView = null;
+  smoothedScaleFloor = null;
 }
 
 export function isCameraReducedMotion(): boolean {
@@ -146,7 +173,11 @@ export function computeCamera(
   // (what the reduced-motion damping used to use) makes the camera crawl
   // on a slow phone, which is exactly the device that can least afford
   // a camera lagging behind the fight.
-  const tau = cameraReducedMotion ? REDUCED_MOTION_TAU_MS : FOLLOW_TAU_MS;
+  const tau = cameraReducedMotion
+    ? REDUCED_MOTION_TAU_MS
+    : raw.minSizeFollow
+      ? LOCAL_FOLLOW_TAU_MS
+      : FOLLOW_TAU_MS;
   const dt = Math.max(0, Math.min(250, dtMs));
   const t = 1 - Math.exp(-dt / tau);
   const jumpX = Math.abs(raw.centerX - smoothedView.centerX) * raw.scale;
@@ -156,6 +187,7 @@ export function computeCamera(
     jumpY > cfg.viewHeight * SNAP_DISTANCE_VIEWS
   ) {
     smoothedView = raw;
+    smoothedScaleFloor = null;
     return raw;
   }
   smoothedView = containFighters(
@@ -167,6 +199,7 @@ export function computeCamera(
     positions,
     cfg,
     raw.minSizeFollow ? (cfg.minFighterPx ?? MIN_FIGHTER_PX) / FIGHTER_WORLD_HEIGHT : undefined,
+    dt,
   );
   return raw.minSizeFollow ? { ...smoothedView, minSizeFollow: true } : smoothedView;
 }
@@ -197,7 +230,8 @@ function containFighters(
    * exactly the framing the floor exists to override -- which would make
    * the floor flicker in and out as soon as damping kicks in one frame
    * after the initial snap. */
-  minSizeFloorScale?: number,
+  minSizeFloorScale: number | undefined,
+  dtMs: number,
 ): CameraView {
   if (positions.length === 0) return eased;
   const halfW = cfg.viewWidth / 2;
@@ -246,7 +280,7 @@ function containFighters(
   const arenaSpanX = Math.max(1, cfg.arena.maxX - cfg.arena.minX);
   const arenaSpanY = Math.max(1, cfg.arena.maxY - cfg.arena.minY);
   const arenaFitScale = Math.min(cfg.viewWidth / arenaSpanX, cfg.viewHeight / arenaSpanY);
-  const scaleFloor = Math.max(Math.min(cfg.minScale, arenaFitScale), minSizeFloorScale ?? 0);
+  const scaleFloor = Math.max(easeScaleFloor(Math.min(cfg.minScale, arenaFitScale), dtMs), minSizeFloorScale ?? 0);
   const scale = Math.max(
     scaleFloor,
     Math.min(
@@ -502,9 +536,17 @@ function applyMinFighterSizeFloor(
   localPlayerPos?: { x: number; y: number } | null,
 ): CameraView {
   const minSizeScale = (cfg.minFighterPx ?? MIN_FIGHTER_PX) / FIGHTER_WORLD_HEIGHT;
-  if (positions.length === 0 || fitEveryone.scale >= minSizeScale) return fitEveryone;
+  if (positions.length === 0) return fitEveryone;
+  // The fit-everyone scale is also floored by the arena footprint, so it can
+  // sit above the legibility minimum yet still be too tight to hold every
+  // fighter (a tall arena floor on a narrow phone, 2 fighters far apart).
+  // Follow the local player then, so at least they stay in frame.
+  const localCropped =
+    !!localPlayerPos &&
+    Math.abs(localPlayerPos.x - fitEveryone.centerX) > cfg.viewWidth / 2 / fitEveryone.scale;
+  if (fitEveryone.scale >= minSizeScale && !localCropped) return fitEveryone;
 
-  const scale = minSizeScale;
+  const scale = Math.max(minSizeScale, fitEveryone.scale);
   let centerX: number;
   let centerY: number;
   if (localPlayerPos) {

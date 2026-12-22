@@ -4,7 +4,7 @@
 // unchanged -- index.ts's framingFloor() is now a thin re-export of this
 // module. See computeFramingFloor's doc comment below for what it does
 // and why (moved verbatim from the original framingFloor()).
-import type { ArenaBounds } from './camera.ts';
+import type { ArenaBounds, CameraConfig } from './camera.ts';
 
 /** Only the StageBounds fields this module actually reads. Defined
  * locally (rather than importing the full StageBounds from stage.ts) so
@@ -263,4 +263,50 @@ export function computePopulationAwareFramingFloor(
 ): ArenaBounds {
   const floor = computeFramingFloor(stage, viewWidth, viewHeight, livingCount, fighterSpanXHint);
   return scaleFramingFloor(floor, populationFloorFrac(livingCount));
+}
+
+/** The in-match camera config: what the renderer hands computeCamera every
+ * frame, shared with the camera measurement scripts so they measure the
+ * real thing instead of a copy. `minFighterPx` is the dev/QA legibility
+ * floor override (index.ts's setDevMinFighterPx); undefined means
+ * camera.ts's own MIN_FIGHTER_PX default. */
+// Fighters spread by roughly a screen-width during normal play; a
+// paddingWorld a bit smaller than the arena keeps the baseline "whole
+// fought-over space" framing as the default rather than the exception.
+// minScale keeps fighters legible even on a wide arena; maxScale stops
+// the camera slamming in when fighters stand still.
+//
+// `livingCount` shrinks the arena floor itself as fighters are
+// eliminated (computePopulationAwareFramingFloor above, empty-sky
+// pass 2026-09-12) -- see that function's doc comment for why this can
+// never crop a living fighter off-screen. Defaults to a count high
+// enough to never shrink (full-floor behaviour unchanged) for any
+// caller that doesn't pass one.
+export function matchCameraConfig(
+  stage: FramingStageBounds,
+  viewWidth: number,
+  viewHeight: number,
+  livingCount = 20,
+  fighterSpanXHint?: number,
+  minFighterPx?: number,
+): CameraConfig {
+  return {
+    viewWidth,
+    viewHeight,
+    minScale: 1.6,
+    maxScale: 5.5,
+    paddingWorld: 20,
+    minFighterPx,
+    arena: computePopulationAwareFramingFloor(stage, viewWidth, viewHeight, livingCount, fighterSpanXHint),
+    // Clamp centering to the true (live, possibly-shrunk) blast rect, not
+    // the padded/aspect-corrected floor box above -- see camera.ts's
+    // CameraConfig.clampBounds doc comment for why using the floor here
+    // pins a ground-hugging crowd to the bottom of the screen.
+    clampBounds: {
+      minX: stage.blastMinX,
+      maxX: stage.blastMaxX,
+      minY: stage.blastMinY,
+      maxY: stage.blastMaxY,
+    },
+  };
 }

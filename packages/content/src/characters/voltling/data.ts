@@ -134,11 +134,43 @@ const downAir: MoveDef = {
   ],
 };
 
+// Special (BUTTON_SPECIAL, grounded or airborne). A short-range burst of
+// static around the body: big area, fast for a special, but it leaves the
+// glass cannon open.
+// Slower startup, a bigger and longer hitbox and more knockback than the
+// forward tilt, paid for with a long endlag.
+const special: MoveDef = {
+  id: MoveId.SPECIAL,
+  name: 'Overcharge',
+  windows: [
+    { kind: 'startup', duration: 12, hitboxes: [] },
+    {
+      kind: 'active',
+      duration: 4,
+      hitboxes: [
+        {
+          id: 0,
+          offsetX: fromFloat(10),
+          offsetY: fromFloat(4),
+          width: fromFloat(24),
+          height: fromFloat(18),
+          angleIdx: 120,
+          damage: fromInt(9),
+          baseKnockback: fromFloat(8.5),
+          knockbackGrowth: fromFloat(1.0),
+          priority: 3,
+        },
+      ],
+    },
+    { kind: 'endlag', duration: 22, hitboxes: [] },
+  ],
+};
+
 export const VOLTLING_CHARACTER: CharacterData = {
   name: 'Voltling',
   blurb: 'glass cannon · fragile',
   weight: fromFloat(70),
   hurtboxWidth: fromFloat(12),
   hurtboxHeight: fromFloat(26),
-  moves: [jab, forwardTilt, upAir, downAir],
+  moves: [jab, forwardTilt, upAir, downAir, special],
 };

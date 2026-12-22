@@ -20,7 +20,7 @@ export type EffectEvent =
   | { type: 'eliminated'; fighterIndex: number }
   | { type: 'knockout'; fighterIndex: number }
   | { type: 'itemPickup'; fighterIndex: number }
-  | { type: 'itemUse'; slot: number }
+  | { type: 'itemUse'; slot: number; fighterIndex: number }
   | { type: 'jump'; fighterIndex: number }
   | { type: 'finalTwo' }
   | { type: 'victory'; fighterIndex: number };
@@ -88,11 +88,24 @@ export function detectFighterEvents(
     if (!p || !c) continue;
 
     const damageDelta = fx.toFloat(c.percent) - fx.toFloat(p.percent);
+    // Ring chip damage raises percent on every tick a fighter spends outside the boundary
+    // (including the whole flight of a launched fighter), but never touches hitstun, hitstop, or
+    // lastHitTick, while every real hit sets a fresh hitstun / lastHitTick. Checking against the
+    // decayed hitstun (p.hitstun - 1) plus lastHitTick / hitstop ensures a follow-up hit whose new
+    // hitstun is equal to or shorter than the remaining hitstun still produces a hit event.
+    const ringExposed = c.inRingDanger || p.inRingDanger;
+    const hitTickChanged =
+      c.lastHitTick !== undefined &&
+      p.lastHitTick !== undefined &&
+      c.lastHitTick !== p.lastHitTick;
+    const hitstunRefreshed = c.hitstun > Math.max(0, p.hitstun - 1);
+    const hitstopStarted = c.hitstopTicks > p.hitstopTicks;
+    const ringChipOnly = ringExposed && !hitTickChanged && !hitstunRefreshed && !hitstopStarted;
     const shieldDelta = fx.toFloat(p.shieldHealth) - fx.toFloat(c.shieldHealth);
 
     if (c.state === FighterStateId.SHIELD && shieldDelta > 0.01) {
       events.push({ type: 'block', fighterIndex: i });
-    } else if (damageDelta > 0.05) {
+    } else if (damageDelta > 0.05 && !ringChipOnly) {
       // Direction: knockback launches away from the attacker; we don't
       // know the attacker here, so use the fighter's own velocity delta
       // as the visual direction proxy -- it points the way the hit sent
@@ -177,7 +190,7 @@ export function detectItemEvents(
       events.push({ type: 'itemPickup', fighterIndex: c.holder });
     }
     if (p.state === ARMED && (!c.active || c.state !== ARMED)) {
-      events.push({ type: 'itemUse', slot: i });
+      events.push({ type: 'itemUse', slot: i, fighterIndex: p.owner ?? -1 });
     }
   }
   return events;

@@ -128,11 +128,43 @@ const downAir: MoveDef = {
   ],
 };
 
+// Special (BUTTON_SPECIAL, grounded or airborne). A two-handed slam that
+// erupts the ground in front: the slowest move in the game, a wide hitbox
+// that pops victims almost straight up.
+// Slower startup, a bigger and longer hitbox and more knockback than the
+// forward tilt, paid for with a long endlag.
+const special: MoveDef = {
+  id: MoveId.SPECIAL,
+  name: 'Seismic Slam',
+  windows: [
+    { kind: 'startup', duration: 20, hitboxes: [] },
+    {
+      kind: 'active',
+      duration: 7,
+      hitboxes: [
+        {
+          id: 0,
+          offsetX: fromFloat(20),
+          offsetY: fromFloat(0),
+          width: fromFloat(36),
+          height: fromFloat(20),
+          angleIdx: 240,
+          damage: fromInt(16),
+          baseKnockback: fromFloat(13.5),
+          knockbackGrowth: fromFloat(1.05),
+          priority: 4,
+        },
+      ],
+    },
+    { kind: 'endlag', duration: 40, hitboxes: [] },
+  ],
+};
+
 export const ANCHOR_CHARACTER: CharacterData = {
   name: 'Anchor',
   blurb: 'fortress · hard to launch',
   weight: fromFloat(170),
   hurtboxWidth: fromFloat(24),
   hurtboxHeight: fromFloat(34),
-  moves: [jab, forwardTilt, upAir, downAir],
+  moves: [jab, forwardTilt, upAir, downAir, special],
 };

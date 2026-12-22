@@ -24,6 +24,11 @@ maintainer to approve before it runs at all (you'll see "action_required" —
 that's normal, not a rejection) — add the signature line anyway, right
 away, so the check passes as soon as it runs.
 
+Have several PRs open and your line only sits in one that isn't merged
+yet? The check also reads `CLA-SIGNATURES.md` on `main`, so you can instead
+post the same line as a comment on any of your PRs. A maintainer copies it
+to `main` and re-runs the check on all of them.
+
 See [`README.md`](./README.md) for the package layout and
 [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) for the technical design.
 

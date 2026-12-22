@@ -9,7 +9,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "build:itch": "vite build --config vite.config.itch.ts"
+    "build:itch": "vite build --config vite.config.itch.ts",
+    "build:itch-loader": "vite build --config vite.config.portal-loader.ts"
   },
   "dependencies": {
     "@bash-fighter/sim": "*",

@@ -31,7 +31,8 @@ import { dirname, join } from 'node:path';
 import { survivorsLineText } from '../src/ui/hud-text.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const mainSrc = readFileSync(join(here, '../src/main.ts'), 'utf8');
+const onlineSrc = readFileSync(join(here, '../src/flow/online-match.ts'), 'utf8');
+const localSrc = readFileSync(join(here, '../src/flow/local-match.ts'), 'utf8');
 const matchSrc = readFileSync(join(here, '../src/match.ts'), 'utf8');
 const netMatchSrc = readFileSync(join(here, '../src/net-match.ts'), 'utf8');
 
@@ -42,7 +43,7 @@ test('Match and NetMatch expose isOver()', () => {
 
 test('the online HUD tick loop stops updating once the match is over', () => {
   assert.match(
-    mainSrc,
+    onlineSrc,
     /netMatch\s*&&\s*netMatch\.hasStarted\(\)\s*&&\s*!netMatch\.isOver\(\)/,
     'onlineHudTick must check !netMatch.isOver() -- hasStarted() alone never reverts to false, ' +
       'which is exactly what let a stale HUD frame reappear one tick after onMatchOver had already hidden it',
@@ -51,7 +52,7 @@ test('the online HUD tick loop stops updating once the match is over', () => {
 
 test('the local HUD tick loop stops updating once the match is over', () => {
   assert.match(
-    mainSrc,
+    localSrc,
     /match\s*&&\s*adapter\s*&&\s*!match\.isOver\(\)/,
     'hudTick must check !match.isOver() for the same reason as the online path',
   );

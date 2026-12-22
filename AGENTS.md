@@ -58,6 +58,8 @@ Tests use `node:test` + `node:assert`; some content tests use vitest-style
 - `packages/net`: wire protocol types and the client side of netplay.
 - `packages/audio`: synthesised sound effects and music.
 - `packages/app`: the Vite app: game loop, menus, HUD, settings, start/end screens (`src/ui/`).
+  `src/main.ts` only wires things together; match lifecycle (local, online, spectate) and the
+  start-screen wiring live in `src/flow/` (see docs/ARCHITECTURE.md).
 - `server/`: authoritative match server (Node + `ws`), lobbies, telemetry, feedback endpoint.
 - `scripts/`: test runner, offline measurement harnesses, packaging.
 - `deploy/`: production deploy scripts and nginx config. Do not run these as a contributor.

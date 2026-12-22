@@ -20,11 +20,11 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const main = readFileSync(join(here, '../src/main.ts'), 'utf8');
+const online = readFileSync(join(here, '../src/flow/online-match.ts'), 'utf8');
 const waiting = readFileSync(join(here, '../src/ui/waiting-screen.ts'), 'utf8');
 
 test("net state 'connecting' shows the waiting screen in its connecting state", () => {
-  assert.match(main, /state === 'connecting'\)\s*waitingScreen\.showConnecting\(\)/);
+  assert.match(online, /state === 'connecting'\)\s*waitingScreen\.showConnecting\(\)/);
   assert.match(waiting, /showConnecting\(\)\s*:\s*void/);
 });
 
@@ -62,7 +62,7 @@ test('the hidden class actually hides Start now (there is no global .hidden rule
 });
 
 test('the elimination overlay offers a feedback route alongside Play again and Keep spectating', () => {
-  const onEliminated = main.slice(main.indexOf('onEliminated:'), main.indexOf('}, audio, isQaSession())'));
+  const onEliminated = online.slice(online.indexOf('private onEliminated('), online.indexOf('private startHudLoop('));
   assert.match(onEliminated, /label: 'Say what felt wrong'/);
   assert.match(onEliminated, /feedbackPanel\.show\(/);
   // It must be a quiet alternative, never competing with Play again.
@@ -71,7 +71,7 @@ test('the elimination overlay offers a feedback route alongside Play again and K
 });
 
 test('the elimination feedback carries the placement as context', () => {
-  const onEliminated = main.slice(main.indexOf('onEliminated:'), main.indexOf('}, audio, isQaSession())'));
+  const onEliminated = online.slice(online.indexOf('private onEliminated('), online.indexOf('private startHudLoop('));
   assert.match(onEliminated, /result: `eliminated \$\{placement\} of \$\{totalFighters\}`/);
 });
 

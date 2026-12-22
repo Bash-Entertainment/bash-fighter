@@ -7,10 +7,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const MAIN = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const SHORTCUTS = readFileSync(new URL('../src/flow/shortcuts.ts', import.meta.url), 'utf8');
 
 test('every window-level keydown listener stands aside for text entry', () => {
-  const listeners = MAIN.split("window.addEventListener('keydown'").slice(1);
+  const listeners = SHORTCUTS.split("window.addEventListener('keydown'").slice(1);
   assert.ok(listeners.length >= 3, 'expected the shortcut listeners to still be here');
   for (const [i, listener] of listeners.entries()) {
     const head = listener.slice(0, 220);
@@ -23,7 +23,7 @@ test('every window-level keydown listener stands aside for text entry', () => {
 });
 
 test('the guard defers to the input package rather than reimplementing it', () => {
-  const fn = MAIN.slice(MAIN.indexOf('function isTypingKeystroke'));
+  const fn = SHORTCUTS.slice(SHORTCUTS.indexOf('function isTypingKeystroke'));
   assert.match(fn.slice(0, 200), /shouldIgnoreKeydown\(e\.target, e\.code\)/);
-  assert.match(MAIN, /shouldIgnoreKeydown,/);
+  assert.match(SHORTCUTS, /import \{ shouldIgnoreKeydown \} from '@bash-fighter\/input';/);
 });

@@ -18,6 +18,7 @@ import type { MatchSummary } from './match.ts';
 import { computeDerivedPlayMetrics, type SessionEndConnLike } from './session-telemetry.ts';
 import type { Match } from './match.ts';
 import type { TraceEntry } from './session-trace.ts';
+import { isKnownCharacterId, DEFAULT_CHARACTER_ID } from '@bash-fighter/content/src/index.ts';
 
 /** Default log path: next to production's other shared-state files
  *  (/srv/bash-fighter/shared, see feedback.ts and match-defaults.ts) but
@@ -79,6 +80,8 @@ export interface StoredSessionEndRecord {
    *  absent from records written before this field existed, which the
    *  report treats as "unknown", not as false. */
   qa: boolean;
+  /** Seat.characterId: the fighter this seat played (2026-12-08). */
+  characterId?: string | null;
   /** ClientSessionProfile.source (2026-10-08); null when none. */
   source?: string | null;
   /** ClientSessionProfile.matchIndex (2026-10-11); null when unknown. */
@@ -149,6 +152,13 @@ export interface StoredSessionEndRecord {
    *  resume before this record was emitted. 0 for a seat that never
    *  disconnected-and-came-back. */
   reconnectCount: number;
+  /** Prediction quality (2026-12-10, see docs/MEASUREMENT.md "Prediction
+   *  corrections"): SessionReportMessage.predictionCorrectionCount /
+   *  predictionCorrectionMaxUnits / inputAckRttMedianMs. Null means the
+   *  client build didn't report it; absent on older records. */
+  predictionCorrectionCount: number | null;
+  predictionCorrectionMaxUnits: number | null;
+  inputAckRttMedianMs: number | null;
 }
 
 export type StatsRecord = StoredMatchEndRecord | StoredSessionEndRecord;
@@ -170,6 +180,9 @@ export function appendStatsLine(logPath: string, record: StatsRecord): void {
 export interface StatsRecorderOptions {
   logPath?: string;
   now?: () => number;
+  /** Batch /api/title and /api/share writes through a serialized async
+   *  writer instead of appendFileSync so HTTP bursts never block matches. */
+  asyncWrites?: boolean;
 }
 
 export interface StatsRecorder {
@@ -178,6 +191,64 @@ export interface StatsRecorder {
   recordSessionEnd(conn: SessionEndConnLike, match: Match): void;
   recordShare(qa: boolean): void;
   recordTitle(event: TitleBeaconEvent): void;
+  flush(): Promise<void>;
+}
+
+/** FIFO-ordered async line batcher with stdout fallback on write failure. */
+export interface AsyncStatsWriter {
+  enqueue(line: string): void;
+  flush(): Promise<void>;
+}
+
+/** Creates an async line writer that batches queued records via
+ *  fs.promises.appendFile while preserving strict FIFO ordering. */
+export function createAsyncStatsWriter(logPath: string): AsyncStatsWriter {
+  const queue: string[] = [];
+  let draining = false;
+  let dirReady = false;
+  let drainWaiters: Array<() => void> = [];
+
+  async function runDrain(): Promise<void> {
+    try {
+      while (queue.length > 0) {
+        const batch = queue.splice(0, queue.length);
+        const payload = batch.join('\n') + '\n';
+        try {
+          if (!dirReady) {
+            await fs.promises.mkdir(path.dirname(logPath), { recursive: true });
+            dirReady = true;
+          }
+          await fs.promises.appendFile(logPath, payload);
+        } catch (err) {
+          console.log(`[stats] failed to write ${logPath}, falling back to stdout: ${(err as Error).message}`);
+          for (const line of batch) {
+            console.log(`[stats:fallback] ${line}`);
+          }
+        }
+      }
+    } finally {
+      draining = false;
+      const waiters = drainWaiters;
+      drainWaiters = [];
+      for (const resolve of waiters) resolve();
+    }
+  }
+
+  return {
+    enqueue(line: string): void {
+      queue.push(line);
+      if (!draining) {
+        draining = true;
+        void runDrain();
+      }
+    },
+    flush(): Promise<void> {
+      if (!draining && queue.length === 0) return Promise.resolve();
+      return new Promise((resolve) => {
+        drainWaiters.push(resolve);
+      });
+    },
+  };
 }
 
 /** One title-screen beacon from the client (packages/app/src/title-beacon.ts),
@@ -226,6 +297,15 @@ export interface StoredShareRecord {
 export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRecorder {
   const logPath = options.logPath ?? defaultStatsLogPath();
   const now = options.now ?? Date.now;
+  const asyncWriter = options.asyncWrites ? createAsyncStatsWriter(logPath) : null;
+
+  function appendBeaconRecord(record: StatsRecord): void {
+    if (asyncWriter) {
+      asyncWriter.enqueue(JSON.stringify(record));
+    } else {
+      appendStatsLine(logPath, record);
+    }
+  }
 
   return {
     logPath,
@@ -245,11 +325,14 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
     },
     recordShare(qa: boolean): void {
       const record: StoredShareRecord = { type: 'share', ts: new Date(now()).toISOString(), qa };
-      appendStatsLine(logPath, record);
+      appendBeaconRecord(record);
     },
     recordTitle(event: TitleBeaconEvent): void {
       const record: StoredTitleRecord = { type: 'title', ts: new Date(now()).toISOString(), ...event };
-      appendStatsLine(logPath, record);
+      appendBeaconRecord(record);
+    },
+    flush(): Promise<void> {
+      return asyncWriter ? asyncWriter.flush() : Promise.resolve();
     },
   };
 
@@ -309,6 +392,8 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       source: profile?.source ?? null,
       matchIndex: profile?.matchIndex ?? null,
       qa: seat.qa,
+      // Unknown ids play as the default fighter (match.ts resolveCharacterId), so record that.
+      characterId: isKnownCharacterId(seat.characterId) ? seat.characterId : DEFAULT_CHARACTER_ID,
       hwConcurrencyBucket: profile?.hwConcurrencyBucket ?? null,
       deviceMemoryBucket: profile?.deviceMemoryBucket ?? null,
       dprBucket: profile?.dprBucket ?? null,
@@ -339,6 +424,9 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       spectatingMs: derived.spectatingMs,
       leftBeforeFirstElimination: derived.leftBeforeFirstElimination,
       reconnectCount: conn.reconnectCount,
+      predictionCorrectionCount: report?.predictionCorrectionCount ?? null,
+      predictionCorrectionMaxUnits: report?.predictionCorrectionMaxUnits ?? null,
+      inputAckRttMedianMs: report?.inputAckRttMedianMs ?? null,
       trace: seat.trace.entries,
     };
     appendStatsLine(logPath, record);

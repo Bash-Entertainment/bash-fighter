@@ -15,8 +15,9 @@ import { PLACEHOLDER_CHARACTER } from '../src/characters/placeholder/data.ts';
 import { BASH_FIGHTER_ITEM_SET } from '../src/items/data.ts';
 import { BASH_FIGHTER_HAZARD } from '../src/hazards/data.ts';
 import { BATTLE_ROYALE_20_ARENA } from '../src/arenas/battle-royale-20/data.ts';
+import { ALL_ARENAS } from '../src/arenas.ts';
 import type { CharacterData } from '../../sim/src/moves/types.ts';
-import type { ArenaData, Platform, SpawnPoint } from '../../sim/src/arena/types.ts';
+import type { ArenaData, Platform, SpawnPoint, Wall } from '../../sim/src/arena/types.ts';
 import { fromInt, fromFloat } from '../../sim/src/math/fixed.ts';
 
 function clone(): CharacterData {
@@ -129,6 +130,50 @@ describe('validateCharacter: error cases', () => {
     bad.moves = [];
     assert.throws(() => assertValidCharacter(bad), /invalid character data/);
   });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on hitbox fixed-point fields', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, 0.5]) {
+      for (const field of ['width', 'height', 'damage', 'baseKnockback', 'knockbackGrowth'] as const) {
+        const bad = clone();
+        const activeWindow = bad.moves[0]!.windows.find((w: { kind: string }) => w.kind === 'active') as unknown as {
+          hitboxes: Record<string, unknown>[];
+        };
+        activeWindow.hitboxes[0]![field] = badVal;
+        const errors = validateCharacter(bad);
+        assert.ok(
+          errors.some((e) => e.path.endsWith(`.${field}`)),
+          `expected path ending in .${field} for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
+  });
+});
+
+describe('validateCharacter: hitbox offsets and priority', () => {
+  for (const field of ['offsetX', 'offsetY', 'priority'] as const) {
+    const invalid = [undefined, 0.5, NaN, Infinity, -Infinity];
+    if (field === 'priority') invalid.push(-1);
+    for (const value of invalid) {
+      it(`rejects hitbox ${field} = ${String(value)}`, () => {
+        const character = clone();
+        const hitbox = character.moves[0]!.windows.find((w) => w.kind === 'active')!.hitboxes[0]!;
+        if (value === undefined) delete (hitbox as Partial<typeof hitbox>)[field];
+        else hitbox[field] = value;
+        assert.ok(validateCharacter(character).some((e) => e.path.endsWith(`.hitboxes[0].${field}`)));
+      });
+    }
+  }
+
+  it('accepts negative and zero offsets with zero priority', () => {
+    const character = clone();
+    const hitbox = character.moves[0]!.windows.find((w) => w.kind === 'active')!.hitboxes[0]!;
+    hitbox.priority = 0;
+    for (const offset of [fromInt(-1), fromInt(0)]) {
+      hitbox.offsetX = offset;
+      hitbox.offsetY = offset;
+      assert.deepEqual(validateCharacter(character), []);
+    }
+  });
 });
 
 describe('validateItemSet: the shipped item set', () => {
@@ -155,6 +200,33 @@ describe('validateItemSet: error cases', () => {
     const errors = validateItemSet(bad);
     assert.ok(errors.some((e) => e.message.startsWith('duplicate item id')));
   });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on item fixed-point fields', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, 0.5]) {
+      for (const field of ['boxWidth', 'boxHeight', 'damage', 'baseKnockback', 'knockbackGrowth'] as const) {
+        const bad = JSON.parse(JSON.stringify(BASH_FIGHTER_ITEM_SET));
+        bad[0][field] = badVal;
+        const errors = validateItemSet(bad);
+        assert.ok(
+          errors.some((e) => e.path.endsWith(`.${field}`)),
+          `expected path ending in .${field} for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on explosive item fuseTicks', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, 0.5]) {
+      const bad = JSON.parse(JSON.stringify(BASH_FIGHTER_ITEM_SET));
+      const item = bad.find((it: { kind: string }) => it.kind === 'explosive');
+      item.fuseTicks = badVal;
+      const errors = validateItemSet(bad);
+      assert.ok(
+        errors.some((e) => e.path.endsWith('.fuseTicks') && e.message.includes('finite integer')),
+        `expected .fuseTicks error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
 });
 
 describe('validateHazardConfig: the shipped hazard', () => {
@@ -171,12 +243,26 @@ describe('validateHazardConfig: the shipped hazard', () => {
     const errors = validateHazardConfig(bad);
     assert.ok(errors.some((e) => e.path.includes('spawnInterval')));
   });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on hazard fixed-point fields', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, 0.5]) {
+      for (const field of ['boxWidth', 'boxHeight', 'damage', 'baseKnockback', 'knockbackGrowth'] as const) {
+        const bad = { ...JSON.parse(JSON.stringify(BASH_FIGHTER_HAZARD)), [field]: badVal };
+        const errors = validateHazardConfig(bad);
+        assert.ok(
+          errors.some((e) => e.path === field),
+          `expected path === ${field} for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
+  });
 });
 
 // A writable copy of a shipped arena, so a test can break exactly one thing.
-type MutableArena = Omit<ArenaData, 'platforms' | 'spawnPoints'> & {
+type MutableArena = Omit<ArenaData, 'platforms' | 'spawnPoints' | 'walls'> & {
   platforms: Platform[];
   spawnPoints: SpawnPoint[];
+  walls?: Wall[];
 };
 
 function cloneArena(): MutableArena {
@@ -231,7 +317,17 @@ describe('validateArena: error cases', () => {
     const bad = cloneArena();
     bad.platforms[0] = { ...bad.platforms[0]!, y: bad.blastMaxY + fromInt(1) };
     assert.deepEqual(validateArena(bad), [
-      { path: 'platforms', message: 'a platform lies outside the blast zone rectangle' },
+      { path: 'platforms[0]', message: 'platform lies outside the blast zone rectangle (y range)' },
+    ]);
+  });
+
+  it('reports distinct paths and axes when multiple platforms lie outside the blast zone', () => {
+    const bad = cloneArena();
+    bad.platforms[0] = { ...bad.platforms[0]!, y: bad.blastMaxY + fromInt(1) };
+    bad.platforms[1] = { ...bad.platforms[1]!, maxX: bad.blastMaxX + fromInt(1) };
+    assert.deepEqual(validateArena(bad), [
+      { path: 'platforms[0]', message: 'platform lies outside the blast zone rectangle (y range)' },
+      { path: 'platforms[1]', message: 'platform lies outside the blast zone rectangle (x range)' },
     ]);
   });
 
@@ -251,6 +347,70 @@ describe('validateArena: error cases', () => {
     ]);
   });
 
+  it('rejects NaN, Infinity, and fractional 0.5 on platform minX', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArena();
+      bad.platforms[0]!.minX = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'platforms[0].minX' && e.message.includes('finite integer')),
+        `expected platforms[0].minX finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on platform maxX', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArena();
+      bad.platforms[0]!.maxX = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'platforms[0].maxX' && e.message.includes('finite integer')),
+        `expected platforms[0].maxX finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on platform y', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArena();
+      bad.platforms[0]!.y = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'platforms[0].y' && e.message.includes('finite integer')),
+        `expected platforms[0].y finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on blastMinX/blastMaxX/blastMinY/blastMaxY', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      for (const field of ['blastMinX', 'blastMaxX', 'blastMinY', 'blastMaxY'] as const) {
+        const bad = cloneArena();
+        (bad as unknown as Record<string, number>)[field] = badVal;
+        const errors = validateArena(bad);
+        assert.ok(
+          errors.some((e) => e.path === field && e.message.includes('finite integer')),
+          `expected ${field} finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on spawn point x and y', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      for (const field of ['x', 'y'] as const) {
+        const bad = cloneArena();
+        bad.spawnPoints[0] = { ...bad.spawnPoints[0]!, [field]: badVal };
+        const errors = validateArena(bad);
+        assert.ok(
+          errors.some((e) => e.path === 'spawnPoints[0]' && e.message.includes('finite integer')),
+          `expected spawnPoints[0].${field} finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+        );
+      }
+    }
+  });
+
   it('assertValidArena throws with the arena name and each error path', () => {
     const bad = cloneArena();
     bad.spawnPoints = [];
@@ -260,5 +420,164 @@ describe('validateArena: error cases', () => {
         err.message.startsWith('invalid arena data for ' + bad.name) &&
         err.message.includes('spawnPoints: arena must define at least one spawn point'),
     );
+  });
+});
+
+describe('validateArena: walls', () => {
+  // A wall known to satisfy every check; each test breaks exactly one thing.
+  function validWall(): Wall {
+    return { x: fromInt(0), minY: fromInt(0), maxY: fromInt(100) };
+  }
+
+  function cloneArenaWithWall(): MutableArena {
+    const arena = cloneArena();
+    arena.walls = [validWall()];
+    return arena;
+  }
+
+  it('accepts a valid wall inside the blast rect', () => {
+    assert.deepEqual(validateArena(cloneArenaWithWall()), []);
+  });
+
+  it('accepts an arena with no walls', () => {
+    const arena = cloneArena();
+    delete arena.walls;
+    assert.deepEqual(validateArena(arena), []);
+  });
+
+  it('rejects a wall whose minY is not below its maxY', () => {
+    const bad = cloneArenaWithWall();
+    bad.walls![0]!.minY = fromInt(100); // equal to maxY
+    const errors = validateArena(bad);
+    assert.ok(
+      errors.some((e) => e.path === 'walls[0].maxY' && e.message.includes('minY must be < maxY')),
+      `expected walls[0].maxY ordering error, got ${JSON.stringify(errors)}`,
+    );
+  });
+
+  it('rejects a wall whose minY is above its maxY', () => {
+    const bad = cloneArenaWithWall();
+    bad.walls![0]!.minY = fromInt(200); // above maxY
+    const errors = validateArena(bad);
+    assert.ok(
+      errors.some((e) => e.path === 'walls[0].maxY' && e.message.includes('minY must be < maxY')),
+      `expected walls[0].maxY ordering error, got ${JSON.stringify(errors)}`,
+    );
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on wall x', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArenaWithWall();
+      bad.walls![0]!.x = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'walls[0].x' && e.message.includes('finite integer')),
+        `expected walls[0].x finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on wall minY', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArenaWithWall();
+      bad.walls![0]!.minY = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'walls[0].minY' && e.message.includes('finite integer')),
+        `expected walls[0].minY finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects NaN, Infinity, and fractional 0.5 on wall maxY', () => {
+    for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0.5, -0.5]) {
+      const bad = cloneArenaWithWall();
+      bad.walls![0]!.maxY = badVal;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'walls[0].maxY' && e.message.includes('finite integer')),
+        `expected walls[0].maxY finite-integer error for ${String(badVal)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('rejects a wall whose x lies outside the blast rect', () => {
+    const bad = cloneArenaWithWall();
+    bad.walls![0]!.x = bad.blastMaxX + fromInt(1);
+    const errors = validateArena(bad);
+    assert.ok(
+      errors.some((e) => e.path === 'walls[0].x' && e.message.includes('blast zone')),
+      `expected walls[0].x containment error, got ${JSON.stringify(errors)}`,
+    );
+  });
+
+  it('rejects a wall whose minY lies outside the blast rect', () => {
+    const bad = cloneArenaWithWall();
+    bad.walls![0]!.minY = bad.blastMinY - fromInt(1);
+    const errors = validateArena(bad);
+    assert.ok(
+      errors.some((e) => e.path === 'walls[0].minY' && e.message.includes('blast zone')),
+      `expected walls[0].minY containment error, got ${JSON.stringify(errors)}`,
+    );
+  });
+
+  it('rejects a wall whose maxY lies outside the blast rect', () => {
+    const bad = cloneArenaWithWall();
+    bad.walls![0]!.maxY = bad.blastMaxY + fromInt(1);
+    const errors = validateArena(bad);
+    assert.ok(
+      errors.some((e) => e.path === 'walls[0].maxY' && e.message.includes('blast zone')),
+      `expected walls[0].maxY containment error, got ${JSON.stringify(errors)}`,
+    );
+  });
+});
+
+describe('validateArena: platform kind', () => {
+  it("rejects an unknown platform kind (e.g. a 'passthrough' typo)", () => {
+    const bad = cloneArena();
+    (bad.platforms[0]! as unknown as { kind: string }).kind = 'passthrough';
+    const errors = validateArena(bad);
+    assert.ok(
+      errors.some((e) => e.path === 'platforms[0].kind'),
+      `expected platforms[0].kind error, got ${JSON.stringify(errors)}`,
+    );
+  });
+
+  it('rejects any platform kind other than solid or pass-through', () => {
+    for (const badKind of ['Pass-Through', 'SOLID', 'solid ', '', 'pass_through', 'none', null, 0]) {
+      const bad = cloneArena();
+      (bad.platforms[0]! as unknown as { kind: unknown }).kind = badKind;
+      const errors = validateArena(bad);
+      assert.ok(
+        errors.some((e) => e.path === 'platforms[0].kind'),
+        `expected platforms[0].kind error for ${JSON.stringify(badKind)}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it("accepts kind 'solid'", () => {
+    const arena = cloneArena();
+    arena.platforms[0]!.kind = 'solid';
+    assert.deepEqual(validateArena(arena), []);
+  });
+
+  it("accepts kind 'pass-through'", () => {
+    const arena = cloneArena();
+    arena.platforms[0]!.kind = 'pass-through';
+    assert.deepEqual(validateArena(arena), []);
+  });
+
+  it('accepts an omitted kind', () => {
+    const arena = cloneArena();
+    delete arena.platforms[0]!.kind;
+    assert.deepEqual(validateArena(arena), []);
+  });
+});
+
+describe('validateArena: every shipped arena', () => {
+  it('every shipped arena validates cleanly', () => {
+    for (const { id, arena } of ALL_ARENAS) {
+      assert.deepEqual(validateArena(arena), [], `${id} (${arena.name}) has validation errors`);
+    }
   });
 });

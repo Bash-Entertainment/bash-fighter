@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@bash-fighter/net/src/protocol.ts';
 
@@ -29,7 +30,7 @@ function waitForHealth(port: number, timeoutMs: number): Promise<void> {
 test('hello.characterId flows through to matchStart.characterIds, per seat, with a default fallback', async () => {
   const serverProc: ChildProcess = spawn(
     process.execPath,
-    ['--experimental-strip-types', new URL('../src/index.ts', import.meta.url).pathname],
+    ['--experimental-strip-types', fileURLToPath(new URL('../src/index.ts', import.meta.url))],
     {
       env: {
         ...process.env,
@@ -49,6 +50,7 @@ test('hello.characterId flows through to matchStart.characterIds, per seat, with
     await waitForHealth(PORT, 90000);
 
     const requested = ['ballast', undefined]; // client 1 picks Ballast, client 2 sends nothing
+    const assignedSlot: Record<number, number> = {};
     const characterIdsBySlot: Record<number, string> = {};
     const connectPromises: Promise<void>[] = [];
     const sockets: WebSocket[] = [];
@@ -57,7 +59,14 @@ test('hello.characterId flows through to matchStart.characterIds, per seat, with
       const ws = new WebSocket(`ws://localhost:${PORT}/socket`);
       sockets.push(ws);
       const p = new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(`client ${i} never saw matchStart`)), 10000);
+        const timer = setTimeout(() => reject(new Error(`client ${i} never saw welcome + matchStart`)), 10000);
+        let sawMatchStart = false;
+        const maybeResolve = () => {
+          if (sawMatchStart && typeof assignedSlot[i] === 'number') {
+            clearTimeout(timer);
+            resolve();
+          }
+        };
         ws.on('open', () => {
           const hello: Record<string, unknown> = { t: 'hello', protocolVersion: PROTOCOL_VERSION, name: `Bot${i}` };
           if (requested[i]) hello.characterId = requested[i];
@@ -66,14 +75,17 @@ test('hello.characterId flows through to matchStart.characterIds, per seat, with
         ws.on('message', (data, isBinary) => {
           if (isBinary) return;
           const msg = JSON.parse(data.toString());
-          if (msg.t === 'matchStart') {
+          if (msg.t === 'welcome' && typeof msg.slot === 'number') {
+            assignedSlot[i] = msg.slot;
+            maybeResolve();
+          } else if (msg.t === 'matchStart') {
             assert.ok(Array.isArray(msg.characterIds), 'matchStart must include characterIds');
             assert.equal(msg.characterIds.length, msg.names.length, 'characterIds parallels names/seats');
             for (let slot = 0; slot < msg.characterIds.length; slot++) {
               characterIdsBySlot[slot] = msg.characterIds[slot];
             }
-            clearTimeout(timer);
-            resolve();
+            sawMatchStart = true;
+            maybeResolve();
           }
         });
         ws.on('error', reject);
@@ -83,11 +95,18 @@ test('hello.characterId flows through to matchStart.characterIds, per seat, with
 
     await Promise.all(connectPromises);
 
-    assert.equal(characterIdsBySlot[0], 'ballast', `slot 0 requested ballast; server log:\n${serverLog}`);
+    assert.equal(typeof assignedSlot[0], 'number', `client 0 must receive welcome.slot; server log:\n${serverLog}`);
+    assert.equal(typeof assignedSlot[1], 'number', `client 1 must receive welcome.slot; server log:\n${serverLog}`);
+    assert.notEqual(assignedSlot[0], assignedSlot[1], 'clients must occupy distinct seats');
     assert.equal(
-      characterIdsBySlot[1],
+      characterIdsBySlot[assignedSlot[0]],
+      'ballast',
+      `client 0 (slot ${assignedSlot[0]}) requested ballast; server log:\n${serverLog}`,
+    );
+    assert.equal(
+      characterIdsBySlot[assignedSlot[1]],
       'placeholder',
-      `slot 1 sent no characterId and must default to placeholder; server log:\n${serverLog}`,
+      `client 1 (slot ${assignedSlot[1]}) sent no characterId and must default to placeholder; server log:\n${serverLog}`,
     );
 
     for (const ws of sockets) ws.close();

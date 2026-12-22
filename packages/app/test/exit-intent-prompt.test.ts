@@ -6,7 +6,7 @@
 // clock to measure the away time, so both are faked here.
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EXIT_INTENT_MIN_MATCH_AGE_SEC, EXIT_INTENT_SHOWN_KEY } from '../src/exit-intent.ts';
+import { EXIT_INTENT_MIN_MATCH_AGE_SEC, EXIT_INTENT_SHOWN_KEY, type MatchStanding } from '../src/exit-intent.ts';
 import { FakeElement, installFakeDom } from './helpers/fake-panel-dom.ts';
 
 const TAB_RETURN_MIN_AWAY_MS = 4000;
@@ -23,7 +23,7 @@ interface Env {
   doc: FakeDocument;
   storage: Map<string, string>;
   prompts: () => FakeElement[];
-  install: (over: { playingLive?: boolean, matchAgeSec?: number }) => void;
+  install: (over: { playingLive?: boolean, matchAgeSec?: number, matchIndex?: number, standing?: MatchStanding }) => void;
   hide: () => void;
   show: () => void;
   restore: () => void;
@@ -60,8 +60,9 @@ function installEnv(options: { storageThrows?: boolean } = {}): Env {
       installExitIntentPrompt({
         playingLive: () => over.playingLive ?? true,
         matchAgeSec: () => over.matchAgeSec ?? EXIT_INTENT_MIN_MATCH_AGE_SEC,
-        matchIndex: () => 1,
+        matchIndex: () => over.matchIndex ?? 1,
         isTouchActive: () => true,
+        standing: () => over.standing ?? null,
       });
     },
     hide: () => {
@@ -189,5 +190,32 @@ test('with storage denied it never mounts, because the shown check fails closed'
   } finally {
     clock.reset();
     env.restore();
+  }
+});
+
+test('in a first match the prompt leads with time left and rank; later matches keep the plain title', () => {
+  const clock = mock.timers;
+  clock.enable({ apis: ['Date'] });
+  const standing = { clockText: '0:23', rank: 3, total: 8 };
+  const first = installEnv();
+  try {
+    first.install({ standing });
+    first.hide();
+    clock.tick(TAB_RETURN_MIN_AWAY_MS);
+    first.show();
+    assert.equal(first.prompts()[0]?.children[0]?.textContent.includes("0:23 left. You're 3rd of 8."), true);
+  } finally {
+    first.restore();
+  }
+  const later = installEnv();
+  try {
+    later.install({ standing, matchIndex: 2 });
+    later.hide();
+    clock.tick(TAB_RETURN_MIN_AWAY_MS);
+    later.show();
+    assert.equal(later.prompts()[0]?.children[0]?.textContent.includes('Welcome back. How was it?'), true);
+  } finally {
+    later.restore();
+    clock.reset();
   }
 });

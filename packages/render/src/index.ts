@@ -3,7 +3,7 @@
 // Built for N fighters — the sim milestone is fixed at 2, but nothing
 // here hardcodes that so the renderer isn't what blocks 20-player FFA.
 import { Application, CanvasTextMetrics, Container, Graphics, Text, TextStyle } from 'pixi.js';
-import { fixed as fx, FighterStateId, findMove, windowAtFrame, type CharacterData, type FighterStateValue } from '@bash-fighter/sim';
+import { fixed as fx, FighterStateId, findMove, windowAtFrame, type CharacterData } from '@bash-fighter/sim';
 import { PALETTE, FONT_FAMILY } from './palette.ts';
 import { clampRenderResolution } from './resolution.ts';
 import { labelCanvas } from './canvas-label.ts';
@@ -29,6 +29,8 @@ import {
   computeBadgePlacements,
   computeLocalPointer,
   computeLocalDamageReadout,
+  LOCAL_DAMAGE_CAPTION_TEXT,
+  LOCAL_DAMAGE_CAPTION_FONT_SIZE,
   type LocalPointerInput,
   LOCAL_DAMAGE_READOUT_FONT_SIZE,
   BADGE_STROKE_WIDTH_PX,
@@ -41,7 +43,8 @@ import {
   type FollowedBadge,
   type BodyBox,
 } from './badge-layout.ts';
-import { computePopulationAwareFramingFloor } from './framing.ts';
+import { matchCameraConfig } from './framing.ts';
+import type { RenderFighterState, RenderHazardState, RenderItemState, RenderFrame, PendingHitEffect, PendingEliminationEffect } from './types.ts';
 
 /** Minimal shape layoutBadges hands to drawLocalPointer/text placement
  * after re-anchoring a cached decision to this frame's fighter
@@ -62,143 +65,18 @@ export { type BackdropId } from './backdrop.ts';
 export type { ArenaBounds, CameraView, CameraConfig } from './camera.ts';
 export { computeCamera, resetCameraSmoothing, worldToScreen } from './camera.ts';
 export { computeFollowCamera, computeOverviewCamera, SmoothedCamera, type FollowConfig } from './spectator-camera.ts';
-export { setLocalReadoutBottomInset } from './badge-layout.ts';
+export { setLocalReadoutBottomInset, showLocalDamageCaption } from './badge-layout.ts';
 export { PALETTE, FONT_FAMILY, UI_FONT_FAMILY } from './palette.ts';
 export { clampRenderResolution } from './resolution.ts';
 export { AdaptiveResolutionGovernor } from './adaptive-resolution.ts';
 export { renderCharacterIcon } from './character-icon.ts';
-
-/** One fighter's render-ready state: world-space floats, already
- * interpolated between the two most recent sim ticks by the app layer. */
-export interface RenderFighterState {
-  x: number;
-  y: number;
-  facing: 1 | -1;
-  state: FighterStateValue;
-  moveId: number;
-  moveFrame: number;
-  percent: number; // Fixed
-  stocks: number;
-  shieldHealth: number; // Fixed
-  hitstun: number;
-  /** Match-level elimination (battle-royale "out"), distinct from the
-   * sim's per-life DEAD state. An eliminated fighter is never drawn. */
-  eliminated?: boolean;
-  /** Taking ring (out-of-bounds) damage this tick -- the 2026-09-10 pressure
-   * redesign. Drives the red pulse overlay in drawFighters. */
-  inRingDanger?: boolean;
-}
-
-/** One item's render-ready state: world-space floats, already read from
- * sim.getItem(slot) by the app layer. `active: false` slots are skipped
- * by the renderer (pool entry hidden), same convention as fighters. */
-export interface RenderItemState {
-  active: boolean;
-  typeId: number;
-  x: number;
-  y: number;
-  held: boolean;
-  holderFacing: 1 | -1;
-  armed: boolean;
-  fuseTicks: number;
-}
-
-/** One hazard's render-ready state, from sim.getHazard(slot). halfWidth
- * is a stylized world-unit marker size chosen by the app layer for
- * legibility, same convention as FighterSprite's BODY_WIDTH (not a
- * pixel-exact readout of the sim's hazard hitbox). */
-export interface RenderHazardState {
-  active: boolean;
-  x: number;
-  y: number;
-  halfWidth: number;
-}
-
-/** A hit/elimination the app layer observed this tick, queued for the
- * renderer to translate from world to screen space using this frame's own
- * camera (the app layer does not know the camera, on purpose -- the
- * renderer stays the only thing that computes it). Presentation-only:
- * consumed once per render() call and never fed back into the sim. */
-export interface PendingHitEffect {
-  fighterIndex: number;
-  worldX: number;
-  worldY: number;
-  dirX: number; // world-space direction (Y-up), need not be normalized
-  dirY: number;
-  strength: number; // 0..1
-  strong: boolean; // true = heavy hit, drives longer flash + optional freeze
-  /** True when the local player landed this hit: adds hit-pause, a stronger punch and a launch trail. */
-  landed?: boolean;
-}
-
-export interface PendingEliminationEffect {
-  worldX: number;
-  worldY: number;
-}
-
-export interface RenderFrame {
-  fighters: readonly RenderFighterState[];
-  characters: readonly CharacterData[];
-  items?: readonly RenderItemState[];
-  hazards?: readonly RenderHazardState[];
-  tick: number;
-  hash: string;
-  /** Slot wearing the Timed Brawl crown, if any. Drawn as an amber marker above its badge. */
-  crownSlot?: number | null;
-  /** Live arena bounds (e.g. a shrinking battle-royale blast zone) to
-   * draw and frame instead of the static stage bounds. Falls back to the
-   * Renderer's static StageBounds-derived arena when omitted. */
-  liveArenaBounds?: ArenaBounds;
-  /** Where the blast-zone boundary will be at a fixed lookahead (app
-   * layer decides how far ahead -- see PREVIEW_LOOKAHEAD_TICKS in
-   * packages/app). Drawn as a fainter amber preview line/band so a
-   * player can see the boundary they need to react to, not just the one
-   * they're already at. Omit or null when the mode has no shrink, or
-   * once the shrink has already fully closed. */
-  previewArenaBounds?: ArenaBounds | null;
-  /** When set, the renderer paints with this exact camera instead of
-   * computing its own fit-everyone camera. This is how the app layer's
-   * spectator camera (follow / overview / smoothed) takes over — the
-   * renderer stays a dumb painter and never decides spectate policy. */
-  cameraOverride?: CameraView;
-  /** Hit/block/elimination effects observed since the last render() call. */
-  hitEffects?: readonly PendingHitEffect[];
-  eliminationEffects?: readonly PendingEliminationEffect[];
-  /** Index into `fighters` of this client's own fighter, if any (absent
-   * while spectating). Draws a persistent above-head marker so the local
-   * player stays findable in a 20-fighter crowd. Presentation-only. */
-  localPlayerIndex?: number;
-  /** Per-slot display names, index-aligned with `fighters`, for the
-   * above-head badge. Presentation-only, sourced from the server's
-   * per-connection metadata -- never simulation state, never hashed.
-   * Empty string (or a missing/absent array) means "no chosen name for
-   * this slot"; layoutBadges falls back to the slot number, and the
-   * slot number remains available as a second fallback if the name
-   * itself doesn't fit -- see layoutBadges for exactly how. */
-  names?: readonly string[];
-  /** Wall-clock ms to hold the previous frame's drawing before applying
-   * new positions this call -- a presentation-only "freeze frame" on a
-   * strong hit. Renderer decides internally how long based on strength;
-   * the app layer only tells it a strong hit happened via hitEffects. */
-}
+export type { RenderFighterState, RenderItemState, RenderHazardState, PendingHitEffect, PendingEliminationEffect, RenderFrame } from './types.ts';
 
 // Camera framing-floor geometry lives in framing.ts (extracted so it can be
 // unit-tested without pulling in Pixi/DOM -- see test/framing.test.ts). The
 // old framingFloor() adapter here was dropped once the population-aware
 // variant became the only caller.
 
-// Fighters spread by roughly a screen-width during normal play; a
-// paddingWorld a bit smaller than the arena keeps the baseline "whole
-// fought-over space" framing as the default rather than the exception.
-// minScale keeps fighters legible even on a wide arena; maxScale stops
-// the camera slamming in when fighters stand still.
-//
-// `livingCount` shrinks the arena floor itself as fighters are
-// eliminated (framing.ts's computePopulationAwareFramingFloor, empty-sky
-// pass 2026-09-12) -- see that function's doc comment for why this can
-// never crop a living fighter off-screen. Defaults to a count high
-// enough to never shrink (full-floor behaviour unchanged) for any
-// caller that doesn't pass one.
 // Dev/QA only: raises the camera's min-fighter-size legibility floor so the
 // follow path can be watched in a real browser. Untouched in normal play.
 let devMinFighterPx: number | undefined;
@@ -206,34 +84,6 @@ let devMinFighterPx: number | undefined;
 /** Set from the app layer when ?minFighterPx= is present. Dev/QA only. */
 export function setDevMinFighterPx(px: number | undefined): void {
   devMinFighterPx = px !== undefined && Number.isFinite(px) && px > 0 ? px : undefined;
-}
-
-function cameraConfig(
-  stage: StageBounds,
-  viewWidth: number,
-  viewHeight: number,
-  livingCount = 20,
-  fighterSpanXHint?: number,
-): CameraConfig {
-  return {
-    viewWidth,
-    viewHeight,
-    minScale: 1.6,
-    maxScale: 5.5,
-    paddingWorld: 20,
-    minFighterPx: devMinFighterPx,
-    arena: computePopulationAwareFramingFloor(stage, viewWidth, viewHeight, livingCount, fighterSpanXHint),
-    // Clamp centering to the true (live, possibly-shrunk) blast rect, not
-    // the padded/aspect-corrected floor box above -- see camera.ts's
-    // CameraConfig.clampBounds doc comment for why using the floor here
-    // pins a ground-hugging crowd to the bottom of the screen.
-    clampBounds: {
-      minX: stage.blastMinX,
-      maxX: stage.blastMaxX,
-      minY: stage.blastMinY,
-      maxY: stage.blastMaxY,
-    },
-  };
 }
 
 // Attract mode's framing (see Renderer.setAttractFraming): the demo on
@@ -455,6 +305,11 @@ export class Renderer {
     text: '',
     style: { fontFamily: 'monospace', fontSize: LOCAL_DAMAGE_READOUT_FONT_SIZE, fill: PALETTE.hud, fontWeight: 'bold' },
   });
+  private readonly localDamageCaption = new Text({
+    text: LOCAL_DAMAGE_CAPTION_TEXT,
+    style: { fontFamily: 'monospace', fontSize: LOCAL_DAMAGE_CAPTION_FONT_SIZE, fill: PALETTE.hud },
+  });
+  private damageCaptionEnabled = false;
   private readonly debugText = makeDebugText();
   private stageBounds: StageBounds;
   private readonly effects = new EffectsLayer();
@@ -671,6 +526,10 @@ export class Renderer {
     this.badgeContainer.addChild(this.crownMarker);
     this.localDamageText.anchor.set(0, 1);
     this.badgeContainer.addChild(this.localDamageText);
+    this.localDamageCaption.anchor.set(0, 1);
+    this.localDamageCaption.alpha = 0.75;
+    this.localDamageCaption.visible = false;
+    this.badgeContainer.addChild(this.localDamageCaption);
 
     this.ready = true;
   }
@@ -1040,12 +899,23 @@ export class Renderer {
     const readout = computeLocalDamageReadout(percent, this.viewSize);
     if (!readout) {
       this.localDamageText.visible = false;
+      this.localDamageCaption.visible = false;
       return;
     }
     this.localDamageText.visible = true;
     this.localDamageText.text = readout.text;
     this.localDamageText.position.set(readout.x, readout.y);
     this.localDamageText.style.fill = readout.danger ? PALETTE.danger : PALETTE.hud;
+    this.localDamageCaption.visible = this.damageCaptionEnabled;
+    if (this.damageCaptionEnabled) {
+      this.localDamageCaption.position.set(readout.x + this.localDamageText.width + 8, readout.y - 6);
+    }
+  }
+
+  /** Shows the "higher % = you fly farther" caption beside the local
+   * damage readout (see showLocalDamageCaption in badge-layout.ts). */
+  setDamageCaptionEnabled(enabled: boolean): void {
+    this.damageCaptionEnabled = enabled;
   }
 
   /** Ground-truth check of the browser's own WebGL context, independent
@@ -1174,7 +1044,7 @@ export class Renderer {
         fighterPositions,
         this.attractFraming
           ? attractCameraConfig(stageForDraw, vw, vh, fighterPositions)
-          : cameraConfig(stageForDraw, vw, vh, liveFighters.length, fighterSpanXHint),
+          : matchCameraConfig(stageForDraw, vw, vh, liveFighters.length, fighterSpanXHint, devMinFighterPx),
         // Real elapsed time between draws, so the camera's follow damping
         // runs on the same wall clock on a phone managing 15fps as on a
         // 60fps desktop.
@@ -1261,6 +1131,11 @@ export class Renderer {
     if (this.freezeRemainingMs > 0) {
       this.freezeRemainingMs -= dtMs;
       this.effects.update(dtMs);
+      for (let i = 0; i < frame.fighters.length; i++) {
+        const f = frame.fighters[i] as RenderFighterState;
+        if (f.eliminated) this.effects.resetTrail(i);
+        else this.effects.syncTrailPos(i, f.x, f.y);
+      }
       return;
     }
 
@@ -1284,6 +1159,7 @@ export class Renderer {
     let fightersAlive = 0;
     let fightersOnScreen = 0;
     this.spotlight.clear();
+    const trailView = { cam, viewWidth: vw, viewHeight: vh };
     for (let i = 0; i < frame.fighters.length; i++) {
       const f = frame.fighters[i] as RenderFighterState;
       const sprite = this.sprites[i] as FighterSprite;
@@ -1298,7 +1174,7 @@ export class Renderer {
       if (screen.x >= 0 && screen.x <= vw && screen.y >= 0 && screen.y <= vh) fightersOnScreen += 1;
       sprite.root.position.set(screen.x, screen.y);
       sprite.root.scale.set(cam.scale); // silhouette is drawn in world units
-      this.effects.trailFighter(i, screen.x, screen.y, f.hitstun > 0);
+      this.effects.trailFighter(i, f.x, f.y, f.hitstun > 0, dtMs, trailView);
       const char = frame.characters[i] as CharacterData | undefined;
       const isLocalPlayer = frame.localPlayerIndex === i;
       if (isLocalPlayer) this.drawSpotlight(now, screen.x, screen.y, cam.scale);
@@ -1326,7 +1202,7 @@ export class Renderer {
         anim: char ? resolveAnimation(char.name) : undefined,
         isLocalPlayer,
         edgeDangerFrac: isLocalPlayer ? computeEdgeDangerFrac(f.x, f.y, stageForDraw) : undefined,
-      });
+      }, dtMs);
       const headY = screen.y - clampHeadOffsetPx(FighterSprite.HEAD_TOP_OFFSET_WORLD * cam.scale);
       badgeCandidates.push({
         slot: i,
@@ -1499,6 +1375,13 @@ export class Renderer {
   }
 
   destroy(): void {
+    // loseContext() below fires 'webglcontextlost' asynchronously; a torn-down
+    // renderer must not report it as a failure of whatever match comes next.
+    this.onContextLost = null;
+    this.onContextRestored = null;
+    // Pixi nulls a destroyed object's position, so a render() after this
+    // point would throw "Cannot read properties of null (reading 'x')".
+    this.ready = false;
     this.parentResizeObserver?.disconnect();
     this.parentResizeObserver = null;
     // Hand the WebGL context back to the browser *now*, explicitly.

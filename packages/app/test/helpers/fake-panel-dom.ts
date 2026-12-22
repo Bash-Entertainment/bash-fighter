@@ -48,6 +48,7 @@ export class FakeElement extends EventTarget {
   maxLength = 0;
   placeholder = '';
   autocomplete = '';
+  disabled = false;
 
   constructor(tagName: string) {
     super();
@@ -76,6 +77,16 @@ export class FakeElement extends EventTarget {
     this.parent = null;
   }
 
+  insertAdjacentElement(position: string, el: FakeElement): FakeElement | null {
+    if (position !== 'afterend') throw new Error(`unsupported position: ${position}`);
+    if (this.parent === null) return null;
+    const idx = this.parent.children.indexOf(this);
+    if (idx === -1) return null;
+    this.parent.children.splice(idx + 1, 0, el);
+    el.parent = this.parent;
+    return el;
+  }
+
   append(...nodes: FakeElement[]): void {
     for (const node of nodes) this.appendChild(node);
   }
@@ -86,8 +97,18 @@ export class FakeElement extends EventTarget {
     else (this as unknown as Record<string, unknown>)[name] = value;
   }
 
+  getAttribute(name: string): string | null {
+    if (name === 'class') return this.className || null;
+    if (name === 'type') return this.type || null;
+    const v = (this as unknown as Record<string, unknown>)[name];
+    if (typeof v === 'string') return v;
+    if (v === true) return '';
+    return null;
+  }
+
   set innerHTML(html: string) {
     this.children = parseHtml(html);
+    for (const child of this.children) child.parent = this;
   }
 
   querySelector(selector: string): FakeElement | null {
@@ -132,6 +153,11 @@ function parseHtml(html: string): FakeElement[] {
       const [, name, value] = attrMatch;
       if (name === 'class') el.className = value ?? '';
       else if (name === 'type') el.type = value ?? '';
+      else if (name === 'disabled') el.disabled = true;
+      else if (name === 'maxlength') el.maxLength = Number(value ?? 0);
+      else if (name === 'placeholder') el.placeholder = value ?? '';
+      else if (name === 'autocomplete') el.autocomplete = value ?? '';
+      else if (name) (el as unknown as Record<string, unknown>)[name] = value ?? '';
     }
     top.appendChild(el);
     if (!VOID_TAGS.has(tag ?? '')) stack.push(el);

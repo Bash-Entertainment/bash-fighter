@@ -20,7 +20,11 @@ export class EffectsAudioBridge {
    * as "other". */
   private localFighterIndex = 0;
 
-  constructor(private readonly audio: AudioManager) {}
+  private readonly audio: AudioManager;
+
+  constructor(audio: AudioManager) {
+    this.audio = audio;
+  }
 
   /** Called once the caller knows its character roster / local slot
    * (immediately for a local Match; on server confirmation for
@@ -98,7 +102,7 @@ export class EffectsAudioBridge {
       } else if (ev.type === 'itemPickup') {
         this.audio.playItemPickup(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'itemUse') {
-        this.audio.playItemUse();
+        this.audio.playItemUse(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'jump') {
         this.audio.playJump(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'finalTwo') {

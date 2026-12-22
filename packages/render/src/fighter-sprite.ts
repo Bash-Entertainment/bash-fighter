@@ -102,20 +102,16 @@ export class FighterSprite {
   private readonly shieldGfx = new Graphics();
   private readonly bodyColor: number;
 
-  // Render-side-only bookkeeping for animation phase: which sim state we
-  // were in last draw() and how many consecutive draws we've been in it.
-  // This never feeds back into the sim; it just lets idle/run/attack
-  // cycles restart cleanly whenever the fighter's state changes.
+  // Render-side-only bookkeeping for animation phase. Fractional ticks
+  // preserve the existing 60Hz animation tuning while accounting for the
+  // actual elapsed time between draw calls.
   private lastState: FighterStateValue | undefined;
   private stateTicks = 0;
 
   private readonly localMarker = new Graphics();
   private readonly edgeWarning = new Graphics();
 
-  // Render-only pulse clock for the edge-danger ring (see draw()). Ticks
-  // once per draw() call, never read by the sim, never synced across
-  // clients -- purely local screen timing, same category as stateTicks
-  // above.
+  // Render-only 60Hz-equivalent pulse clock for the edge-danger ring.
   private pulseTicks = 0;
 
   constructor(playerIndex: number) {
@@ -128,7 +124,7 @@ export class FighterSprite {
     this.root.addChild(this.edgeWarning);
   }
 
-  draw(state: FighterVisualState): void {
+  draw(state: FighterVisualState, dtMs = 1000 / 60): void {
     if (state.isDead) {
       this.root.visible = false;
       return;
@@ -140,7 +136,7 @@ export class FighterSprite {
         this.stateTicks = 0;
         this.lastState = state.state;
       } else {
-        this.stateTicks += 1;
+        this.stateTicks += dtMs / (1000 / 60);
       }
     }
 
@@ -182,7 +178,7 @@ export class FighterSprite {
     this.localMarker.clear();
     if (state.isLocalPlayer) this.drawLocalMarker();
 
-    this.pulseTicks += 1;
+    this.pulseTicks += dtMs / (1000 / 60);
     this.edgeWarning.clear();
     const danger = state.isLocalPlayer ? (state.edgeDangerFrac ?? 0) : 0;
     if (danger > 0) this.drawEdgeWarning(danger);

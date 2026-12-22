@@ -26,15 +26,15 @@ export class ReplayScreen {
     this.root.innerHTML = `
       <div class="wordmark">REPLAYS</div>
       <div class="subtitle">Watch a recorded match play back. These are the same deterministic fixtures the test suite replays to catch regressions.</div>
-      <button class="btn btn-secondary" id="replay-picker-back-btn">Back</button>
+      <button class="btn btn-secondary" id="replay-picker-back-btn" aria-label="Back to title">Back</button>
       <div id="replay-picker" class="replay-picker"></div>
       <div id="replay-player" class="replay-player hidden">
         <div id="replay-canvas-mount" class="replay-canvas-mount"></div>
         <div class="replay-controls">
           <button class="btn btn-secondary" id="replay-play-btn">Play</button>
-          <input type="range" id="replay-scrub" min="0" max="0" value="0" step="1" />
+          <input type="range" id="replay-scrub" min="0" max="0" value="0" step="1" aria-label="Replay position" />
           <span id="replay-tick-label" class="replay-tick-label">tick 0 / 0</span>
-          <button class="btn btn-secondary" id="replay-back-btn">Back</button>
+          <button class="btn btn-secondary" id="replay-back-btn" aria-label="Stop replay and back to title">Back</button>
         </div>
       </div>
     `;
@@ -55,8 +55,14 @@ export class ReplayScreen {
       this.pickerEl.appendChild(card);
     }
 
-    this.playBtn.addEventListener('click', () => this.viewer?.togglePlay());
-    this.scrubEl.addEventListener('input', () => this.viewer?.seekTo(Number(this.scrubEl.value)));
+    this.playBtn.addEventListener('click', () => {
+      this.viewer?.togglePlay();
+      this.updateScrubA11y();
+    });
+    this.scrubEl.addEventListener('input', () => {
+      this.viewer?.seekTo(Number(this.scrubEl.value));
+      this.updateScrubA11y();
+    });
     (this.root.querySelector('#replay-back-btn') as HTMLButtonElement).addEventListener('click', () => {
       this.stopViewer();
       this.hide();
@@ -78,6 +84,7 @@ export class ReplayScreen {
     this.viewer = viewer;
     this.scrubEl.max = String(viewer.totalTicks - 1);
     this.scrubEl.value = '0';
+    this.updateScrubA11y();
     // Hide the fixture picker once a replay is loaded -- otherwise it
     // keeps its full height above the player, pushing the canvas and
     // Play/scrub/Back controls hundreds of pixels below the fold with
@@ -93,11 +100,26 @@ export class ReplayScreen {
       if (!this.viewer) return;
       this.scrubEl.value = String(this.viewer.currentTick);
       this.tickLabel.textContent = `tick ${this.viewer.currentTick} / ${this.viewer.totalTicks - 1}`;
-      this.playBtn.textContent = this.viewer.isPlaying ? 'Pause' : 'Play';
+      // The text is the button's accessible name: only write it when it
+      // actually changes, not every frame.
+      const playLabel = this.viewer.isPlaying ? 'Pause' : 'Play';
+      if (this.playBtn.textContent !== playLabel) this.playBtn.textContent = playLabel;
       this.rafHandle = requestAnimationFrame(step);
     };
     cancelAnimationFrame(this.rafHandle);
     this.rafHandle = requestAnimationFrame(step);
+  }
+
+  // The slider's spoken value ("tick N of M", matching the visual label).
+  // Refreshed on load, seek and Play/Pause only -- not every frame from
+  // tickUiLoop, which would flood a screen reader with a new value 60 times
+  // a second during playback. Pausing or seeking brings it up to date.
+  private updateScrubA11y(): void {
+    if (!this.viewer) return;
+    this.scrubEl.setAttribute(
+      'aria-valuetext',
+      `tick ${this.viewer.currentTick} of ${this.viewer.totalTicks - 1}`,
+    );
   }
 
   private stopViewer(): void {

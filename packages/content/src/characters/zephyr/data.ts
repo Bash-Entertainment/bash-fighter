@@ -133,11 +133,43 @@ const downAir: MoveDef = {
   ],
 };
 
+// Special (BUTTON_SPECIAL, grounded or airborne). A spinning kick that
+// covers both sides and launches almost straight up, toward the acrobat's
+// aerial game.
+// Slower startup, a bigger and longer hitbox and more knockback than the
+// forward tilt, paid for with a long endlag.
+const special: MoveDef = {
+  id: MoveId.SPECIAL,
+  name: 'Cyclone',
+  windows: [
+    { kind: 'startup', duration: 12, hitboxes: [] },
+    {
+      kind: 'active',
+      duration: 8,
+      hitboxes: [
+        {
+          id: 0,
+          offsetX: fromFloat(0),
+          offsetY: fromFloat(4),
+          width: fromFloat(30),
+          height: fromFloat(22),
+          angleIdx: 220,
+          damage: fromInt(8),
+          baseKnockback: fromFloat(8.0),
+          knockbackGrowth: fromFloat(0.8),
+          priority: 3,
+        },
+      ],
+    },
+    { kind: 'endlag', duration: 24, hitboxes: [] },
+  ],
+};
+
 export const ZEPHYR_CHARACTER: CharacterData = {
   name: 'Zephyr',
   blurb: 'acrobat · fast aerials',
   weight: fromFloat(75),
   hurtboxWidth: fromFloat(13),
   hurtboxHeight: fromFloat(24),
-  moves: [jab, forwardTilt, upAir, downAir],
+  moves: [jab, forwardTilt, upAir, downAir, special],
 };
