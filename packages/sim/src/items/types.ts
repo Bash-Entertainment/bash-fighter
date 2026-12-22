@@ -21,10 +21,17 @@ export interface ItemTypeDef {
   id: ItemTypeIdValue;
   name: string;
   kind: ItemKind;
-  /** World-space box used both for on-ground pickup overlap and (for
-   * 'thrown'/'explosive') the effect's hit/blast box. */
+  /** World-space box a fighter has to overlap to pick the item up. */
   boxWidth: Fixed;
   boxHeight: Fixed;
+  /** World-space box that hits when the item is used: the swing, the
+   * projectile in flight, or the blast. Sized to what the renderer draws
+   * (packages/render/src/item-sprite.ts). Unused by 'heal'. */
+  hitWidth: Fixed;
+  hitHeight: Fixed;
+  /** 'melee' only: how far in front of the holder's center the hit box is
+   * centered. */
+  hitOffsetX: Fixed;
   damage: Fixed;
   baseKnockback: Fixed;
   knockbackGrowth: Fixed;

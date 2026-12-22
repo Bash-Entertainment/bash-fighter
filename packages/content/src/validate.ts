@@ -238,6 +238,16 @@ function validateItemType(item: ItemTypeDef, errors: ValidationError[]): void {
   if (!isFinitePositiveInt(item.boxHeight)) {
     errors.push({ path: path + '.boxHeight', message: 'boxHeight must be a finite integer > 0, got ' + item.boxHeight });
   }
+  if (item.kind !== 'heal') {
+    for (const field of ['hitWidth', 'hitHeight'] as const) {
+      if (!isFinitePositiveInt(item[field])) {
+        errors.push({ path: path + '.' + field, message: field + ' must be a finite integer > 0, got ' + item[field] });
+      }
+    }
+  }
+  if (!isFiniteNonNegativeInt(item.hitOffsetX)) {
+    errors.push({ path: path + '.hitOffsetX', message: 'hitOffsetX must be a finite integer >= 0, got ' + item.hitOffsetX });
+  }
   if (!isFiniteNonNegativeInt(item.damage)) {
     errors.push({ path: path + '.damage', message: 'damage must be >= 0 (finite integer), got ' + item.damage });
   }
