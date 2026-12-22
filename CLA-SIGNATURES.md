@@ -44,3 +44,4 @@ to add it again on later PRs.
 - @Shriraj888: I have read and agree to the Bash Fighter CLA (CLA.md).
 - @ezherulutas: I have read and agree to the Bash Fighter CLA (CLA.md).
 - @MikeiasYuri: I have read and agree to the Bash Fighter CLA (CLA.md).
+- @olaf6630: I have read and agree to the Bash Fighter CLA (CLA.md).
