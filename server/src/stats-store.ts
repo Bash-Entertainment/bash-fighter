@@ -365,6 +365,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
         ? 'matchEnded'
         : 'disconnected';
     const derived = computeDerivedPlayMetrics(conn, match);
+    const endedAtMs = conn.leftAtMs ?? now();
     const record: StoredSessionEndRecord = {
       type: 'sessionEnd',
       ts: new Date(now()).toISOString(),
@@ -373,7 +374,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       weaponDrop: match.weaponDrop,
       eliminated: seat.eliminated,
       endReason,
-      sessionDurationSec: Number(((now() - seat.joinedAt) / 1000).toFixed(1)),
+      sessionDurationSec: Number(((endedAtMs - seat.joinedAt) / 1000).toFixed(1)),
       koCount: match.sim ? match.sim.getFighter(conn.slot).koCount : null,
       deathCount: match.sim ? match.sim.getFighter(conn.slot).deathCount : null,
       attackPresses: seat.attackPresses ?? null,
