@@ -24,6 +24,7 @@ import { ItemSprite } from './item-sprite.ts';
 import { HazardSprite } from './hazard-sprite.ts';
 import { drawDebugBoxes, makeDebugText, formatDebugText, type DebugFighterInput } from './debug-overlay.ts';
 import { EffectsLayer } from './effects.ts';
+import { PlayerTrail } from './player-trail.ts';
 import { resolveAnimation } from '@bash-fighter/content';
 import {
   computeBadgePlacements,
@@ -306,6 +307,7 @@ export class Renderer {
   private readonly debugText = makeDebugText();
   private stageBounds: StageBounds;
   private readonly effects = new EffectsLayer();
+  private readonly playerTrail = new PlayerTrail();
   private lastFrameTimeMs: number | null = null;
   // Frame-time-driven adaptive resolution governor (2026-09-21, see
   // wiki: Real Player Measurements 2026-09-14 -- 82% of real sessions
@@ -391,6 +393,11 @@ export class Renderer {
 
   constructor(stageBounds: StageBounds) {
     this.stageBounds = stageBounds;
+  }
+
+  /** Colour of the local player's cosmetic trail, or null for none. */
+  setLocalTrail(colour: number | null): void {
+    this.playerTrail.setColour(colour);
   }
 
   /** Swap the static arena the renderer draws, e.g. once an online match's
@@ -503,6 +510,7 @@ export class Renderer {
     this.world.addChild(this.stageLayer);
     this.world.addChild(this.hazardContainer);
     this.world.addChild(this.spotlight);
+    this.world.addChild(this.playerTrail.root);
     this.world.addChild(this.spriteContainer);
     this.world.addChild(this.itemContainer);
     this.world.addChild(this.effects.root);
@@ -1201,6 +1209,11 @@ export class Renderer {
         top: screen.y - bodyTopWorld * cam.scale,
         bottom: screen.y,
       });
+    }
+    if (localLivingFighter && localLivingFighter.state !== FighterStateId.DEAD) {
+      this.playerTrail.update(localLivingFighter.x, localLivingFighter.y + BODY_HEIGHT / 2, dtMs, cam, vw, vh);
+    } else {
+      this.playerTrail.clear();
     }
     this.lastFrameFightersAlive = fightersAlive;
     this.lastFrameFightersOnScreen = fightersOnScreen;

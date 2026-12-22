@@ -601,9 +601,9 @@ export function worldToScreen(
   cam: CameraView,
   viewWidth: number,
   viewHeight: number,
+  out: { x: number; y: number } = { x: 0, y: 0 },
 ): { x: number; y: number } {
-  return {
-    x: viewWidth / 2 + (x - cam.centerX) * cam.scale,
-    y: viewHeight / 2 - (y - cam.centerY) * cam.scale,
-  };
+  out.x = viewWidth / 2 + (x - cam.centerX) * cam.scale;
+  out.y = viewHeight / 2 - (y - cam.centerY) * cam.scale;
+  return out;
 }
