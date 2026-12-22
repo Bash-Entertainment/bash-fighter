@@ -145,6 +145,7 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
       devicePixelRatio: report?.devicePixelRatio ?? null,
       requeued: report?.requeued ?? (conn.requeuedAtJoin ? true : null),
       autoContinued: report?.autoContinued ?? null,
+      finishedMatches: report?.finishedMatches ?? null,
       contextLostCount: report?.contextLostCount ?? null,
       renderStalled: report?.renderStalled ?? null,
       // Device-capability tags and frame/network telemetry added
