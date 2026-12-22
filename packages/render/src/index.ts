@@ -1131,6 +1131,11 @@ export class Renderer {
     if (this.freezeRemainingMs > 0) {
       this.freezeRemainingMs -= dtMs;
       this.effects.update(dtMs);
+      for (let i = 0; i < frame.fighters.length; i++) {
+        const f = frame.fighters[i] as RenderFighterState;
+        if (f.eliminated) this.effects.resetTrail(i);
+        else this.effects.syncTrailPos(i, f.x, f.y);
+      }
       return;
     }
 

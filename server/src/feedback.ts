@@ -306,6 +306,12 @@ export function createFeedbackHandler(options: FeedbackHandlerOptions = {}) {
       if (ratings) record.ratings = ratings;
       if (context) record.context = context;
 
+      // Checked again here because requests sent at the same time all pass
+      // the first check before any of them is recorded.
+      if (!limiter.check(address, now())) {
+        sendJson(res, 429, { ok: false, error: 'too many submissions, try again later' });
+        return;
+      }
       limiter.record(address, now());
       appendFeedbackLine(logPath, record);
       sendJson(res, 200, { ok: true });
