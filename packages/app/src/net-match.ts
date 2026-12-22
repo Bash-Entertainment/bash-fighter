@@ -608,6 +608,7 @@ export class NetMatch {
       ws.send(JSON.stringify(hello));
     });
     ws.addEventListener('message', (ev) => {
+      if (this.stopped) return;
       // Guard against a message arriving on a socket we've already
       // superseded. openSocket() replaces this.ws with a new WebSocket on
       // every (re)connect attempt, but the *old* socket object's own
