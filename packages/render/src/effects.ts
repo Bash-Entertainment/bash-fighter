@@ -304,6 +304,13 @@ export class EffectsLayer {
     this.trails.push({ g, ageMs: 0, lifeMs: 110 + speedFrac * 80 });
   }
 
+  /** Record a fighter's current world position without drawing a trail
+   * (used during hit-pause freeze frames so the first frame after freeze
+   * does not divide the entire freeze displacement by a single dtMs). */
+  syncTrailPos(fighterIndex: number, worldX: number, worldY: number): void {
+    this.lastTrailPos.set(fighterIndex, { x: worldX, y: worldY });
+  }
+
   /** Drop tracked position state for a fighter that's no longer live
    * (eliminated / respawned) so a stale huge jump doesn't get read as a
    * trail-worthy "speed" on its next appearance. */
