@@ -608,6 +608,7 @@ export class NetMatch {
       ws.send(JSON.stringify(hello));
     });
     ws.addEventListener('message', (ev) => {
+      if (this.stopped) return;
       // Guard against a message arriving on a socket we've already
       // superseded. openSocket() replaces this.ws with a new WebSocket on
       // every (re)connect attempt, but the *old* socket object's own
@@ -623,7 +624,6 @@ export class NetMatch {
       // exactly what froze the client on a "Match complete" chip while the
       // server's own logs showed the real match still running (2026-09-09,
       // see wiki "End-of-Match Screen Missing Entirely" and its follow-up).
-      if (this.stopped) return;
       if (this.ws !== ws) return;
       if (typeof ev.data === 'string') {
         this.handleControl(JSON.parse(ev.data) as ServerControlMessage);
