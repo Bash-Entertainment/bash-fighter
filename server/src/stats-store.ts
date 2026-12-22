@@ -159,6 +159,12 @@ export interface StoredSessionEndRecord {
   predictionCorrectionCount: number | null;
   predictionCorrectionMaxUnits: number | null;
   inputAckRttMedianMs: number | null;
+  /** Render-resolution and WebGL context robustness telemetry from
+   *  SessionReportMessage. Null when not reported. */
+  contextLostCount: number | null;
+  renderStalled: boolean | null;
+  renderResolution: number | null;
+  resolutionDowngrades: number | null;
 }
 
 export type StatsRecord = StoredMatchEndRecord | StoredSessionEndRecord;
@@ -365,6 +371,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
         ? 'matchEnded'
         : 'disconnected';
     const derived = computeDerivedPlayMetrics(conn, match);
+    const endedAtMs = conn.leftAtMs ?? now();
     const record: StoredSessionEndRecord = {
       type: 'sessionEnd',
       ts: new Date(now()).toISOString(),
@@ -373,7 +380,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       weaponDrop: match.weaponDrop,
       eliminated: seat.eliminated,
       endReason,
-      sessionDurationSec: Number(((now() - seat.joinedAt) / 1000).toFixed(1)),
+      sessionDurationSec: Number(((endedAtMs - seat.joinedAt) / 1000).toFixed(1)),
       koCount: match.sim ? match.sim.getFighter(conn.slot).koCount : null,
       deathCount: match.sim ? match.sim.getFighter(conn.slot).deathCount : null,
       attackPresses: seat.attackPresses ?? null,
@@ -427,6 +434,10 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       predictionCorrectionCount: report?.predictionCorrectionCount ?? null,
       predictionCorrectionMaxUnits: report?.predictionCorrectionMaxUnits ?? null,
       inputAckRttMedianMs: report?.inputAckRttMedianMs ?? null,
+      contextLostCount: report?.contextLostCount ?? null,
+      renderStalled: report?.renderStalled ?? null,
+      renderResolution: report?.renderResolution ?? null,
+      resolutionDowngrades: report?.resolutionDowngrades ?? null,
       trace: seat.trace.entries,
     };
     appendStatsLine(logPath, record);
