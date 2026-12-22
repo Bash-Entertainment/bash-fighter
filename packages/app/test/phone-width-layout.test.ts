@@ -34,6 +34,16 @@ test('phone widths give the canvas the full width and keep the dense list out of
   assert.match(phone, /#hud:has\(\.hud-list\.dense\) \{[^}]*top: 80px;/);
 });
 
+// The first match has 8 fighters, which is not dense, so it missed the rules
+// above: the top buttons covered the clock and the cards covered the arena.
+test('an 8-fighter match gets the phone layout too, upright and sideways', () => {
+  const phone = mediaBlock('max-width: 480px');
+  assert.match(phone, /#hud,\s*#hud:has\(\.hud-list\.dense\) \{[^}]*top: 80px;/);
+  assert.match(phone, /\.hud-list,\s*\.hud-list\.dense \{\s*display: none;/);
+  const sideways = mediaBlock('max-height: 500px');
+  assert.match(sideways, /#hud:not\(:has\(\.hud-list\.dense\)\) \.hud-list \{\s*display: none;/);
+});
+
 test('on the narrowest phones the stick and the button cluster cannot overlap', () => {
   const narrow = mediaBlock('max-width: 330px');
   const size = (sel: string): number => {

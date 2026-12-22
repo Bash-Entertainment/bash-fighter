@@ -134,6 +134,7 @@ function baseItem(overrides: Partial<ItemSnapshot> = {}): ItemSnapshot {
     velY: fx.fromFloat(0),
     state: 0,
     holder: -1,
+    owner: -1,
     fuseTicks: 0,
     ...overrides,
   } as ItemSnapshot;
@@ -150,7 +151,14 @@ test('detectItemEvents: use fires when an armed item stops being armed', () => {
   const prev = [baseItem({ state: 3, active: true })];
   const curr = [baseItem({ state: 0, active: false })];
   const events = detectItemEvents(prev, curr, 1);
-  assert.deepEqual(events, [{ type: 'itemUse', slot: 0 }]);
+  assert.deepEqual(events, [{ type: 'itemUse', slot: 0, fighterIndex: -1 }]);
+});
+
+test('detectItemEvents: use carries the armed item owner as fighterIndex', () => {
+  const prev = [baseItem({ state: 3, active: true, owner: 2 })];
+  const curr = [baseItem({ state: 0, active: false, owner: 2 })];
+  const events = detectItemEvents(prev, curr, 1);
+  assert.deepEqual(events, [{ type: 'itemUse', slot: 0, fighterIndex: 2 }]);
 });
 
 test('detectFighterEvents: a rising koCount fires a knockout for that fighter', () => {

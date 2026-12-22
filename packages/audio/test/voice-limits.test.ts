@@ -187,31 +187,49 @@ describe('AudioManager: a multi-hit-plus-KO frame stays bounded', () => {
     }
   });
 
-  it('routes the master bus through a limiter before the speakers', () => {
+  it('routes the mix through a limiter before the speakers', () => {
     newManager();
-    const master = ctx.gains[0]!;
-    assert.equal(master.outputs.length, 1);
-    const limiter = master.outputs[0]!;
+    const mix = ctx.gains[0]!;
+    assert.equal(mix.outputs.length, 1);
+    const limiter = mix.outputs[0]!;
     assert.equal(limiter.kind, 'compressor');
     assert.equal(limiter.outputs.length, 1);
     const trim = limiter.outputs[0] as FakeGain;
     assert.ok(trim.gain.value > 0.7 && trim.gain.value < 1, 'makeup-gain trim keeps quiet sounds at their old level');
-    assert.deepEqual(trim.outputs, [ctx.destination]);
+    assert.equal(trim.outputs.length, 1);
+    assert.deepEqual(trim.outputs[0]!.outputs, [ctx.destination]);
+  });
+
+  // 2026-12-21 playtester report: a crowded pile-up "was quite loud even though I had
+  // significantly lowered the game volume". With the volume gain in front of the limiter, the
+  // limiter tamed a pile-up at full volume but stopped acting once volume was lowered, so the
+  // pile-up came out about as loud at 40% as at 100%. Volume must be applied after the limiter.
+  it('applies the volume after the limiter, so lowering it scales a pile-up proportionally', () => {
+    const audio = newManager();
+    audio.setVolume(0.4);
+    const mix = ctx.gains[0]!;
+    const limiter = mix.outputs[0]!;
+    const trim = limiter.outputs[0]!;
+    const volumeNode = trim.outputs[0] as FakeGain;
+    assert.equal(mix.gain.value, 1, 'the voices sum at unity gain into the limiter');
+    assert.equal(volumeNode.gain.value, 0.4);
+    assert.deepEqual(volumeNode.outputs, [ctx.destination]);
+    audio.setMuted(true);
+    assert.equal(volumeNode.gain.value, 0);
   });
 
   it('admits an own cue above the 14-voice non-own cap while staying bounded (#211)', () => {
     const audio = newManager();
-    // Fill all 14 general voice slots with non-own cues across consecutive instants.
-    for (let i = 0; i < 6; i++) {
-      audio.playHit({ damage: 8, strength: 0.6, weight: 100, isOwn: false, seed: i });
-      ctx.currentTime += 0.005;
-    }
-    for (let i = 0; i < 4; i++) {
-      audio.playJump(false);
-      ctx.currentTime += 0.005;
-    }
-    for (let i = 0; i < 4; i++) {
-      audio.playItemPickup(false);
+    // Fill all 14 general voice slots with cues across consecutive instants. Global stingers
+    // (isOwn unset) are used because other fighters' cues are rate-limited to one per window.
+    const fillers = [
+      ...Array(4).fill(() => audio.playArenaShrink()),
+      ...Array(4).fill(() => audio.playItemSpawn()),
+      ...Array(4).fill(() => audio.playFinalTwo()),
+      ...Array(2).fill(() => audio.playItemUse()),
+    ] as (() => void)[];
+    for (const fill of fillers) {
+      fill();
       ctx.currentTime += 0.005;
     }
     assert.equal(audio.activeVoiceCount, 14);
@@ -228,5 +246,76 @@ describe('AudioManager: a multi-hit-plus-KO frame stays bounded', () => {
       ctx.currentTime += 0.005;
     }
     assert.ok(audio.activeVoiceCount <= 18, `expected <= 18 total voices, got ${audio.activeVoiceCount}`);
+  });
+});
+
+describe("AudioManager: other fighters' repeated cues merge into one", () => {
+  beforeEach(() => {
+    ctx = new FakeAudioContext();
+    (globalThis as unknown as { window: unknown }).window = { AudioContext: function () { return ctx; } };
+  });
+
+  function startsOver(seconds: number, fire: (audio: AudioManager) => void): number {
+    const audio = newManager();
+    const before = ctx.sources.length;
+    for (let t = 0; t < seconds; t += 0.05) {
+      fire(audio);
+      ctx.currentTime += 0.05;
+    }
+    return ctx.sources.slice(before).filter((s) => s.startedAt !== null && s.kind === 'oscillator').length;
+  }
+
+  it('ten other fighters hit in the same frame start a single hit voice', () => {
+    const audio = newManager();
+    for (let i = 0; i < 10; i++) audio.playHit({ damage: 8, strength: 0.2, weight: 140, isOwn: false, seed: i });
+    assert.equal(startedNow().filter((s) => s.kind === 'oscillator').length, 1);
+  });
+
+  it('a sustained pile-up of other fighters plays at most ten hit voices a second', () => {
+    // 20 snapshots a second, ten other-fighter hits in each: 200 hit events in one second.
+    const voices = startsOver(1, (audio) => {
+      for (let i = 0; i < 10; i++) audio.playHit({ damage: 8, strength: 0.2, weight: 140, isOwn: false, seed: i });
+    });
+    assert.ok(voices <= 10, `expected <= 10 hit voices in one second, got ${voices}`);
+    assert.ok(voices >= 5, `the crowd must stay audible, got ${voices}`);
+  });
+
+  it('several other fighters eliminated at once play one elimination chirp', () => {
+    const audio = newManager();
+    for (let i = 0; i < 6; i++) audio.playElimination(false);
+    assert.equal(startedNow().length, 1);
+  });
+
+  it("the local player's own hit still plays inside a rate-limited pile-up", () => {
+    const audio = newManager();
+    const mix = ctx.gains[0]!;
+    for (let i = 0; i < 10; i++) audio.playHit({ damage: 8, strength: 0.4, isOwn: false, seed: i });
+    const before = ctx.gains.length;
+    audio.playHit({ damage: 14, strength: 1, weight: 100, isOwn: true, landed: true, seed: 99 });
+    assert.ok(ctx.gains.slice(before).some((g) => g.outputs.includes(mix) && g.gain.peak >= 0.9));
+  });
+
+  it("other fighters' item-use cues are rate-limited and quieter than own item use", () => {
+    const audio = newManager();
+    const mix = ctx.gains[0]!;
+    for (let i = 0; i < 10; i++) audio.playItemUse(false);
+    // One admitted impact voice (main tone + sub-thump oscillators at strength 0.8).
+    assert.equal(audio.activeVoiceCount, 1);
+    assert.equal(startedNow().filter((s) => s.kind === 'oscillator').length, 2);
+    const otherPeak = Math.max(
+      ...ctx.gains.filter((g) => g.outputs.includes(mix)).map((g) => g.gain.peak),
+    );
+
+    ctx.currentTime += 0.05;
+    audio.playItemUse(false);
+    assert.equal(audio.activeVoiceCount, 1);
+
+    const beforeOwn = ctx.gains.length;
+    audio.playItemUse(true);
+    assert.equal(audio.activeVoiceCount, 2);
+    const ownPeak = Math.max(
+      ...ctx.gains.slice(beforeOwn).filter((g) => g.outputs.includes(mix)).map((g) => g.gain.peak),
+    );
+    assert.ok(otherPeak < ownPeak, `expected other gain (${otherPeak}) < own gain (${ownPeak})`);
   });
 });

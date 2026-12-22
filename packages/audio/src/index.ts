@@ -65,9 +65,15 @@ const MAX_OWN_VOICES = 18;
 const MAX_VOICES_PER_CUE = 4;
 const MAX_HIT_VOICES = 6;
 const MAX_SAME_INSTANT_PER_CUE = 2;
+// Other fighters' cues (2026-12-21 playtester report of a loud, repetitive sound while many
+// fighters traded hits): at most one voice of each such cue per window, so ten simultaneous or
+// back-to-back events read as one. Own cues are never rate-limited (issue #211).
+const OTHER_CUE_MIN_INTERVAL_S = 0.1;
 
-// Master-bus limiter: a hard-knee DynamicsCompressorNode that leaves single voices alone and
-// catches summed peaks before they clip at the speakers.
+// Mix-bus limiter: a hard-knee DynamicsCompressorNode that leaves single voices alone and
+// catches summed peaks before they clip at the speakers. It sits before the volume gain: in
+// front of it, a lowered volume pulled pile-ups under the threshold, so they came out about as
+// loud at 40% volume as at 100% (2026-12-21 playtester report).
 const LIMITER_THRESHOLD_DB = -3;
 const LIMITER_RATIO = 20;
 const LIMITER_ATTACK_S = 0.003;
@@ -246,14 +252,67 @@ export function computeEffectiveGain(muted: boolean, volume: number): number {
 // buffer-backed sounds through the same voice cap and mute control.
 // ---------------------------------------------------------------------
 
+// -- Ring-damage pulse ------------------------------------------------
+
+// Ring-damage pulse tuning (#277). A playtester called the old cue (a 0.5-gain
+// sawtooth every ~0.3 s while outside the safe zone) "loud and repetitive". The
+// local player's pulse keeps its pitch and length so it still reads as the same
+// warning, but uses a softer triangle wave, starts quieter and fades over the
+// first few pulses of a streak to a floor it never drops below, so it keeps
+// sounding for as long as the damage continues.
+const RING_DAMAGE_FREQ = 140;
+const RING_DAMAGE_DURATION_S = 0.12;
+const RING_DAMAGE_WAVEFORM: OscillatorType = 'triangle';
+/** Own cue's gain on the first pulse of a streak (was 0.5). */
+const RING_DAMAGE_OWN_GAIN = 0.3;
+/** How much quieter each following pulse of a streak is, down to the floor. */
+const RING_DAMAGE_OWN_GAIN_STEP = 0.04;
+/** The own cue never fades below this while damage continues. */
+export const RING_DAMAGE_OWN_GAIN_FLOOR = 0.18;
+/** Another fighter's ring-damage cue, unchanged (before the shared non-own attenuation). */
+const RING_DAMAGE_OTHER_GAIN = 0.15;
+/** A gap longer than this between pulses ends the streak; the next pulse starts loud again.
+ * Callers pulse every ~0.3 s while the damage lasts. */
+const RING_DAMAGE_STREAK_RESET_S = 0.5;
+
+export interface RingDamageInput {
+  /** The local player's own ring damage (true) or another fighter's (false). */
+  isOwn: boolean;
+  /** 0 for the first pulse of a streak, then 1, 2, ... while the damage continues. */
+  pulseIndex: number;
+}
+
+export interface RingDamageParams {
+  freq: number;
+  duration: number;
+  /** 0..1 gain before the shared own/non-own attenuation and the master volume. */
+  gain: number;
+  waveform: OscillatorType;
+}
+
+/** Pure function: how the `pulseIndex`-th ring-damage pulse of a streak should sound (#277).
+ * The own cue starts at RING_DAMAGE_OWN_GAIN and steps down by RING_DAMAGE_OWN_GAIN_STEP per
+ * pulse to RING_DAMAGE_OWN_GAIN_FLOOR; another fighter's cue stays at RING_DAMAGE_OTHER_GAIN. */
+export function computeRingDamageParams(input: RingDamageInput): RingDamageParams {
+  const pulse = Math.max(0, Math.floor(input.pulseIndex));
+  const gain = input.isOwn
+    ? Math.max(RING_DAMAGE_OWN_GAIN_FLOOR, RING_DAMAGE_OWN_GAIN - pulse * RING_DAMAGE_OWN_GAIN_STEP)
+    : RING_DAMAGE_OTHER_GAIN;
+  return { freq: RING_DAMAGE_FREQ, duration: RING_DAMAGE_DURATION_S, gain, waveform: RING_DAMAGE_WAVEFORM };
+}
+
 type ActiveVoice = { cue: string; startsAt: number; stop: () => void; endsAt: number };
 
 export class AudioManager {
   private ctx: AudioContext | null = null;
+  /** Every voice connects here; summed at unity gain into the limiter. */
+  private mixBus: GainNode | null = null;
+  /** Mute/volume, after the limiter and just before the speakers. */
   private masterGain: GainNode | null = null;
   private buffers = new Map<string, AudioBuffer>();
   private loadPromises = new Map<string, Promise<AudioBuffer | null>>();
   private activeVoices: ActiveVoice[] = [];
+  private lastOtherCueStartAt = new Map<string, number>();
   private muted: boolean;
   private volume: number;
   private lobbyMusicSource: AudioBufferSourceNode | null = null;
@@ -263,6 +322,9 @@ export class AudioManager {
   private lobbyMusicGeneration = 0;
   private readonly assetBase: string;
   private initialized = false;
+  /** The local player's ring-damage streak (#277): when the last own pulse played, and its index. */
+  private lastOwnRingPulseAt = -Infinity;
+  private ownRingPulseIndex = 0;
   // Shared, short-lived noise buffer reused by every noise-mixed hit
   // instead of allocating a new Float32Array per event -- built once on
   // init, never touched on the hot path.
@@ -375,8 +437,7 @@ export class AudioManager {
     if (!Ctor) return; // no Web Audio support -- audio is best-effort, never blocks gameplay
     const ctx = new Ctor();
     this.ctx = ctx;
-    const gain = ctx.createGain();
-    gain.gain.value = computeEffectiveGain(this.muted, this.volume);
+    const mix = ctx.createGain();
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = LIMITER_THRESHOLD_DB;
     limiter.knee.value = 0;
@@ -385,10 +446,14 @@ export class AudioManager {
     limiter.release.value = LIMITER_RELEASE_S;
     const trim = ctx.createGain();
     trim.gain.value = LIMITER_TRIM;
-    gain.connect(limiter);
+    const master = ctx.createGain();
+    master.gain.value = computeEffectiveGain(this.muted, this.volume);
+    mix.connect(limiter);
     limiter.connect(trim);
-    trim.connect(ctx.destination);
-    this.masterGain = gain;
+    trim.connect(master);
+    master.connect(ctx.destination);
+    this.mixBus = mix;
+    this.masterGain = master;
     this.noiseBuffer = this.buildNoiseBuffer(ctx);
     for (const name of Object.keys(SOUND_FILES) as SoundName[]) void this.load(name);
   }
@@ -449,16 +514,23 @@ export class AudioManager {
   }
 
   /** Whether one more voice of `cue` starting at `startsAt` fits under the global cap, the
-   * per-cue cap and the same-instant cap. Local-player (`isOwn`) cues keep a small reserve above
-   * MAX_VOICES so crowded non-own hits cannot drown out the player's own cues. */
-  private hasVoiceRoom(cue: string, startsAt: number, isOwn = false): boolean {
+   * per-cue cap and the same-instant cap; another fighter's cue (`isOwn` false) must also be
+   * OTHER_CUE_MIN_INTERVAL_S after the last one admitted. Records that admission. Local-player
+   * (`isOwn` true) cues keep a small reserve above MAX_VOICES so crowded non-own hits cannot
+   * drown out the player's own cues. */
+  private claimVoice(cue: string, startsAt: number, isOwn: boolean | undefined): boolean {
     this.pruneFinishedVoices();
-    const globalCap = isOwn ? MAX_OWN_VOICES : MAX_VOICES;
+    const globalCap = isOwn === true ? MAX_OWN_VOICES : MAX_VOICES;
     if (this.activeVoices.length >= globalCap) return false;
     const sameCue = this.activeVoices.filter((v) => v.cue === cue);
     const cueCap = cue.startsWith('playHit') ? MAX_HIT_VOICES : MAX_VOICES_PER_CUE;
     if (sameCue.length >= cueCap) return false;
-    return sameCue.filter((v) => v.startsAt === startsAt).length < MAX_SAME_INSTANT_PER_CUE;
+    if (sameCue.filter((v) => v.startsAt === startsAt).length >= MAX_SAME_INSTANT_PER_CUE) return false;
+    if (isOwn !== false) return true;
+    const lastOther = this.lastOtherCueStartAt.get(cue);
+    if (lastOther !== undefined && startsAt - lastOther < OTHER_CUE_MIN_INTERVAL_S) return false;
+    this.lastOtherCueStartAt.set(cue, startsAt);
+    return true;
   }
 
   private trackVoice(cue: string, startsAt: number, endsAt: number, stop: () => void): void {
@@ -482,7 +554,7 @@ export class AudioManager {
     // The local player's own hits get their own budget, so a crowd of distant hits arriving
     // earlier in the same frame can never crowd out the one the player actually caused or took.
     const cue = input.isOwn ? 'playHit:own' : 'playHit';
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime, input.isOwn === true)) return;
+    if (!this.ctx || !this.mixBus || !this.claimVoice(cue, this.ctx.currentTime, input.isOwn)) return;
     const p = computeHitSoundParams(input);
     const gainMul = this.ownGain(input.isOwn);
     this.playImpactVoice(cue, p, gainMul);
@@ -493,7 +565,7 @@ export class AudioManager {
     const now = ctx.currentTime;
     const out = ctx.createGain();
     out.gain.value = 0;
-    out.connect(this.masterGain!);
+    out.connect(this.mixBus!);
 
     // Tonal component.
     const osc = ctx.createOscillator();
@@ -547,7 +619,7 @@ export class AudioManager {
       const thumpOut = ctx.createGain();
       thumpOut.gain.value = 0;
       thumpOsc.connect(thumpOut);
-      thumpOut.connect(this.masterGain!);
+      thumpOut.connect(this.mixBus!);
       const thumpAttack = 0.004;
       thumpOut.gain.linearRampToValueAtTime(p.thumpGain * gainMul, now + thumpAttack);
       thumpOut.gain.exponentialRampToValueAtTime(0.001, now + thumpAttack + p.thumpDuration);
@@ -577,7 +649,7 @@ export class AudioManager {
     isOwn: boolean | undefined,
     waveform: OscillatorType = 'sine',
   ): void {
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime, isOwn === true)) return;
+    if (!this.ctx || !this.mixBus || !this.claimVoice(cue, this.ctx.currentTime, isOwn)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -586,7 +658,7 @@ export class AudioManager {
     const g = ctx.createGain();
     g.gain.value = 0;
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.mixBus);
     const gainMul = this.ownGain(isOwn);
     g.gain.linearRampToValueAtTime(gain * gainMul, now + 0.01);
     g.gain.exponentialRampToValueAtTime(0.001, now + duration);
@@ -600,7 +672,7 @@ export class AudioManager {
    * tone. `rising` true = good news (item spawn, victory build); false
    * = bad news (elimination, hazard incoming). */
   private playChirp(cue: string, baseFreq: number, rising: boolean, duration: number, gain: number, isOwn?: boolean): void {
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(cue, this.ctx.currentTime, isOwn === true)) return;
+    if (!this.ctx || !this.mixBus || !this.claimVoice(cue, this.ctx.currentTime, isOwn)) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -612,7 +684,7 @@ export class AudioManager {
     const g = ctx.createGain();
     g.gain.value = 0;
     osc.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.mixBus);
     const gainMul = this.ownGain(isOwn);
     g.gain.linearRampToValueAtTime(gain * gainMul, now + 0.015);
     g.gain.exponentialRampToValueAtTime(0.001, now + duration);
@@ -672,13 +744,25 @@ export class AudioManager {
     this.playChirp('playHazardWarning', 650, false, 0.15, isOwn ? 0.55 : 0.2, isOwn);
   }
 
-  /** Repeating low, harsh pulse for actually taking ring (out-of-bounds) damage, distinct from
-   * the single rising playHazardWarning chirp that announces crossing into danger. Caller
-   * throttles how often this fires (roughly once per 0.3s while inRingDanger stays true) so it
-   * reads as a damage-over-time alarm, not a continuous drone. */
+  /** Repeating low pulse for actually taking ring (out-of-bounds) damage, distinct from the
+   * single rising playHazardWarning chirp that announces crossing into danger. Caller throttles
+   * how often this fires (roughly once per 0.3s while inRingDanger stays true) so it reads as a
+   * damage-over-time alarm, not a continuous drone. The local player's pulses form a streak:
+   * each one is a little quieter than the last, down to a floor, and a gap of more than
+   * RING_DAMAGE_STREAK_RESET_S starts a new streak at full gain (computeRingDamageParams, #277).
+   * Still a plain playTone voice: mix bus, voice limits and master volume as before. */
   playRingDamage(isOwn: boolean): void {
     this.logCue('playRingDamage');
-    this.playTone('playRingDamage', 140, 0.12, isOwn ? 0.5 : 0.15, isOwn, 'sawtooth');
+    if (!this.ctx) return;
+    let pulseIndex = 0;
+    if (isOwn) {
+      const now = this.ctx.currentTime;
+      this.ownRingPulseIndex = now - this.lastOwnRingPulseAt > RING_DAMAGE_STREAK_RESET_S ? 0 : this.ownRingPulseIndex + 1;
+      this.lastOwnRingPulseAt = now;
+      pulseIndex = this.ownRingPulseIndex;
+    }
+    const p = computeRingDamageParams({ isOwn, pulseIndex });
+    this.playTone('playRingDamage', p.freq, p.duration, p.gain, isOwn, p.waveform);
   }
 
   /** Pre-match countdown beep: a short flat tone for 3/2/1, a higher, longer one for GO. */
@@ -703,14 +787,14 @@ export class AudioManager {
     const now = ctx.currentTime;
     [440, 550, 660].forEach((freq, i) => {
       const t = now + i * 0.09;
-      if (!this.hasVoiceRoom('playVictory', t)) return;
+      if (!this.claimVoice('playVictory', t, undefined)) return;
       const osc = ctx.createOscillator();
       osc.type = 'triangle';
       osc.frequency.value = freq;
       const g = ctx.createGain();
       g.gain.value = 0;
       osc.connect(g);
-      g.connect(this.masterGain!);
+      g.connect(this.mixBus!);
       g.gain.linearRampToValueAtTime(0.5, t + 0.01);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
       osc.start(t);
@@ -735,7 +819,7 @@ export class AudioManager {
    * file header for why these two stay pre-baked). */
   play(name: SoundName, opts: PlayOptions = {}): void {
     this.logCue(name);
-    if (!this.ctx || !this.masterGain || !this.hasVoiceRoom(name, this.ctx.currentTime)) return;
+    if (!this.ctx || !this.mixBus || !this.claimVoice(name, this.ctx.currentTime, undefined)) return;
     const buf = this.buffers.get(name);
     if (!buf) {
       void this.load(name);
@@ -747,7 +831,7 @@ export class AudioManager {
     const gain = this.ctx.createGain();
     gain.gain.value = Math.max(0, Math.min(1, opts.gain ?? 1));
     src.connect(gain);
-    gain.connect(this.masterGain);
+    gain.connect(this.mixBus);
     const now = this.ctx.currentTime;
     const endsAt = now + buf.duration / (opts.rate ?? 1) + 0.05;
     src.addEventListener('ended', () => {
@@ -766,17 +850,17 @@ export class AudioManager {
    * a second call while already playing is a no-op, matching
    * initOnGesture's "safe to call repeatedly" contract so callers never
    * need to track whether they already asked for it. Runs through the
-   * same masterGain node as everything else, so the existing mute
+   * same mix bus and master gain as everything else, so the existing mute
    * control and volume slider apply to it with no special-casing, and
    * "Reset to defaults" needs no lobby-music-specific code at all. */
   startLobbyMusic(): void {
-    if (!this.ctx || !this.masterGain || this.lobbyMusicSource) return;
+    if (!this.ctx || !this.mixBus || this.lobbyMusicSource) return;
     const generation = this.lobbyMusicGeneration;
     void (async () => {
       if (!this.ctx || this.lobbyMusicSource) return;
       const buf = this.lobbyMusicBuffer ?? (await this.fetchAndDecode(LOBBY_LOOP_FILE));
       if (!buf || generation !== this.lobbyMusicGeneration) return;
-      if (!this.ctx || !this.masterGain || this.lobbyMusicSource) return;
+      if (!this.ctx || !this.mixBus || this.lobbyMusicSource) return;
       this.lobbyMusicBuffer = buf;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
@@ -784,7 +868,7 @@ export class AudioManager {
       const gain = this.ctx.createGain();
       gain.gain.value = LOBBY_MUSIC_GAIN;
       src.connect(gain);
-      gain.connect(this.masterGain);
+      gain.connect(this.mixBus);
       src.start();
       this.lobbyMusicSource = src;
       this.lobbyMusicGain = gain;

@@ -31,8 +31,9 @@ function idlePoseAtRefreshRate(fps: number): { scaleY: number; bob: number } {
 
 function trailAlphaAfter(fps: number): number {
   const effects = new EffectsLayer();
-  effects.trailFighter(0, 0, 0, true);
-  effects.trailFighter(0, 20, 0, true);
+  const view = { cam: { centerX: 0, centerY: 0, scale: 1.6 }, viewWidth: 1080, viewHeight: 720 };
+  effects.trailFighter(0, 0, 0, true, 1000 / 60, view);
+  effects.trailFighter(0, 20, 0, true, 1000 / 60, view);
   for (let frame = 0; frame < fps / 20; frame++) {
     effects.update(1000 / fps);
   }
