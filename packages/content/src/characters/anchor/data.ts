@@ -17,6 +17,15 @@
 // Hurtbox: 24x34 -- the widest AND tallest hurtbox in the cast (Ballast
 // is 20x30), reading as a hulking mass rather than Ballast's compact
 // riveted ball (see render/fighter-shape-anchor.ts for the silhouette).
+//
+// Knockback tuning (#145): in 20-bot Timed Brawl, Anchor scored 1.5-1.7x
+// Ballast's KOs per seat and 4-7x the rest of the roster's average at
+// every bot difficulty, 94-97% of them from Forward Tilt and Up Air. Those
+// two moves' knockback came down (Forward Tilt base 13 -> 10, growth
+// 1.0 -> 0.85; Up Air base 15 -> 12, growth 1.1 -> 0.95), which brings Anchor
+// level with, and still just above, Ballast. Damage, startup and endlag are
+// unchanged, so Anchor still hits hardest and is slowest in the cast.
+// Measured with scripts/ko-distribution-metrics.mjs --by-character.
 import { fromFloat, fromInt } from '../../../../sim/src/math/fixed.ts';
 import { MoveId, type CharacterData, type MoveDef } from '../../../../sim/src/moves/types.ts';
 
@@ -64,8 +73,8 @@ const forwardTilt: MoveDef = {
           height: fromFloat(18),
           angleIdx: 100,
           damage: fromInt(13),
-          baseKnockback: fromFloat(13.0),
-          knockbackGrowth: fromFloat(1.0),
+          baseKnockback: fromFloat(10.0), // was 13.0 (#145)
+          knockbackGrowth: fromFloat(0.85), // was 1.0 (#145)
           priority: 3,
         },
       ],
@@ -91,8 +100,8 @@ const upAir: MoveDef = {
           height: fromFloat(20),
           angleIdx: 256,
           damage: fromInt(15),
-          baseKnockback: fromFloat(15.0),
-          knockbackGrowth: fromFloat(1.1),
+          baseKnockback: fromFloat(12.0), // was 15.0 (#145)
+          knockbackGrowth: fromFloat(0.95), // was 1.1 (#145)
           priority: 3,
         },
       ],
