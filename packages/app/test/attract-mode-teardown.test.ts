@@ -14,7 +14,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const ATTRACT = readFileSync(new URL('../src/attract-mode.ts', import.meta.url), 'utf8');
-const MAIN = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const RENDERER_FAILURE = readFileSync(new URL('../src/flow/renderer-failure.ts', import.meta.url), 'utf8');
+const ONLINE = readFileSync(new URL('../src/flow/online-match.ts', import.meta.url), 'utf8');
+const LOCAL = readFileSync(new URL('../src/flow/local-match.ts', import.meta.url), 'utf8');
 
 test('attract mode carries a generation token that stop() invalidates', () => {
   assert.match(ATTRACT, /private generation = 0;/);
@@ -48,24 +50,33 @@ test('a spawn cancelled during init tears itself down instead of drawing', () =>
 });
 
 test('a renderer that fails to initialise says so instead of showing a black screen', () => {
-  assert.match(MAIN, /function onRendererInitFailed\(/);
-  const handler = MAIN.slice(MAIN.indexOf('function onRendererInitFailed('));
+  assert.match(RENDERER_FAILURE, /function onRendererInitFailed\(/);
+  const handler = RENDERER_FAILURE.slice(RENDERER_FAILURE.indexOf('function onRendererInitFailed('));
   assert.match(handler.slice(0, 400), /showContextLostOverlay\(\)/);
   assert.match(handler.slice(0, 400), /if \(contextLostOverlayShowing\) return;/);
 });
 
 test('both match start paths go through the timed init and bail on failure', () => {
-  assert.match(MAIN, /initWithTimeout\(net\.init\(canvasRoot\), 'online match'\)\)\) return;/);
-  assert.match(MAIN, /initWithTimeout\(localMatch\.init\(canvasRoot\), 'local match'\)\)\) return;/);
+  // Online (#194): the result is stored so the superseded-match teardown
+  // (#150) runs first, whether init succeeded or failed; a failed init of
+  // the current match still bails before connect().
+  assert.match(ONLINE, /const ok = await this\.ctx\.rendererFailure\.initWithTimeout\(\s*net\.init\(canvasRoot\),\s*'online match',/);
+  const initAt = ONLINE.indexOf('const ok = await this.ctx.rendererFailure.initWithTimeout(');
+  const bailAt = ONLINE.indexOf('if (!ok) return;', initAt);
+  assert.ok(bailAt > initAt, 'a failed online init must bail');
+  assert.ok(ONLINE.indexOf('net.connect(', initAt) > bailAt, 'and must do so before connecting');
+  assert.match(LOCAL, /initWithTimeout\(localMatch\.init\(canvasRoot\), 'local match'\)\)\) return;/);
 });
 
 test('an init that never settles is treated as a failure, not waited on forever', () => {
-  const fn = MAIN.slice(MAIN.indexOf('async function initWithTimeout'));
+  const fn = RENDERER_FAILURE.slice(RENDERER_FAILURE.indexOf('async function initWithTimeout'));
   const body = fn.slice(0, 900);
   assert.match(body, /Promise\.race/);
-  assert.match(body, /onRendererInitFailed\(where, error\)/);
+  // The overlay is skipped only for a caller that says it is no longer
+  // current (#194); with no predicate every failure still shows it.
+  assert.match(body, /onRendererInitFailed\(where, error, isCurrent === undefined \|\| isCurrent\(\)\)/);
   assert.match(body, /clearTimeout\(timer\)/);
-  assert.match(MAIN, /const RENDERER_INIT_TIMEOUT_MS = 8000;/);
+  assert.match(RENDERER_FAILURE, /const RENDERER_INIT_TIMEOUT_MS = 8000;/);
 });
 
 test('demo teardown can never break the match that triggered it', () => {

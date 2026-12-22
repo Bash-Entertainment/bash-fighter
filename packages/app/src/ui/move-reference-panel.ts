@@ -4,7 +4,9 @@
 // move-reference-data.ts, derived from the roster's own frame numbers --
 // see that file for why.
 import { ALL_CHARACTERS } from '@bash-fighter/content';
+import { DEFAULT_P1_BINDING, loadPersistedBindings } from '@bash-fighter/input';
 import { moveReferenceFor } from '../move-reference-data.ts';
+import { codeLabel } from './settings-panel.ts';
 
 export class MoveReferencePanel {
   readonly root: HTMLDivElement;
@@ -93,5 +95,19 @@ export class MoveReferencePanel {
       `;
       this.listEl.appendChild(row);
     }
+    // Shield is a held button, not a move, but it is the one defensive action a player can
+    // do in the reference; the text is true to the sim (grounded hold, damage to shield
+    // health, break stun). The input shows the player's own binding, like the settings panel.
+    // All interpolated values are controlled: move names come from repo content data and the
+    // key label from a validated binding (a KeyboardEvent.code or the shipped default).
+    const shieldCode = loadPersistedBindings()?.p1.shield ?? DEFAULT_P1_BINDING.shield;
+    const shieldRow = document.createElement('div');
+    shieldRow.className = 'move-reference-row move-reference-shield';
+    shieldRow.innerHTML = `
+      <div class="move-reference-name">Shield</div>
+      <div class="move-reference-input">${codeLabel(shieldCode)}</div>
+      <div class="move-reference-desc">Hold on the ground to block incoming hits; a blocked hit drains shield instead of health, and a broken shield leaves you stunned.</div>
+    `;
+    this.listEl.appendChild(shieldRow);
   }
 }

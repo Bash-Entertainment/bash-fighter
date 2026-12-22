@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BEST_KEY, nextGoalLine, standingScoreLabel, recordKos, type StorageLike } from '../src/personal-best.ts';
+import { BEST_KEY, nextGoalLine, safeLocalStorage, standingScoreLabel, recordKos, type StorageLike } from '../src/personal-best.ts';
 
 const mem = (init?: string): StorageLike & { v: string | null } => ({
   v: init ?? null,
@@ -38,4 +38,44 @@ test('next goal singular', () => { assert.equal(nextGoalLine(mem('1')), 'Next: b
 test('standing labels spell out KOs and falls', () => {
   assert.equal(standingScoreLabel(5, 2), '5 KOs · 2 falls');
   assert.equal(standingScoreLabel(1, 1), '1 KO · 1 fall');
+});
+
+test('null storage (blocked localStorage) means no personal best', () => {
+  assert.deepEqual(recordKos(null, 5), { kos: 5, best: 0, isNew: false });
+  assert.equal(nextGoalLine(null), '');
+});
+
+test('safeLocalStorage is null without a window (node test env)', () => {
+  assert.equal(safeLocalStorage(), null);
+});
+
+test('safeLocalStorage is null when the storage getter throws', () => {
+  const g = globalThis as Record<string, unknown>;
+  const had = 'window' in g;
+  const prev = g.window;
+  g.window = {
+    get localStorage(): StorageLike {
+      throw new Error('storage denied');
+    },
+  };
+  try {
+    assert.equal(safeLocalStorage(), null);
+  } finally {
+    if (had) g.window = prev;
+    else delete g.window;
+  }
+});
+
+test('safeLocalStorage returns the storage when it is readable', () => {
+  const g = globalThis as Record<string, unknown>;
+  const had = 'window' in g;
+  const prev = g.window;
+  const s = mem();
+  g.window = { localStorage: s };
+  try {
+    assert.equal(safeLocalStorage(), s);
+  } finally {
+    if (had) g.window = prev;
+    else delete g.window;
+  }
 });

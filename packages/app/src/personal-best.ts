@@ -6,7 +6,20 @@ export interface StorageLike {
   setItem(key: string, value: string): void;
 }
 
-export function readBest(storage: StorageLike): number | null {
+/** `window.localStorage` when it is readable, else null: a `node --test`
+ *  run has no `window`, and blocked-storage browsers throw on the getter
+ *  itself (before any call), so the read has to happen behind a guard. */
+export function safeLocalStorage(): StorageLike | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function readBest(storage: StorageLike | null): number | null {
+  if (!storage) return null;
   try {
     const raw = storage.getItem(BEST_KEY);
     if (raw === null || !/^\d+$/.test(raw)) return null;
@@ -23,7 +36,8 @@ export interface BestResult {
 }
 
 /** Stores kos if it beats the stored best (0 never counts) and reports the outcome. */
-export function recordKos(storage: StorageLike, kos: number): BestResult {
+export function recordKos(storage: StorageLike | null, kos: number): BestResult {
+  if (!storage) return { kos, best: 0, isNew: false };
   const prev = readBest(storage) ?? 0;
   if (kos <= prev) return { kos, best: prev, isNew: false };
   try {
@@ -35,7 +49,7 @@ export function recordKos(storage: StorageLike, kos: number): BestResult {
 }
 
 /** The "Next: beat N KOs" goal line, or '' when there is no best yet. */
-export function nextGoalLine(storage: StorageLike): string {
+export function nextGoalLine(storage: StorageLike | null): string {
   const best = readBest(storage);
   return best === null || best < 1 ? '' : `Next: beat ${best} ${best === 1 ? 'KO' : 'KOs'}`;
 }

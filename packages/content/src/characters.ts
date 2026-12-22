@@ -11,6 +11,7 @@ import { WISP_CHARACTER } from './characters/wisp/data.ts';
 import { ZEPHYR_CHARACTER } from './characters/zephyr/data.ts';
 import { ANCHOR_CHARACTER } from './characters/anchor/data.ts';
 import { SCRAPPER_CHARACTER } from './characters/scrapper/data.ts';
+import { LANCER_CHARACTER } from './characters/lancer/data.ts';
 
 export interface CharacterEntry {
   /** Stable wire/storage identifier -- never the display name, so
@@ -22,6 +23,13 @@ export interface CharacterEntry {
 
 export const DEFAULT_CHARACTER_ID = 'placeholder';
 
+/** Lancer (#91) is parked off the roster after its 2026-12-09 readout crossed
+ *  the revert line (m2/m1 1/15). Flip to true to bring it back for a re-test;
+ *  it then shows in character select and in bot draws. */
+export const LANCER_IN_ROSTER = false;
+
+const LANCER_ENTRY: CharacterEntry = { id: 'lancer', character: LANCER_CHARACTER };
+
 /** The full roster, in select-screen display order. */
 export const ALL_CHARACTERS: readonly CharacterEntry[] = [
   { id: 'placeholder', character: PLACEHOLDER_CHARACTER },
@@ -32,6 +40,7 @@ export const ALL_CHARACTERS: readonly CharacterEntry[] = [
   { id: 'zephyr', character: ZEPHYR_CHARACTER },
   { id: 'anchor', character: ANCHOR_CHARACTER },
   { id: 'scrapper', character: SCRAPPER_CHARACTER },
+  ...(LANCER_IN_ROSTER ? [LANCER_ENTRY] : []),
 ];
 
 /** Resolves a wire-supplied character id to its CharacterData, falling

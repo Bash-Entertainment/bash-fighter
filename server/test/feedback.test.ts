@@ -249,6 +249,20 @@ test('feedback: rate limits by client address, returns 429, and never logs the a
   });
 });
 
+test('feedback: behind the loopback proxy, clients are limited by X-Real-IP, not as one shared address', async () => {
+  await withServer({ rateLimitMax: 1, rateLimitWindowMs: 10 * 60 * 1000 }, async (baseUrl) => {
+    const submit = (ip: string) =>
+      fetch(`${baseUrl}/api/feedback`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-real-ip': ip },
+        body: JSON.stringify({ comment: 'hello' }),
+      });
+    assert.equal((await submit('203.0.113.1')).status, 200);
+    assert.equal((await submit('203.0.113.2')).status, 200);
+    assert.equal((await submit('203.0.113.1')).status, 429);
+  });
+});
+
 test('feedback: rate limit window expiring allows submissions again', async () => {
   let fakeNow = 1_000_000;
   await withServer({ rateLimitMax: 1, rateLimitWindowMs: 1000, now: () => fakeNow }, async (baseUrl, logPath) => {
@@ -455,5 +469,37 @@ test('feedback: the one-tap quick ratings (fun, meh, confusing) are stored with 
     const lines = readLines(logPath);
     assert.deepEqual(lines.map((l) => l.reason), ['fun', 'meh', 'confusing']);
     assert.equal((lines[0].context as Record<string, unknown>).trigger, 'exit-intent');
+  });
+});
+
+test('feedback: requests that overlap still share one rate limit', async () => {
+  await withServer({ rateLimitMax: 1, rateLimitWindowMs: 10 * 60 * 1000 }, async (baseUrl, logPath) => {
+    const body = JSON.stringify({ comment: 'at the same time' });
+    const open = () => {
+      const req = http.request(`${baseUrl}/api/feedback`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': body.length },
+      });
+      const status = new Promise<number | undefined>((resolve, reject) => {
+        req.on('error', reject);
+        req.on('response', (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        });
+      });
+      req.write(body.slice(0, 5));
+      return { req, status };
+    };
+
+    const first = open();
+    const second = open();
+    // Let the server see both sets of headers before either body is complete.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    first.req.end(body.slice(5));
+    second.req.end(body.slice(5));
+
+    const statuses = await Promise.all([first.status, second.status]);
+    assert.deepEqual(statuses.sort(), [200, 429]);
+    assert.equal(readLines(logPath).length, 1);
   });
 });

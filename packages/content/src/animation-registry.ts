@@ -11,6 +11,7 @@ import { WISP_ANIMATION } from './characters/wisp/animation.ts';
 import { ZEPHYR_ANIMATION } from './characters/zephyr/animation.ts';
 import { ANCHOR_ANIMATION } from './characters/anchor/animation.ts';
 import { SCRAPPER_ANIMATION } from './characters/scrapper/animation.ts';
+import { LANCER_ANIMATION } from './characters/lancer/animation.ts';
 
 // Keyed by CharacterData.name (not the roster `id` from characters.ts):
 // packages/render only ever has a CharacterData in hand (from the sim's
@@ -25,11 +26,12 @@ export const ANIMATION_BY_CHARACTER_NAME: Readonly<Record<string, AnimationParam
   Zephyr: ZEPHYR_ANIMATION,
   Anchor: ANCHOR_ANIMATION,
   Scrapper: SCRAPPER_ANIMATION,
+  Lancer: LANCER_ANIMATION,
 };
 
 /** Falls back to placeholder's params for any unknown/missing name. */
 export function resolveAnimation(characterName: string | null | undefined): AnimationParams {
-  if (characterName && characterName in ANIMATION_BY_CHARACTER_NAME) {
+  if (characterName && Object.hasOwn(ANIMATION_BY_CHARACTER_NAME, characterName)) {
     return ANIMATION_BY_CHARACTER_NAME[characterName] as AnimationParams;
   }
   return PLACEHOLDER_ANIMATION;

@@ -26,6 +26,7 @@ import {
   Renderer,
   arenaDataToStageBounds,
   computeEdgeDangerFrac,
+  showLocalDamageCaption,
   type RenderFighterState,
   type RenderItemState,
   type RenderHazardState,
@@ -33,9 +34,16 @@ import {
   type StageBounds,
 } from '@bash-fighter/render';
 import { currentArenaBounds, previewArenaBounds } from './arena-preview.ts';
-import { resyncLocalTickAfterSnapshot } from './reconnect-resync.ts';
+import { resyncLocalTickAfterSnapshot, freshSnapshotBaseline, resetSnapshotBaseline, advanceSnapshotBaseline, type SnapshotBaseline } from './reconnect-resync.ts';
 import { reconcilePrediction } from './prediction-replay.ts';
+import { PredictionSmoother, lifeChanged, type FighterLife } from './prediction-smoothing.ts';
+import { PredictionCorrectionTracker, InputAckRttTracker } from './prediction-telemetry.ts';
 import { getMatchesPlayed, recordMatchPlayed } from './matches-played.ts';
+import { loadResumeToken, saveResumeToken } from './net/resume-token.ts';
+import { lerp, snapshotToRenderFighter } from './net/snapshot-to-render.ts';
+
+// Keep the invite-link flow's existing import path stable.
+export { clearStoredResumeToken } from './net/resume-token.ts';
 
 // See packages/app/src/match.ts for why these mirror the sim's private
 // ItemState enum and the stylized hazard marker size instead of importing
@@ -60,6 +68,7 @@ import { countdownLabel, GO_LABEL } from './start-countdown.ts';
 import { isEnemyInRange, type AttackHintSample } from './attack-hint.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
 import type { PendingHitEffect, PendingEliminationEffect } from '@bash-fighter/render';
+import { PendingEffectQueue } from './pending-effects.ts';
 
 // Placeholder used only until the real match arena is known (see
 // startMatch, which calls renderer.setStageBounds(...) with the actual
@@ -76,43 +85,6 @@ export type ConnectionState =
   | 'reconnecting'
   | 'error'
   | 'outdated';
-
-// Resume-token storage: sessionStorage, not localStorage, so a token never
-// outlives the browser tab -- a stale token surviving into a brand new tab
-// would be a seat nobody is coming back for. One slot is enough (a tab
-// plays at most one match at a time).
-const RESUME_TOKEN_KEY = 'bash-fighter:resumeToken';
-function loadResumeToken(): string | null {
-  try {
-    return sessionStorage.getItem(RESUME_TOKEN_KEY);
-  } catch {
-    return null; // sessionStorage unavailable (privacy mode, SSR, etc.)
-  }
-}
-/**
- *  Throw away any stored resume token.
- *
- *  Used by the shareable-lobby-link entry paths: a player who played a
- *  few minutes ago still holds a resume token, and the server honours a
- *  resume over anything else in the hello, so clicking a friend's
- *  ?join=CODE link silently dropped them back into their OWN old match
- *  instead of the friend's lobby (observed on production 2026-09-22,
- *  `resume_succeeded` where a `[codedLobby] joined` was expected).
- *  Following an invite link is an explicit request to go somewhere new,
- *  so the link wins over the old seat.
- */
-export function clearStoredResumeToken(): void {
-  saveResumeToken(null);
-}
-
-function saveResumeToken(token: string | null): void {
-  try {
-    if (token) sessionStorage.setItem(RESUME_TOKEN_KEY, token);
-    else sessionStorage.removeItem(RESUME_TOKEN_KEY);
-  } catch {
-    // best-effort only
-  }
-}
 
 export interface NetMatchEvents {
   onStateChange?(state: ConnectionState, detail?: string): void;
@@ -160,25 +132,21 @@ export interface NetMatchEvents {
 
 const SNAPSHOT_INTERVAL_MS = 1000 / SNAPSHOT_HZ;
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
-function snapshotToRenderFighter(s: FighterSnapshot): RenderFighterState {
-  return {
-    x: fx.toFloat(s.posX),
-    y: fx.toFloat(s.posY),
-    facing: s.facing,
-    state: s.state,
-    moveId: s.moveId,
-    moveFrame: s.moveFrame,
-    percent: s.percent,
-    stocks: s.stocks,
-    shieldHealth: s.shieldHealth,
-    hitstun: s.hitstun,
-    eliminated: s.eliminated,
-    inRingDanger: s.inRingDanger,
-  } as RenderFighterState;
+/** Shape returned by NetMatch.qaState(); see tools/playtest/README.md. */
+export interface QaMatchState {
+  localSlot: number;
+  blast: { minX: number; maxX: number; minY: number; maxY: number };
+  platforms: { minX: number; maxX: number; y: number; kind: 'solid' | 'pass-through' }[];
+  fighters: {
+    x: number;
+    y: number;
+    grounded: boolean;
+    percent: number;
+    stocks: number;
+    deathCount: number;
+    eliminated: boolean;
+    lastAttacker: number;
+  }[];
 }
 
 /** Owns the WebSocket connection, the local-prediction sim, and rendering
@@ -222,7 +190,7 @@ export class NetMatch {
   })();
   // True when this match was entered by clicking "Play again" on the
   // elimination/match-end overlay or win screen, rather than the start
-  // screen -- see main.ts's beginOnlineMatch(requeued) callers. Fixed at
+  // screen -- see OnlineMatchFlow.begin(requeued) callers. Fixed at
   // construction, like sessionDevicePixelRatio above, since it describes
   // how THIS session began, not anything that can change mid-match.
   private readonly requeued: boolean;
@@ -264,10 +232,7 @@ export class NetMatch {
   private localTick = 0;
   private readonly inputHistory = new Map<number, InputFrame>();
 
-  private prevSnapState: Int32Array | null = null;
-  private currSnapState: Int32Array | null = null;
-  private currSnapAt = 0;
-  private currSnapTick = 0;
+  private readonly snapshotBaseline: SnapshotBaseline = freshSnapshotBaseline();
   // Hash of the last-applied authoritative snapshot, shown in the F3
   // debug overlay (formatDebugText) so a live cross-reference against the
   // server's own state is possible at a glance -- see "Client-Server
@@ -302,8 +267,8 @@ export class NetMatch {
   // tick()/handleBinary's reconciliation loop, so a mispredicted hit that
   // gets rolled back on reconciliation never plays a phantom sound: it
   // was never observed here in the first place.
-  private pendingHitEffects: PendingHitEffect[] = [];
-  private pendingEliminationEffects: PendingEliminationEffect[] = [];
+  private pendingHitEffects = new PendingEffectQueue<PendingHitEffect>();
+  private pendingEliminationEffects = new PendingEffectQueue<PendingEliminationEffect>();
 
   private readonly url: string;
   private readonly events: NetMatchEvents;
@@ -376,6 +341,16 @@ export class NetMatch {
   // transitions (2026-09-15, see docs/MEASUREMENT.md "Slow-frame
   // attribution").
   private slowFrameTracker = new SlowFrameTracker();
+  // Prediction quality for sessionReport (prediction-telemetry.ts). Reset
+  // per match alongside the other trackers.
+  private predictionCorrections = new PredictionCorrectionTracker();
+  private inputAckRtt = new InputAckRttTracker();
+  // Eases the local fighter's drawn position across reconcile corrections
+  // (prediction-smoothing.ts). Presentation only: never touches localSim.
+  private readonly predictionSmoother = new PredictionSmoother();
+  // Local fighter's life state at the last reconcile, to catch a respawn
+  // that happened between two snapshots.
+  private lastReconciledLife: FighterLife | null = null;
   // Wall-clock time an elimination/match-transition effect was last
   // queued, for SlowFrameTracker's transitionRecent check. null means
   // "none yet this match".
@@ -461,6 +436,9 @@ export class NetMatch {
     // Renderer.debugForceContextLoss/Restore. Inert for a real player:
     // nothing in this codebase reads this global on its own.
     if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugRenderer = this.renderer;
+    // Second QA/automation hook, same convention: tools/playtest reads fighter
+    // positions and the local slot through it. Read-only, inert for players.
+    if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugMatchState = () => this.qaState();
     this.input.attach(window);
     this.input.setAliases(0, ONLINE_ALIASES);
     this.detachCanvasMouse = this.input.attachCanvasMouse(parent);
@@ -510,6 +488,9 @@ export class NetMatch {
       hiddenMs: this.frameTimeTracker.getHiddenMs(),
       renderResolution: this.renderer?.currentResolution,
       resolutionDowngrades: this.renderer?.adaptiveResolutionCounters.downgrades,
+      predictionCorrectionCount: this.predictionCorrections.getCount(),
+      predictionCorrectionMaxUnits: this.predictionCorrections.getMaxUnits(),
+      inputAckRttMedianMs: this.inputAckRtt.getMedianMs(),
     });
     ws.send(JSON.stringify(report));
   }
@@ -627,6 +608,7 @@ export class NetMatch {
       ws.send(JSON.stringify(hello));
     });
     ws.addEventListener('message', (ev) => {
+      if (this.stopped) return;
       // Guard against a message arriving on a socket we've already
       // superseded. openSocket() replaces this.ws with a new WebSocket on
       // every (re)connect attempt, but the *old* socket object's own
@@ -745,7 +727,7 @@ export class NetMatch {
         this.events.onLobby?.(msg.players, msg.capacity, msg.countdownTicks, msg.modeName);
         break;
       case 'matchStart':
-        this.startMatch(msg.numFighters, msg.seed, msg.slot, msg.characterIds, msg.arenaId, msg.names, msg.settings);
+        this.startMatch(msg.numFighters, msg.seed, msg.slot, msg.characterIds, msg.arenaId, msg.names, msg.settings, msg.matchId);
         break;
       case 'eliminated':
         if (msg.slot === this.mySlot && !this.spectating) {
@@ -781,6 +763,15 @@ export class NetMatch {
           // they are no longer part of -- open a brand-new connection into
           // a live or forming lobby instead of surfacing this as a result.
           this.resumedIntoEndedMatch = false;
+          // The old socket's close handler bails out once this.ws moves on,
+          // so stop the ended match's loop and drop its sim here; otherwise
+          // its HUD lingers over the new lobby and hasStarted() lies.
+          this.loop?.stop();
+          this.loop = null;
+          this.localSim = null;
+          this.renderSim = null;
+          this.matchStarted = false;
+          resetSnapshotBaseline(this.snapshotBaseline);
           this.ws?.close();
           this.connect(this.name, this.characterId);
           return;
@@ -829,6 +820,7 @@ export class NetMatch {
     arenaId?: string,
     names?: string[],
     settings?: unknown,
+    matchId?: string,
   ): void {
     this.numFighters = numFighters;
     if (names) this.names = names;
@@ -838,7 +830,10 @@ export class NetMatch {
     // Count this as a played match for the taper (matches-played.ts),
     // but only for an actual seat -- a spectate-by-link connection never
     // fights and should not push the count toward 1.0x.
-    if (!this.spectating) recordMatchPlayed();
+    // Keyed by matchId+seed: a resume re-sends matchStart for the same match,
+    // and matchIds restart at every server deploy, so the seed disambiguates.
+    if (!this.spectating) recordMatchPlayed(matchId === undefined ? undefined : `${matchId}:${seed}`);
+    this.renderer.setDamageCaptionEnabled(!this.spectating && showLocalDamageCaption(getMatchesPlayed()));
     // Per-seat characters as resolved server-side (characterIds is a
     // parallel array to slot index). Falls back to placeholder-for-all if
     // an older server ever omits the field, matching createMatchSim's own
@@ -870,6 +865,10 @@ export class NetMatch {
     // being played on -- feed the renderer that, not a default guess.
     this.renderer.setStageBounds(arenaDataToStageBounds(this.localSim.getArena()));
     this.localTick = 0;
+    // A resume re-enters startMatch() on this same client. Drop the previous
+    // match's snapshot baseline: otherwise the first snapshot after the gap
+    // diffs seconds-old state (phantom hits/KOs) and records a false hitch.
+    resetSnapshotBaseline(this.snapshotBaseline);
     this.inputHistory.clear();
     this.events.onStateChange?.(this.spectating ? 'spectating' : 'in-match');
 
@@ -885,7 +884,13 @@ export class NetMatch {
     this.networkHitchTracker = new NetworkHitchTracker();
     this.visibilityChangedAtMs = null;
     this.slowFrameTracker = new SlowFrameTracker();
+    this.predictionCorrections = new PredictionCorrectionTracker();
+    this.inputAckRtt = new InputAckRttTracker();
+    this.predictionSmoother.reset();
+    this.lastReconciledLife = null;
     this.lastTransitionEffectAtMs = null;
+    this.pendingHitEffects.clear();
+    this.pendingEliminationEffects.clear();
     this.contextLostCount = 0;
     this.renderStalled = false;
     this.matchStartAtMs = performance.now();
@@ -893,6 +898,7 @@ export class NetMatch {
     if (this.reportTimer) clearInterval(this.reportTimer);
     this.reportTimer = setInterval(() => this.sendSessionReport(), this.REPORT_INTERVAL_MS);
 
+    this.loop?.stop();
     this.loop = new FixedTimestepLoop(
       () => this.tick(),
       () => this.render(),
@@ -960,6 +966,7 @@ export class NetMatch {
             stickY: local.stickY,
           }),
         );
+        this.inputAckRtt.onInputSent(this.localTick, performance.now());
       }
     }
     // Only the local fighter is predicted; every other slot advances with
@@ -981,19 +988,18 @@ export class NetMatch {
     const snap = this.snapshotDecoder.decode(bytes);
     if (!snap || !this.localSim) return;
 
-    const previousSnapState = this.currSnapState;
-    const previousSnapAt = this.currSnapAt;
-    this.prevSnapState = this.currSnapState;
-    this.currSnapState = snap.state;
-    this.currSnapAt = performance.now();
-    this.currSnapTick = snap.tick;
+    const { previousState: previousSnapState, previousAtMs: previousSnapAt, gapMs: measured } = advanceSnapshotBaseline(
+      this.snapshotBaseline,
+      snap.state,
+      performance.now(),
+      snap.tick,
+    );
     if (previousSnapState) {
       // Clamp to [0.5x, 4x] of the live-player interval: covers the 20Hz
       // live rate, the ~10Hz spectator rate (2x), and ordinary jitter,
       // while refusing to let a single stalled/coalesced message (a
       // background tab, a GC pause) blow the denominator out to seconds
       // and produce a visible snap on the next real snapshot.
-      const measured = this.currSnapAt - previousSnapAt;
       this.snapIntervalMs = Math.min(Math.max(measured, SNAPSHOT_INTERVAL_MS * 0.5), SNAPSHOT_INTERVAL_MS * 4);
       // Network-hitch signal only when the tab was actually visible: a
       // backgrounded tab coalescing/delaying messages (see comment
@@ -1011,7 +1017,7 @@ export class NetMatch {
       const straddledBackground =
         this.visibilityChangedAtMs !== null && this.visibilityChangedAtMs >= previousSnapAt;
       if (!document.hidden && !straddledBackground) {
-        this.networkHitchTracker.record(measured, this.currSnapAt);
+        this.networkHitchTracker.record(measured, this.snapshotBaseline.atMs);
       }
     }
 
@@ -1040,8 +1046,8 @@ export class NetMatch {
           [...fighterEvents, ...itemEvents],
           currF,
         );
-        this.pendingHitEffects.push(...hitEffects);
-        this.pendingEliminationEffects.push(...eliminationEffects);
+        this.pendingHitEffects.push(hitEffects, this.snapshotBaseline.atMs);
+        this.pendingEliminationEffects.push(eliminationEffects, this.snapshotBaseline.atMs);
         // Slow-frame attribution (2026-09-15, see docs/MEASUREMENT.md):
         // remember when a match-transition effect was last queued, so a
         // slow frame shortly after can be flagged as possibly caused by
@@ -1094,7 +1100,26 @@ export class NetMatch {
     // match clock (both read localTick) in step with the server.
     this.localTick = resyncLocalTickAfterSnapshot(this.localTick, snap.tick);
     const slot = !this.spectating && this.mySlot >= 0 ? this.mySlot : -1;
+    if (slot < 0) {
+      reconcilePrediction(this.localSim, snap.state, this.inputHistory, snap.ackedInputTick, slot, this.numFighters);
+      return;
+    }
+    const before = this.localSim.getFighter(slot);
     reconcilePrediction(this.localSim, snap.state, this.inputHistory, snap.ackedInputTick, slot, this.numFighters);
+    const after = this.localSim.getFighter(slot);
+    const beforePos = { x: fx.toFloat(before.posX), y: fx.toFloat(before.posY) };
+    const afterPos = { x: fx.toFloat(after.posX), y: fx.toFloat(after.posY) };
+    // A KO, respawn or elimination moves the fighter to a new life: draw it
+    // there at once instead of gliding across the stage.
+    const newLife = lifeChanged(before, after) || (this.lastReconciledLife !== null && lifeChanged(this.lastReconciledLife, after));
+    this.lastReconciledLife = after;
+    if (newLife) {
+      this.predictionSmoother.reset();
+    } else {
+      this.predictionSmoother.onReconcile(beforePos, afterPos);
+      this.predictionCorrections.record(Math.hypot(afterPos.x - beforePos.x, afterPos.y - beforePos.y));
+    }
+    this.inputAckRtt.onSnapshotAck(snap.ackedInputTick, this.snapshotBaseline.atMs);
   }
 
   /** FighterSnapshots for the HUD -- same shape as Match.currentSnapshots()
@@ -1110,6 +1135,34 @@ export class NetMatch {
    * Used by the HUD to mark the local player's card distinctly. */
   localSlot(): number {
     return !this.spectating && this.mySlot >= 0 ? this.mySlot : -1;
+  }
+
+  /** QA-only read-only view for tools/playtest (window.__debugMatchState):
+   *  local slot, current blast rect and every fighter as plain floats.
+   *  Presentation-only; never fed back into the sim. */
+  qaState(): QaMatchState | null {
+    if (!this.localSim || !this.renderSim) return null;
+    const rect = this.renderSim.getCurrentBlastRect();
+    return {
+      localSlot: this.localSlot(),
+      blast: { minX: fx.toFloat(rect.minX), maxX: fx.toFloat(rect.maxX), minY: fx.toFloat(rect.minY), maxY: fx.toFloat(rect.maxY) },
+      platforms: this.renderSim.getArena().platforms.map((p) => ({
+        minX: fx.toFloat(p.minX),
+        maxX: fx.toFloat(p.maxX),
+        y: fx.toFloat(p.y),
+        kind: p.kind ?? 'solid',
+      })),
+      fighters: this.currentSnapshots().map((f) => ({
+        x: fx.toFloat(f.posX),
+        y: fx.toFloat(f.posY),
+        grounded: f.grounded,
+        percent: fx.toFloat(f.percent),
+        stocks: f.stocks,
+        deathCount: f.deathCount,
+        eliminated: f.eliminated,
+        lastAttacker: f.lastAttacker,
+      })),
+    };
   }
 
   /** Per-slot display names as last broadcast by the server (lobby, then
@@ -1163,7 +1216,7 @@ export class NetMatch {
   }
 
   /** True once the server's matchEnd control message has been processed
-   * (see handleControl's 'matchEnd' case). The HUD tick loop in main.ts
+   * (see handleControl's 'matchEnd' case). The HUD tick loop in flow/online-match.ts
    * must stop re-showing the HUD once this flips -- see the "stale
    * survivor counter at match end" fix: onMatchOver's hud.hide() was
    * being undone on the very next animation frame because the tick loop
@@ -1188,8 +1241,8 @@ export class NetMatch {
   currentSnapshots(): readonly FighterSnapshot[] {
     if (!this.localSim) return [];
     const out: FighterSnapshot[] = new Array(this.numFighters);
-    const source = this.currSnapState && this.renderSim ? this.renderSim : this.localSim;
-    if (this.currSnapState && this.renderSim) this.renderSim.loadState(this.currSnapState);
+    const source = this.snapshotBaseline.currState && this.renderSim ? this.renderSim : this.localSim;
+    if (this.snapshotBaseline.currState && this.renderSim) this.renderSim.loadState(this.snapshotBaseline.currState);
     for (let i = 0; i < this.numFighters; i++) out[i] = source.getFighter(i);
     if (!this.spectating && this.mySlot >= 0) out[this.mySlot] = this.localSim.getFighter(this.mySlot);
     return out;
@@ -1198,15 +1251,15 @@ export class NetMatch {
   private static readonly STALL_THRESHOLD_MS = SNAPSHOT_INTERVAL_MS * 8;
 
   private checkSnapshotStall(): void {
-    if (this.over || !this.currSnapState) return;
-    const staleMs = performance.now() - this.currSnapAt;
+    if (this.over || !this.snapshotBaseline.currState) return;
+    const staleMs = performance.now() - this.snapshotBaseline.atMs;
     if (staleMs < NetMatch.STALL_THRESHOLD_MS) return;
     const now = performance.now();
     if (now - this.lastStallWarnAt < NetMatch.STALL_THRESHOLD_MS) return;
     this.lastStallWarnAt = now;
     console.warn(
       '[net-match] snapshot stream stalled: ' + Math.round(staleMs) + 'ms since last authoritative snapshot ' +
-        '(last tick ' + this.currSnapTick + ', hash ' + (this.currSnapHash || '(none)') + '). ' +
+        '(last tick ' + this.snapshotBaseline.tick + ', hash ' + (this.currSnapHash || '(none)') + '). ' +
         'See wiki: Client-Server Match Divergence 2026-09-10.',
     );
   }
@@ -1224,18 +1277,18 @@ export class NetMatch {
     const fighters: RenderFighterState[] = new Array(this.numFighters);
 
     // Remote fighters: interpolate between the last two received snapshots.
-    if (this.currSnapState) {
-      const alpha = Math.min(1, Math.max(0, (performance.now() - this.currSnapAt) / this.snapIntervalMs));
-      this.renderSim.loadState(this.currSnapState);
+    if (this.snapshotBaseline.currState) {
+      const alpha = Math.min(1, Math.max(0, (performance.now() - this.snapshotBaseline.atMs) / this.snapIntervalMs));
+      this.renderSim.loadState(this.snapshotBaseline.currState);
       const currF: FighterSnapshot[] = [];
       for (let i = 0; i < this.numFighters; i++) currF.push(this.renderSim.getFighter(i));
 
       let prevF: FighterSnapshot[] = currF;
-      if (this.prevSnapState) {
-        this.renderSim.loadState(this.prevSnapState);
+      if (this.snapshotBaseline.prevState) {
+        this.renderSim.loadState(this.snapshotBaseline.prevState);
         prevF = [];
         for (let i = 0; i < this.numFighters; i++) prevF.push(this.renderSim.getFighter(i));
-        this.renderSim.loadState(this.currSnapState); // leave renderSim pointed at latest
+        this.renderSim.loadState(this.snapshotBaseline.currState); // leave renderSim pointed at latest
       }
 
       for (let i = 0; i < this.numFighters; i++) {
@@ -1252,9 +1305,12 @@ export class NetMatch {
     }
 
     // Local fighter: predicted position from localSim overrides the
-    // interpolated/authoritative one above.
+    // interpolated/authoritative one above, drawn with any recent
+    // reconcile correction still easing out.
     if (!this.spectating && this.mySlot >= 0) {
-      fighters[this.mySlot] = snapshotToRenderFighter(this.localSim.getFighter(this.mySlot));
+      const predicted = snapshotToRenderFighter(this.localSim.getFighter(this.mySlot));
+      const drawn = this.predictionSmoother.apply(predicted, frameDeltaMs ?? 0);
+      fighters[this.mySlot] = { ...predicted, x: drawn.x, y: drawn.y };
     }
 
     // Items/hazards: read straight from renderSim's decoded snapshot, no
@@ -1266,7 +1322,7 @@ export class NetMatch {
     // path already has when no snapshot has arrived yet.
     const items: RenderItemState[] = [];
     const hazards: RenderHazardState[] = [];
-    if (this.currSnapState) {
+    if (this.snapshotBaseline.currState) {
       for (let i = 0; i < MAX_ITEMS; i++) {
         const it = this.renderSim.getItem(i);
         if (!it.active) {
@@ -1313,24 +1369,22 @@ export class NetMatch {
           : new Array(this.numFighters).fill(PLACEHOLDER_CHARACTER),
       items,
       hazards,
-      tick: this.currSnapTick,
+      tick: this.snapshotBaseline.tick,
       hash: this.currSnapHash,
-      hitEffects: this.pendingHitEffects,
-      eliminationEffects: this.pendingEliminationEffects,
+      hitEffects: this.pendingHitEffects.flush(nowMs),
+      eliminationEffects: this.pendingEliminationEffects.flush(nowMs),
       localPlayerIndex: !this.spectating && this.mySlot >= 0 ? this.mySlot : undefined,
       names: this.names,
       crownSlot: this.renderSim.getCrownHolder(),
       liveArenaBounds: currentArenaBounds(this.renderSim.getCurrentBlastRect()),
       previewArenaBounds: previewArenaBounds(
         this.renderSim.getArena(),
-        this.currSnapTick,
+        this.snapshotBaseline.tick,
         fighters.filter((f) => !f.eliminated).length,
         this.numFighters,
         this.renderSim.getMatchSettings(),
       ),
     };
-    this.pendingHitEffects = [];
-    this.pendingEliminationEffects = [];
     this.renderer.render(frame);
     // Slow-frame attribution (2026-09-15, see docs/MEASUREMENT.md
     // "Slow-frame attribution"): a single comparison on the hot path --

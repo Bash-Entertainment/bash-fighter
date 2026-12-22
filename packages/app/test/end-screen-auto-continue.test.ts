@@ -9,7 +9,8 @@ const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url)
 const auto = read('../src/ui/auto-continue.ts');
 const win = read('../src/ui/win-screen.ts');
 const timed = read('../src/ui/timed-brawl-end-screen.ts');
-const main = read('../src/main.ts');
+const online = read('../src/flow/online-match.ts');
+const local = read('../src/flow/local-match.ts');
 
 test('the countdown is cancelled by any interaction outside the button', () => {
   assert.match(auto, /addEventListener\('pointerdown', this\.cancelOnInteraction\)/);
@@ -29,10 +30,10 @@ test('both end screens start the countdown on show and cancel it on hide', () =>
 });
 
 test('only an online match the player actually played rolls into another one on its own', () => {
-  assert.match(main, /const playerWasActive = \(netMatch\?\.localInputTicks\(\) \?\? 1\) > 0;/);
-  assert.match(main, /timedBrawlEndScreen\.autoContinueEnabled = playerWasActive;/);
-  assert.match(main, /winScreen\.autoContinueEnabled = playerWasActive;/);
-  assert.match(main, /winScreen\.autoContinueEnabled = false;\s*\n\s*winScreen\.show\(winnerIndex, 0,/);
+  assert.match(online, /const playerWasActive = \(netMatch\?\.localInputTicks\(\) \?\? 1\) > 0;/);
+  assert.match(online, /endScreens\.timedBrawlEndScreen\.autoContinueEnabled = playerWasActive;/);
+  assert.match(online, /endScreens\.winScreen\.autoContinueEnabled = playerWasActive;/);
+  assert.match(local, /endScreens\.winScreen\.autoContinueEnabled = false;\s*\n\s*endScreens\.winScreen\.show\(winnerIndex, 0,/);
 });
 
 test('leftover match taps right after the end screen opens do not cancel the countdown', () => {

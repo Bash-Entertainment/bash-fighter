@@ -65,9 +65,9 @@ test('a counting-down action shows the seconds and stops at zero', async () => {
 });
 
 test('the elimination overlay arms the countdown and says so', () => {
-  const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-  assert.match(main, /label: 'Play again', autoAfterSec: 4/);
-  assert.match(main, /A new match starts on its own in a few seconds/);
+  const online = readFileSync(new URL('../src/flow/online-match.ts', import.meta.url), 'utf8');
+  assert.match(online, /label: 'Play again', autoAfterSec: 4/);
+  assert.match(online, /A new match starts on its own in a few seconds/);
 });
 
 test('announcing a winner cancels the countdown', () => {

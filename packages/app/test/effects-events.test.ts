@@ -134,6 +134,7 @@ function baseItem(overrides: Partial<ItemSnapshot> = {}): ItemSnapshot {
     velY: fx.fromFloat(0),
     state: 0,
     holder: -1,
+    owner: -1,
     fuseTicks: 0,
     ...overrides,
   } as ItemSnapshot;
@@ -150,11 +151,53 @@ test('detectItemEvents: use fires when an armed item stops being armed', () => {
   const prev = [baseItem({ state: 3, active: true })];
   const curr = [baseItem({ state: 0, active: false })];
   const events = detectItemEvents(prev, curr, 1);
-  assert.deepEqual(events, [{ type: 'itemUse', slot: 0 }]);
+  assert.deepEqual(events, [{ type: 'itemUse', slot: 0, fighterIndex: -1 }]);
+});
+
+test('detectItemEvents: use carries the armed item owner as fighterIndex', () => {
+  const prev = [baseItem({ state: 3, active: true, owner: 2 })];
+  const curr = [baseItem({ state: 0, active: false, owner: 2 })];
+  const events = detectItemEvents(prev, curr, 1);
+  assert.deepEqual(events, [{ type: 'itemUse', slot: 0, fighterIndex: 2 }]);
 });
 
 test('detectFighterEvents: a rising koCount fires a knockout for that fighter', () => {
   const prev = [baseFighter({ koCount: 1 }), baseFighter({})];
   const curr = [baseFighter({ koCount: 2 }), baseFighter({})];
   assert.deepEqual(detectFighterEvents(prev, curr, 2), [{ type: 'knockout', fighterIndex: 0 }]);
+});
+
+// Playtester report 2026-12-14: a loud, repetitive sound played continuously after a fighter was
+// knocked off the map. Ring chip damage (0.12% per tick outside the boundary) raises percent on
+// every tick a fighter spends out there, and a percent rise used to be read as a landed hit, so
+// one fighter flying out through the ring fired a hit sound on every tick (local) or every
+// snapshot (online) until it died.
+test('detectFighterEvents: ring chip damage alone is not a hit', () => {
+  const prev = [baseFighter({ percent: fx.fromFloat(40), hitstun: 20, inRingDanger: true, lastAttacker: 1 })];
+  const curr = [baseFighter({ percent: fx.fromFloat(40.36), hitstun: 17, inRingDanger: true, lastAttacker: 1 })];
+  assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 0);
+});
+
+test('detectFighterEvents: the snapshot leaving the ring carries chip damage but is not a hit', () => {
+  const prev = [baseFighter({ percent: fx.fromFloat(40), inRingDanger: true })];
+  const curr = [baseFighter({ percent: fx.fromFloat(40.24), inRingDanger: false })];
+  assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 0);
+});
+
+test('detectFighterEvents: a real hit landing inside the ring still counts', () => {
+  const prev = [baseFighter({ percent: fx.fromFloat(40), hitstun: 0, inRingDanger: true })];
+  const curr = [baseFighter({ percent: fx.fromFloat(48.12), hitstun: 25, velX: fx.fromFloat(10), inRingDanger: true })];
+  assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 1);
+});
+
+test('detectFighterEvents: a follow-up hit inside the ring with equal hitstun still counts', () => {
+  const prev = [baseFighter({ percent: fx.fromFloat(40), hitstun: 20, inRingDanger: true })];
+  const curr = [baseFighter({ percent: fx.fromFloat(45.12), hitstun: 20, velX: fx.fromFloat(8), inRingDanger: true })];
+  assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 1);
+});
+
+test('detectFighterEvents: a follow-up hit inside the ring with shorter hitstun still counts when lastHitTick advances', () => {
+  const prev = [baseFighter({ percent: fx.fromFloat(40), hitstun: 30, inRingDanger: true, lastHitTick: 100 })];
+  const curr = [baseFighter({ percent: fx.fromFloat(44.12), hitstun: 10, velX: fx.fromFloat(6), inRingDanger: true, lastHitTick: 101 })];
+  assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 1);
 });

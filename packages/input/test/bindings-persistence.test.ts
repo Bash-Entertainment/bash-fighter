@@ -69,3 +69,35 @@ test('malformed stored JSON is treated as no override, not a crash', () => {
     assert.equal(loadPersistedBindings(), null);
   });
 });
+
+test('empty or whitespace-only key codes fall back to defaults', () => {
+  withFakeStorage(() => {
+    savePersistedBindings({ ...DEFAULT_P1_BINDING, jump: '' }, DEFAULT_P2_BINDING);
+    assert.equal(loadPersistedBindings(), null);
+
+    savePersistedBindings(DEFAULT_P1_BINDING, { ...DEFAULT_P2_BINDING, shield: '   ' });
+    assert.equal(loadPersistedBindings(), null);
+  });
+});
+
+test('missing required binding field falls back to defaults', () => {
+  withFakeStorage(() => {
+    const incompleteP1: Record<string, string> = { ...DEFAULT_P1_BINDING };
+    delete incompleteP1.jump;
+    localStorage.setItem(
+      'bash-fighter:key-bindings',
+      JSON.stringify({ p1: incompleteP1, p2: DEFAULT_P2_BINDING }),
+    );
+    assert.equal(loadPersistedBindings(), null);
+  });
+});
+
+test('duplicate key codes in a binding remain accepted', () => {
+  withFakeStorage(() => {
+    const aliasedP1 = { ...DEFAULT_P1_BINDING, jump: 'Space', attack: 'Space' };
+    savePersistedBindings(aliasedP1, DEFAULT_P2_BINDING);
+    const loaded = loadPersistedBindings();
+    assert.ok(loaded);
+    assert.deepEqual(loaded.p1, aliasedP1);
+  });
+});

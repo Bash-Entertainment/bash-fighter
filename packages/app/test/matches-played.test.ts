@@ -116,3 +116,14 @@ test('recordMatchPlayed swallows a write that fails after a good read', () => {
     assert.equal(getMatchesPlayed(), 4);
   });
 });
+
+test('recordMatchPlayed counts a resumed match (same key) only once', () => {
+  const storage = memoryStorage();
+  withWindow(storage, () => {
+    recordMatchPlayed('7:1234');
+    recordMatchPlayed('7:1234');
+    assert.equal(getMatchesPlayed(), 1);
+    recordMatchPlayed('8:999');
+    assert.equal(getMatchesPlayed(), 2);
+  });
+});

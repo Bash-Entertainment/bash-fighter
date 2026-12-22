@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { parseClientControl, PROTOCOL_VERSION, type HelloMessage, type SessionReportMessage } from '@bash-fighter/net/src/protocol.ts';
 import { logSessionEnd, type SessionEndConnLike } from '../src/session-telemetry.ts';
 import { Match, type MatchEvents } from '../src/match.ts';
-import { makeInputFrame, BUTTON_ATTACK } from '@bash-fighter/sim/src/index.ts';
+import { makeInputFrame, BUTTON_ATTACK, FighterField } from '@bash-fighter/sim/src/index.ts';
+import * as fx from '@bash-fighter/sim/src/math/fixed.ts';
 
 function captureLogs(run: () => void): string[] {
   const lines: string[] = [];
@@ -495,4 +496,132 @@ test('[sessionEnd]: renderResolution and resolutionDowngrades log through when p
   const absentRecord = JSON.parse(absentLines.find((l) => l.startsWith('[sessionEnd]'))!.slice('[sessionEnd] '.length));
   assert.equal(absentRecord.renderResolution, null);
   assert.equal(absentRecord.resolutionDowngrades, null);
+});
+
+// 2026-12-10. Prediction-quality telemetry carries through into [sessionEnd]
+// and stays null for an older client that does not send it.
+test('[sessionEnd]: prediction correction fields and input-ack RTT log through when present, null when absent', () => {
+  const report = parseClientControl(
+    JSON.stringify({
+      t: 'sessionReport',
+      firstInputMs: 100,
+      inputTicks: 5,
+      frameMedianMs: 16,
+      frameP95Ms: 20,
+      predictionCorrectionCount: 4,
+      predictionCorrectionMaxUnits: 22.1,
+      inputAckRttMedianMs: 137,
+    }),
+  ) as SessionReportMessage;
+  const lines = captureLogs(() => logSessionEnd(fakeConn({ slot: 0, lastReport: report }), realMatch()));
+  const record = JSON.parse(lines.find((l) => l.startsWith('[sessionEnd]'))!.slice('[sessionEnd] '.length));
+  assert.equal(record.predictionCorrectionCount, 4);
+  assert.equal(record.predictionCorrectionMaxUnits, 22.1);
+  assert.equal(record.inputAckRttMedianMs, 137);
+
+  const oldReport = parseClientControl(
+    JSON.stringify({ t: 'sessionReport', firstInputMs: 100, inputTicks: 5, frameMedianMs: 16, frameP95Ms: 20 }),
+  ) as SessionReportMessage;
+  const oldLines = captureLogs(() => logSessionEnd(fakeConn({ slot: 0, lastReport: oldReport }), realMatch()));
+  const oldRecord = JSON.parse(oldLines.find((l) => l.startsWith('[sessionEnd]'))!.slice('[sessionEnd] '.length));
+  assert.equal(oldRecord.predictionCorrectionCount, null);
+  assert.equal(oldRecord.predictionCorrectionMaxUnits, null);
+  assert.equal(oldRecord.inputAckRttMedianMs, null);
+});
+
+// --- hitsLanded/damageDealt crediting (#238) --------------------------
+//
+// tickOnce credits a fighter's per-tick percent rise to their lastAttacker.
+// Ring chip damage also raises percent every tick a fighter spends outside
+// the soft blast rect, but it is not a hit: it must not be credited to
+// whoever last hit them. Only a tick where a real hit landed (the sim set
+// LAST_HIT_TICK to that tick) counts.
+
+/** Two human seats on a real Match, timer stopped so the test steps ticks. */
+function twoHumanMatch(): Match {
+  const match = new Match('ring-chip-credit-test', 2, 2, noopEvents());
+  match.addSeat('human-a', false);
+  match.addSeat('human-b', false);
+  match.start();
+  clearInterval((match as unknown as { timer: NodeJS.Timeout }).timer);
+  (match as unknown as { timer: null }).timer = null;
+  return match;
+}
+
+function tick(match: Match): void {
+  (match as unknown as { tickOnce(): void }).tickOnce();
+}
+
+/** Raw sim fighter fields (the same buffer the sim's own tests poke). */
+function fighterData(match: Match): Int32Array {
+  return (match.sim as unknown as { data: Int32Array }).data;
+}
+
+/** Stand fighter 1 just in front of fighter 0 (facing it), then have
+ *  fighter 0 jab until fighter 1 takes damage. Returns that damage. */
+function landOneJab(match: Match): number {
+  const d = fighterData(match);
+  const F = FighterField.FIELD_COUNT;
+  const sim = match.sim!;
+  const victimBefore = sim.getFighter(1).percent;
+  for (let t = 0; t < 600; t++) {
+    // Pin the two fighters 6 units apart on fighter 0's spawn, facing each other.
+    d[F + FighterField.POS_X] = (d[FighterField.POS_X] as number) + fx.fromInt(6);
+    d[F + FighterField.POS_Y] = d[FighterField.POS_Y] as number;
+    d[FighterField.FACING] = 1;
+    const press = t % 2 === 0 ? makeInputFrame(BUTTON_ATTACK) : makeInputFrame(0);
+    match.setInput(0, press, match.tick + 1);
+    tick(match);
+    const after = sim.getFighter(1).percent;
+    if (after > victimBefore) return after - victimBefore;
+  }
+  assert.fail('fighter 0 never landed a jab on fighter 1');
+}
+
+/** Hold fighter 1 just above the top blast line (inside the ring's hard
+ *  margin, so it takes ring chip damage but is not KO'd) for `ticks` ticks,
+ *  with nobody attacking. Returns the ring damage taken. */
+function holdInRingDanger(match: Match, ticks: number): number {
+  const d = fighterData(match);
+  const F = FighterField.FIELD_COUNT;
+  const sim = match.sim!;
+  const blastMaxY = (sim as unknown as { blastMaxY: number }).blastMaxY;
+  // Move fighter 0 well away so nothing else can touch fighter 1.
+  d[FighterField.POS_X] = (d[FighterField.POS_X] as number) - fx.fromInt(40);
+  const before = sim.getFighter(1).percent;
+  for (let t = 0; t < ticks; t++) {
+    d[F + FighterField.POS_Y] = blastMaxY + fx.fromInt(5);
+    d[F + FighterField.VEL_Y] = 0;
+    match.setInput(0, makeInputFrame(0), match.tick + 1);
+    tick(match);
+  }
+  const ringDamage = sim.getFighter(1).percent - before;
+  assert.ok(ringDamage > 0, 'fighter 1 should have taken ring chip damage');
+  assert.equal(sim.getFighter(1).deathCount, 0, 'chip only: fighter 1 must not be KO\'d');
+  return ringDamage;
+}
+
+test('hitsLanded/damageDealt: ring chip damage after a hit is not credited to the last attacker (#238)', () => {
+  const match = twoHumanMatch();
+  const hitDamage = landOneJab(match);
+  assert.equal(match.seats[0]!.hitsLanded, 1);
+  assert.equal(match.sim!.getFighter(1).lastAttacker, 0, 'the sim still remembers fighter 0 as the last attacker');
+
+  const ringDamage = holdInRingDanger(match, 30);
+  assert.equal(match.sim!.getFighter(1).lastAttacker, 0, 'ring chip does not touch lastAttacker');
+  assert.equal(match.seats[0]!.hitsLanded, 1, `30 ticks of ring chip must not count as hits (ring damage ${ringDamage})`);
+  assert.equal(match.seats[0]!.damageDealt, hitDamage, 'damageDealt is only the real hit\'s damage');
+});
+
+test('hitsLanded/damageDealt: two separate real hits count as two (#238 control)', () => {
+  const match = twoHumanMatch();
+  const first = landOneJab(match);
+  // Let the first jab and fighter 1's hitstun finish before the second.
+  for (let t = 0; t < 40; t++) {
+    match.setInput(0, makeInputFrame(0), match.tick + 1);
+    tick(match);
+  }
+  const second = landOneJab(match);
+  assert.equal(match.seats[0]!.hitsLanded, 2);
+  assert.equal(match.seats[0]!.damageDealt, first + second);
 });

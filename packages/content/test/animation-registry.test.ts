@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ALL_CHARACTERS } from '../src/characters.ts';
+import { LANCER_CHARACTER } from '../src/characters/lancer/data.ts';
 import { ANIMATION_BY_CHARACTER_NAME, resolveAnimation } from '../src/animation-registry.ts';
 import { PLACEHOLDER_ANIMATION } from '../src/characters/placeholder/animation.ts';
 
@@ -22,7 +23,8 @@ test('every roster character has animation params registered under its display n
 });
 
 test('the registry has no entries for names no character uses', () => {
-  const rosterNames = new Set(ALL_CHARACTERS.map((e) => e.character.name));
+  // Lancer is parked off the roster (LANCER_IN_ROSTER) but keeps its animation for a re-test.
+  const rosterNames = new Set([...ALL_CHARACTERS.map((e) => e.character.name), LANCER_CHARACTER.name]);
   for (const key of Object.keys(ANIMATION_BY_CHARACTER_NAME)) {
     assert.ok(rosterNames.has(key), `animation registered for "${key}", which no roster character is named`);
   }
@@ -45,6 +47,12 @@ test('an unknown or missing name still resolves to something drawable', () => {
   assert.equal(resolveAnimation(undefined), PLACEHOLDER_ANIMATION);
   assert.equal(resolveAnimation(null), PLACEHOLDER_ANIMATION);
 });
+
+for (const name of ['constructor', 'toString']) {
+  test(`inherited property "${name}" resolves to the placeholder animation`, () => {
+    assert.equal(resolveAnimation(name), PLACEHOLDER_ANIMATION);
+  });
+}
 
 test('no player-facing character name is developer scaffolding', () => {
   const banned = /placeholder|todo|tbd|test|dummy|temp|wip|unnamed|character \d/i;
