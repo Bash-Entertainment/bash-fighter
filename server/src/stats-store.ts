@@ -159,6 +159,12 @@ export interface StoredSessionEndRecord {
   predictionCorrectionCount: number | null;
   predictionCorrectionMaxUnits: number | null;
   inputAckRttMedianMs: number | null;
+  /** Render-resolution and WebGL context robustness telemetry from
+   *  SessionReportMessage. Null when not reported. */
+  contextLostCount: number | null;
+  renderStalled: boolean | null;
+  renderResolution: number | null;
+  resolutionDowngrades: number | null;
 }
 
 export type StatsRecord = StoredMatchEndRecord | StoredSessionEndRecord;
@@ -427,6 +433,10 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       predictionCorrectionCount: report?.predictionCorrectionCount ?? null,
       predictionCorrectionMaxUnits: report?.predictionCorrectionMaxUnits ?? null,
       inputAckRttMedianMs: report?.inputAckRttMedianMs ?? null,
+      contextLostCount: report?.contextLostCount ?? null,
+      renderStalled: report?.renderStalled ?? null,
+      renderResolution: report?.renderResolution ?? null,
+      resolutionDowngrades: report?.resolutionDowngrades ?? null,
       trace: seat.trace.entries,
     };
     appendStatsLine(logPath, record);
