@@ -26,6 +26,7 @@ import {
   Renderer,
   arenaDataToStageBounds,
   computeEdgeDangerFrac,
+  showLocalDamageCaption,
   type RenderFighterState,
   type RenderItemState,
   type RenderHazardState,
@@ -831,6 +832,7 @@ export class NetMatch {
     // Keyed by matchId+seed: a resume re-sends matchStart for the same match,
     // and matchIds restart at every server deploy, so the seed disambiguates.
     if (!this.spectating) recordMatchPlayed(matchId === undefined ? undefined : `${matchId}:${seed}`);
+    this.renderer.setDamageCaptionEnabled(!this.spectating && showLocalDamageCaption(getMatchesPlayed()));
     // Per-seat characters as resolved server-side (characterIds is a
     // parallel array to slot index). Falls back to placeholder-for-all if
     // an older server ever omits the field, matching createMatchSim's own
