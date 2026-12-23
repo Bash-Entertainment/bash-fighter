@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import {
   modeLabelText,
   winConditionText,
-  objectiveLineText,
+  introGoalText, objectiveLineText,
   koStandingLineText,
   eliminationFeedLine,
   chipDisplayName,
@@ -168,4 +168,9 @@ test('the knockout standing line only shows for Timed Brawl (winCondition timedK
     /if \(matchInfo\.winCondition === 'timedKO'[\s\S]*?koStandingLine\.style\.display = ''/,
     "koStandingLine must only be un-hidden inside a winCondition === 'timedKO' branch",
   );
+});
+
+test('the first-match goal says how to score a knockout and how the match is won', () => {
+  assert.match(introGoalText('timedKO'), /fly off the stage.*Most knockouts wins/);
+  assert.match(introGoalText('battleRoyale'), /fly off the stage.*Last one left wins/);
 });

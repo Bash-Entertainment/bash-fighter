@@ -2488,7 +2488,7 @@ body.end-screen-open #net-mode-line {
   position: absolute;
   left: 0;
   right: 0;
-  top: 22%;
+  top: 32%;
   display: flex;
   justify-content: center;
   pointer-events: none;
@@ -2507,6 +2507,9 @@ body.end-screen-open #net-mode-line {
   max-width: 26rem;
   animation: match-intro-fade 2.6s ease-out forwards;
 }
+
+/* The goal is the line a newcomer must read, so it gets full ink. */
+.match-intro-card.with-goal .match-intro-hint { color: var(--ink); }
 
 .match-intro-who {
   margin: 0;
@@ -2528,6 +2531,15 @@ body.end-screen-open #net-mode-line {
   margin: 6px 0 0;
   font-size: 0.95rem;
   color: var(--ink-dim);
+}
+
+/* A phone held sideways has no free height above the stage: the card goes
+   below it, between the stick and the buttons. */
+@media (max-height: 500px) {
+  .match-intro { top: auto; bottom: 48px; }
+  .match-intro-card { max-width: 19rem; padding: 6px 12px; }
+  .match-intro-who { font-size: 1rem; }
+  .match-intro-hint { margin-top: 2px; font-size: 0.85rem; }
 }
 
 @keyframes match-intro-fade {
