@@ -1011,6 +1011,20 @@ html, body {
   max-width: 70vw;
 }
 
+/* Sideways phones: that spot is on the stage, so use the gap below it. */
+@media (max-height: 500px) {
+  .controls-hint.touch.urgent {
+    bottom: 48px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-width: 19rem;
+    padding: 8px 12px;
+    font-size: 14px;
+    text-align: center;
+  }
+}
+
 .btn-secondary:hover {
   background: transparent;
   border-color: var(--ink-dim);
