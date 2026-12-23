@@ -1,10 +1,10 @@
 # Adding a new stage: a worked example
 
 There is no dedicated stage-authoring doc yet even though the roster of
-stages has grown to six (`battle-royale-20`, `the-undercroft`,
-`the-spire`, `the-foundry`, `the-atoll`, `the-quarry`) — this fills that
-gap. It mirrors [`ADDING_A_CHARACTER.md`](./ADDING_A_CHARACTER.md); read that
-first if you haven't, the shape of the work is the same. "Stage" in
+stages has grown to seven (`battle-royale-20`, `the-undercroft`,
+`the-spire`, `the-foundry`, `the-atoll`, `the-quarry`, `the-rooftops`) — this
+fills that gap. It mirrors [`ADDING_A_CHARACTER.md`](./ADDING_A_CHARACTER.md);
+read that first if you haven't, the shape of the work is the same. "Stage" in
 prose and `ArenaData`/`arena` in code refer to the same thing — the name
 was kept from an earlier design pass and both spellings are used
 throughout the codebase and docs on purpose.

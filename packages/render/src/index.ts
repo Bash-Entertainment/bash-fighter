@@ -30,6 +30,8 @@ import {
   computeBadgePlacements,
   computeLocalPointer,
   computeLocalDamageReadout,
+  LOCAL_DAMAGE_CAPTION_TEXT,
+  LOCAL_DAMAGE_CAPTION_FONT_SIZE,
   type LocalPointerInput,
   LOCAL_DAMAGE_READOUT_FONT_SIZE,
   BADGE_STROKE_WIDTH_PX,
@@ -64,7 +66,7 @@ export { type BackdropId } from './backdrop.ts';
 export type { ArenaBounds, CameraView, CameraConfig } from './camera.ts';
 export { computeCamera, resetCameraSmoothing, worldToScreen } from './camera.ts';
 export { computeFollowCamera, computeOverviewCamera, SmoothedCamera, type FollowConfig } from './spectator-camera.ts';
-export { setLocalReadoutBottomInset } from './badge-layout.ts';
+export { setLocalReadoutBottomInset, showLocalDamageCaption } from './badge-layout.ts';
 export { PALETTE, FONT_FAMILY, UI_FONT_FAMILY } from './palette.ts';
 export { clampRenderResolution } from './resolution.ts';
 export { AdaptiveResolutionGovernor } from './adaptive-resolution.ts';
@@ -304,14 +306,19 @@ export class Renderer {
     text: '',
     style: { fontFamily: 'monospace', fontSize: LOCAL_DAMAGE_READOUT_FONT_SIZE, fill: PALETTE.hud, fontWeight: 'bold' },
   });
+  private readonly localDamageCaption = new Text({
+    text: LOCAL_DAMAGE_CAPTION_TEXT,
+    style: { fontFamily: 'monospace', fontSize: LOCAL_DAMAGE_CAPTION_FONT_SIZE, fill: PALETTE.hud },
+  });
+  private damageCaptionEnabled = false;
   private readonly debugText = makeDebugText();
   private stageBounds: StageBounds;
   private readonly effects = new EffectsLayer();
   private readonly playerTrail = new PlayerTrail();
   private lastFrameTimeMs: number | null = null;
   // Frame-time-driven adaptive resolution governor (2026-09-21, see
-  // wiki: Real Player Measurements 2026-09-14 -- 82% of real sessions
-  // are touch, p95 client frame time 71ms, and MAX_RESOLUTION's static
+  // wiki: Real Player Measurements 2026-09-14 -- real phones
+  // run well over the frame budget, and MAX_RESOLUTION's static
   // clamp to 2 cannot help a phone still too slow at resolution 2).
   // Constructed once `init()` knows this device's initial (already
   // clamped) resolution; null until then, and left null entirely if a
@@ -527,6 +534,10 @@ export class Renderer {
     this.badgeContainer.addChild(this.crownMarker);
     this.localDamageText.anchor.set(0, 1);
     this.badgeContainer.addChild(this.localDamageText);
+    this.localDamageCaption.anchor.set(0, 1);
+    this.localDamageCaption.alpha = 0.75;
+    this.localDamageCaption.visible = false;
+    this.badgeContainer.addChild(this.localDamageCaption);
 
     this.ready = true;
   }
@@ -896,12 +907,23 @@ export class Renderer {
     const readout = computeLocalDamageReadout(percent, this.viewSize);
     if (!readout) {
       this.localDamageText.visible = false;
+      this.localDamageCaption.visible = false;
       return;
     }
     this.localDamageText.visible = true;
     this.localDamageText.text = readout.text;
     this.localDamageText.position.set(readout.x, readout.y);
     this.localDamageText.style.fill = readout.danger ? PALETTE.danger : PALETTE.hud;
+    this.localDamageCaption.visible = this.damageCaptionEnabled;
+    if (this.damageCaptionEnabled) {
+      this.localDamageCaption.position.set(readout.x + this.localDamageText.width + 8, readout.y - 6);
+    }
+  }
+
+  /** Shows the "higher % = you fly farther" caption beside the local
+   * damage readout (see showLocalDamageCaption in badge-layout.ts). */
+  setDamageCaptionEnabled(enabled: boolean): void {
+    this.damageCaptionEnabled = enabled;
   }
 
   /** Ground-truth check of the browser's own WebGL context, independent
@@ -1117,6 +1139,11 @@ export class Renderer {
     if (this.freezeRemainingMs > 0) {
       this.freezeRemainingMs -= dtMs;
       this.effects.update(dtMs);
+      for (let i = 0; i < frame.fighters.length; i++) {
+        const f = frame.fighters[i] as RenderFighterState;
+        if (f.eliminated) this.effects.resetTrail(i);
+        else this.effects.syncTrailPos(i, f.x, f.y);
+      }
       return;
     }
 

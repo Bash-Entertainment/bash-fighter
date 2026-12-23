@@ -431,9 +431,8 @@ export class OnlineMatchFlow {
       title: `You finished ${placement} of ${totalFighters}`,
       message: `A new match starts on its own in a few seconds${SPECTATE_OFFER}.`,
       actions: [
-        // The countdown, not just the button: 71% of real sessions ended
-        // right here at the player's own elimination with a median of 31s
-        // of play, so the default outcome of doing nothing should be
+        // The countdown, not just the button: many sessions ended
+        // right here at the player's own elimination, so the default outcome of doing nothing should be
         // another match rather than the end of the session. Pressing
         // "Keep spectating" cancels it.
         { label: 'Play again', autoAfterSec: 4, onClick: (auto) => void this.begin(true, undefined, false, auto === true) },

@@ -33,11 +33,24 @@ html, body {
   position: relative;
   width: 100vw;
   height: 100vh;
+  /* Fast thumb taps must not highlight text, open the iOS callout or
+     double-tap zoom the page (playtest report, 2026-12-22). */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+#app :is(input, textarea) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 #canvas-root {
   position: absolute;
   inset: 0;
+  /* Two thumbs on the stage are play, not a pinch. */
+  touch-action: none;
 }
 
 /* Reserve the dense HUD's sidebar width so the game world is never
@@ -2594,6 +2607,7 @@ body.end-screen-open #net-mode-line {
   /* #top-right-controls wraps onto two rows at this width, and with the
      reserved column gone the HUD status block sits directly under it, so
      the status text has to start below the wrapped rows. */
+  #hud,
   #hud:has(.hud-list.dense) {
     top: 80px;
     bottom: auto;
@@ -2607,6 +2621,7 @@ body.end-screen-open #net-mode-line {
     pointer-events: none;
   }
 
+  .hud-list,
   .hud-list.dense {
     display: none;
   }
@@ -2615,9 +2630,12 @@ body.end-screen-open #net-mode-line {
      arena, where it tangled with the fighters' own damage badges. A quiet
      backdrop behind just the text keeps both readable, and the feed is
      clamped to two lines so it cannot grow over the match. */
+  #hud .survivors-line,
   #hud:has(.hud-list.dense) .survivors-line,
+  #hud .hud-clock-line,
   #hud:has(.hud-list.dense) .hud-clock-line,
-  #hud:has(.hud-list.dense) .hud-trail-hint,
+  #hud .hud-trail-hint,
+  #hud .match-status,
   #hud:has(.hud-list.dense) .match-status {
     background: rgba(11, 13, 16, 0.74);
     border-radius: 4px;
@@ -2625,6 +2643,7 @@ body.end-screen-open #net-mode-line {
     width: fit-content;
   }
 
+  #hud .elimination-feed,
   #hud:has(.hud-list.dense) .elimination-feed {
     max-height: 2.6em;
     overflow: hidden;
@@ -2665,7 +2684,7 @@ body.end-screen-open #net-mode-line {
 
   /* The elimination overlay used to take 414px of a 493px-tall phone
      screen behind a near-opaque backdrop, so "keep watching this one play
-     out" was an empty offer -- and 71% of real sessions end at the
+     out" was an empty offer -- and many sessions end at the
      player's own elimination. On a phone it becomes a compact bottom
      sheet with the match still visible above it. */
   .match-overlay {
@@ -2983,4 +3002,17 @@ body.end-screen-open #net-mode-line {
 .quick-rating-send {
   min-height: 48px; padding: 0 16px; background: var(--accent); color: var(--bg);
   border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer;
+}
+
+/* A phone held sideways has no room for a row of fighter cards: with the 8
+   fighters of a first match they covered most of the arena, and the status
+   text sat under the stick. Every fighter already wears a damage badge. */
+@media (max-height: 500px) {
+  #hud:not(:has(.hud-list.dense)) .hud-list {
+    display: none;
+  }
+
+  #hud:not(:has(.hud-list.dense)) .match-status {
+    max-width: 210px;
+  }
 }

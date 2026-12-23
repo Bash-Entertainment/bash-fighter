@@ -294,4 +294,28 @@ describe("AudioManager: other fighters' repeated cues merge into one", () => {
     audio.playHit({ damage: 14, strength: 1, weight: 100, isOwn: true, landed: true, seed: 99 });
     assert.ok(ctx.gains.slice(before).some((g) => g.outputs.includes(mix) && g.gain.peak >= 0.9));
   });
+
+  it("other fighters' item-use cues are rate-limited and quieter than own item use", () => {
+    const audio = newManager();
+    const mix = ctx.gains[0]!;
+    for (let i = 0; i < 10; i++) audio.playItemUse(false);
+    // One admitted impact voice (main tone + sub-thump oscillators at strength 0.8).
+    assert.equal(audio.activeVoiceCount, 1);
+    assert.equal(startedNow().filter((s) => s.kind === 'oscillator').length, 2);
+    const otherPeak = Math.max(
+      ...ctx.gains.filter((g) => g.outputs.includes(mix)).map((g) => g.gain.peak),
+    );
+
+    ctx.currentTime += 0.05;
+    audio.playItemUse(false);
+    assert.equal(audio.activeVoiceCount, 1);
+
+    const beforeOwn = ctx.gains.length;
+    audio.playItemUse(true);
+    assert.equal(audio.activeVoiceCount, 2);
+    const ownPeak = Math.max(
+      ...ctx.gains.slice(beforeOwn).filter((g) => g.outputs.includes(mix)).map((g) => g.gain.peak),
+    );
+    assert.ok(otherPeak < ownPeak, `expected other gain (${otherPeak}) < own gain (${ownPeak})`);
+  });
 });

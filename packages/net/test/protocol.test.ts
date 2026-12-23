@@ -328,6 +328,21 @@ describe('sanitiseName', () => {
   test('rejects a lone all-whitespace name including unicode spaces', () => {
     assert.equal(sanitiseName('\u00a0\u2003\t\n'), '');
   });
+
+  test('strips zero-width and bidi controls and rejects invisible-only names', () => {
+    assert.equal(sanitiseName('\u200B\u2060'), '');
+    assert.equal(sanitiseName('\u200E\u200F\u202E\uFEFF'), '');
+    assert.equal(sanitiseName('\u200D'), '');
+    assert.equal(sanitiseName(' \u200C \u200D '), '');
+    assert.equal(sanitiseName('\u202ERook\u200B'), 'Rook');
+    assert.equal(sanitiseName('\u200B\u200BAlice\u2066'), 'Alice');
+  });
+
+  test('preserves ZWJ/ZWNJ in visible names such as family emoji', () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    assert.equal(sanitiseName(family), family);
+    assert.equal(sanitiseName('a\u200Cb'), 'a\u200Cb');
+  });
 });
 
 describe('dedupeName', () => {

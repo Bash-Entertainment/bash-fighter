@@ -24,7 +24,7 @@ export interface CharacterEntry {
 export const DEFAULT_CHARACTER_ID = 'placeholder';
 
 /** Lancer (#91) is parked off the roster after its 2026-12-09 readout crossed
- *  the revert line (m2/m1 1/15). Flip to true to bring it back for a re-test;
+ *  the revert line. Flip to true to bring it back for a re-test;
  *  it then shows in character select and in bot draws. */
 export const LANCER_IN_ROSTER = false;
 

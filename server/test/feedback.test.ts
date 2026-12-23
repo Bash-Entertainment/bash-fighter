@@ -471,3 +471,35 @@ test('feedback: the one-tap quick ratings (fun, meh, confusing) are stored with 
     assert.equal((lines[0].context as Record<string, unknown>).trigger, 'exit-intent');
   });
 });
+
+test('feedback: requests that overlap still share one rate limit', async () => {
+  await withServer({ rateLimitMax: 1, rateLimitWindowMs: 10 * 60 * 1000 }, async (baseUrl, logPath) => {
+    const body = JSON.stringify({ comment: 'at the same time' });
+    const open = () => {
+      const req = http.request(`${baseUrl}/api/feedback`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': body.length },
+      });
+      const status = new Promise<number | undefined>((resolve, reject) => {
+        req.on('error', reject);
+        req.on('response', (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        });
+      });
+      req.write(body.slice(0, 5));
+      return { req, status };
+    };
+
+    const first = open();
+    const second = open();
+    // Let the server see both sets of headers before either body is complete.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    first.req.end(body.slice(5));
+    second.req.end(body.slice(5));
+
+    const statuses = await Promise.all([first.status, second.status]);
+    assert.deepEqual(statuses.sort(), [200, 429]);
+    assert.equal(readLines(logPath).length, 1);
+  });
+});

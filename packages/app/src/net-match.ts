@@ -26,6 +26,7 @@ import {
   Renderer,
   arenaDataToStageBounds,
   computeEdgeDangerFrac,
+  showLocalDamageCaption,
   type RenderFighterState,
   type RenderItemState,
   type RenderHazardState,
@@ -619,6 +620,7 @@ export class NetMatch {
       ws.send(JSON.stringify(hello));
     });
     ws.addEventListener('message', (ev) => {
+      if (this.stopped) return;
       // Guard against a message arriving on a socket we've already
       // superseded. openSocket() replaces this.ws with a new WebSocket on
       // every (re)connect attempt, but the *old* socket object's own
@@ -843,6 +845,7 @@ export class NetMatch {
     // Keyed by matchId+seed: a resume re-sends matchStart for the same match,
     // and matchIds restart at every server deploy, so the seed disambiguates.
     if (!this.spectating) recordMatchPlayed(matchId === undefined ? undefined : `${matchId}:${seed}`);
+    this.renderer.setDamageCaptionEnabled(!this.spectating && showLocalDamageCaption(getMatchesPlayed()));
     // Per-seat characters as resolved server-side (characterIds is a
     // parallel array to slot index). Falls back to placeholder-for-all if
     // an older server ever omits the field, matching createMatchSim's own
@@ -961,7 +964,7 @@ export class NetMatch {
       // adds a poll or touches the sim's inputs array.
       const hadInput = local.buttons !== 0 || local.stickX !== 0 || local.stickY !== 0;
       if ((local.buttons & (BUTTON_ATTACK | BUTTON_SPECIAL)) !== 0) this.attackOrSpecialPressed = true;
-      if (!this.attackAnnounced && (local.buttons & BUTTON_ATTACK) !== 0) {
+      if (!this.attackAnnounced && (local.buttons & (BUTTON_ATTACK | BUTTON_SPECIAL)) !== 0) {
         this.attackAnnounced = true;
         window.dispatchEvent(new Event(LOCAL_ATTACK_EVENT));
       }
