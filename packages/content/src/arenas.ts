@@ -48,10 +48,9 @@ export function isKnownArenaId(id: string | null | undefined): boolean {
   return typeof id === 'string' && ALL_ARENAS.some((a) => a.id === id);
 }
 
-/** Stages left out of the random draw. The Rooftops waits until bots can
- * recover over its gaps: in simulated matches about nine in ten of their
- * eliminations there are falls. */
-const HELD_ARENA_IDS: readonly string[] = ['the-rooftops'];
+/** Stages that ship but stay out of the random draw, for example while a
+ * problem on one of them is being fixed. */
+const HELD_ARENA_IDS: readonly string[] = [];
 
 export const ROTATION_ARENA_IDS: readonly string[] = ALL_ARENAS.map((a) => a.id).filter(
   (id) => !HELD_ARENA_IDS.includes(id),
