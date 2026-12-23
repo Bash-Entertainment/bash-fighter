@@ -70,11 +70,17 @@ test('malformed stored JSON is treated as no override, not a crash', () => {
   });
 });
 
-test('empty or whitespace-only key codes fall back to defaults', () => {
+test('an action left without a key survives a reload, with every other remap', () => {
   withFakeStorage(() => {
-    savePersistedBindings({ ...DEFAULT_P1_BINDING, jump: '' }, DEFAULT_P2_BINDING);
-    assert.equal(loadPersistedBindings(), null);
+    const p1 = { ...DEFAULT_P1_BINDING, attack: 'Space', jump: '' };
+    const p2 = { ...DEFAULT_P2_BINDING, jump: 'KeyP' };
+    savePersistedBindings(p1, p2);
+    assert.deepEqual(loadPersistedBindings(), { p1, p2 });
+  });
+});
 
+test('whitespace-only key codes fall back to defaults', () => {
+  withFakeStorage(() => {
     savePersistedBindings(DEFAULT_P1_BINDING, { ...DEFAULT_P2_BINDING, shield: '   ' });
     assert.equal(loadPersistedBindings(), null);
   });
