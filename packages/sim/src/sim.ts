@@ -776,6 +776,22 @@ export class Sim {
     };
   }
 
+  /** Fuse ticks left on the armed bomb `owner` set down in `slot`, or -1 if
+   * the slot holds none of theirs. Bots ask this for every slot every tick
+   * (#316), so unlike getItem it allocates nothing. */
+  getArmedFuse(slot: number, owner: number): number {
+    const base = slot * ItemField.FIELD_COUNT;
+    const d = this.itemsData;
+    if (d[base + ItemField.ACTIVE] === 0 || d[base + ItemField.STATE] !== ItemState.ARMED) return -1;
+    if (d[base + ItemField.OWNER] !== owner) return -1;
+    return d[base + ItemField.FUSE] as number;
+  }
+
+  /** Tuning of an item type in this match's item set. */
+  getItemType(typeId: number): ItemTypeDef | undefined {
+    return findItemType(this.itemSet, typeId);
+  }
+
   /** Read-only view of item slot `slot` for tests/tools — not used in the
    * hot path. STATE values: 0=world, 1=held, 2=thrown, 3=armed (see
    * ItemState in this file). */
