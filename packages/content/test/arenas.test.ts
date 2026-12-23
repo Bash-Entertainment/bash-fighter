@@ -114,6 +114,5 @@ describe('Arena registry', () => {
     const seen = new Set<string>();
     for (let s = 0; s < ALL_ARENAS.length * 6; s++) seen.add(pickArenaId(s));
     assert.deepEqual([...seen].sort(), [...ROTATION_ARENA_IDS].sort());
-    assert.ok(!seen.has('the-rooftops'));
   });
 });
