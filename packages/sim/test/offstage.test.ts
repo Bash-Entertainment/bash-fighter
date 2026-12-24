@@ -2,7 +2,8 @@
 // drifts back: hitstun ending must not move it.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { FighterField, Sim } from '../src/sim.ts';
+import { FighterField, ROOKIE_GLIDE_STEP, Sim } from '../src/sim.ts';
+import { ROOKIE_KNOCKBACK_SCALE, resolveMatchSettings, type MatchSettings } from '../src/match-settings.ts';
 import { BUTTON_ATTACK, makeInputFrame, type InputFrame } from '../src/types.ts';
 import { BotController, BotDifficulty, deriveBotSeed } from '../src/ai/bot.ts';
 import { AirRecovery } from '../src/ai/air-recovery.ts';
@@ -15,8 +16,8 @@ const IDLE = makeInputFrame();
 const EDGE = 480;
 
 /** Seat 0 in the air at (x, y) on the last tick of hitstun. */
-function launched(x: number, y: number): Sim {
-  const sim = new Sim(1, 2, CHARACTERS, BATTLE_ROYALE_20_ARENA);
+function launched(x: number, y: number, settings: Partial<MatchSettings> = {}): Sim {
+  const sim = new Sim(1, 2, CHARACTERS, BATTLE_ROYALE_20_ARENA, settings);
   for (let i = 0; i < 60; i++) sim.advance([IDLE, IDLE]);
   const buf = sim.createStateBuffer();
   sim.saveState(buf);
@@ -66,6 +67,52 @@ describe('Sim: beyond the stage outer edge', () => {
       const sim = launched(side * (EDGE - 5), 40);
       for (let i = 0; i < 10; i++) step(sim, outward);
       assert.equal(fx.toFloat(sim.getFighter(0).posX), side * EDGE);
+    });
+  }
+});
+
+describe('Sim: rookie seat beyond the stage outer edge', () => {
+  const rookie = { rookieSlots: [0], rookieScales: [ROOKIE_KNOCKBACK_SCALE], botSlots: [1] };
+  const glide = fx.toFloat(ROOKIE_GLIDE_STEP);
+
+  for (const side of [-1, 1]) {
+    const out = side * (EDGE + 60);
+
+    for (const [label, input] of [
+      ['idle', IDLE],
+      ['holding out', makeInputFrame(0, side * fx.ONE)],
+      ['holding in', makeInputFrame(0, -side * fx.ONE)],
+    ] as const) {
+      it(`side ${side}, ${label}: glides back one step per tick and stops at the edge`, () => {
+        const sim = launched(out, 200, rookie);
+        let x = fx.toFloat(sim.getFighter(0).posX);
+        assert.equal(x, out, 'no glide during hitstun');
+        while (Math.abs(x) > EDGE) {
+          const next = step(sim, input);
+          assert.ok(Math.abs(next) <= Math.max(Math.abs(x) - glide, EDGE), `not slower: ${x} to ${next}`);
+          assert.ok(Math.abs(x - next) <= glide, `no jump: ${x} to ${next}`);
+          x = next;
+        }
+        if (label !== 'holding in') assert.deepEqual([x, step(sim, input)], [side * EDGE, side * EDGE]);
+      });
+    }
+
+    it(`side ${side}: walking off from inside stays blocked`, () => {
+      const sim = launched(side * (EDGE - 5), 40, rookie);
+      for (let i = 0; i < 10; i++) step(sim, makeInputFrame(0, side * fx.ONE));
+      assert.equal(fx.toFloat(sim.getFighter(0).posX), side * EDGE);
+    });
+
+    it(`side ${side}: a seat whose boost has worn off is not carried`, () => {
+      const sim = launched(out, 40, { ...rookie, rookieScales: [fx.ONE] });
+      assert.equal(step(sim, IDLE), out);
+    });
+
+    it(`side ${side}: a client built from the sent settings moves the same`, () => {
+      const sent = JSON.parse(JSON.stringify(resolveMatchSettings(rookie))) as MatchSettings;
+      const server = launched(out, 200, rookie);
+      const client = launched(out, 200, resolveMatchSettings(sent));
+      for (let i = 0; i < 10; i++) assert.equal(step(client, IDLE), step(server, IDLE));
     });
   }
 });
