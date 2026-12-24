@@ -302,6 +302,13 @@ export function matchCameraConfig(
     // the padded/aspect-corrected floor box above -- see camera.ts's
     // CameraConfig.clampBounds doc comment for why using the floor here
     // pins a ground-hugging crowd to the bottom of the screen.
+    stageExtent: stage.platforms.length
+      ? {
+          minX: Math.min(...stage.platforms.map((p) => p.minX)),
+          maxX: Math.max(...stage.platforms.map((p) => p.maxX)),
+          minY: Math.min(...stage.platforms.map((p) => p.y)),
+        }
+      : undefined,
     clampBounds: {
       minX: stage.blastMinX,
       maxX: stage.blastMaxX,
