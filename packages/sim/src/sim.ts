@@ -369,10 +369,11 @@ const DEFAULT_CHARACTER: CharacterData = {
 };
 
 const STICK_MOVE_THRESHOLD: Fixed = fx.fromFloat(0.5);
-// Fighters mid-RESPAWN/DEAD are parked far below the arena so they can
+// Fighters mid-RESPAWN/DEAD are parked far outside the arena so they can
 // never be a candidate in the broad-phase grid or blast-zone check while
-// inactive; this is simpler than adding an "active" bit to every hot-path
-// read and is itself a deterministic constant, not wall-clock/random.
+// inactive. Note: fx.fromInt(-100000) is outside Q16.16's +/-32767 range and
+// wraps to about y = +31072, so they actually sit far ABOVE the arena, which
+// is still outside every blast rect. Deterministic constant, not wall-clock/random.
 const LIMBO_Y: Fixed = fx.fromInt(-100000);
 
 export class Sim {
