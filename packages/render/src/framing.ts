@@ -298,10 +298,6 @@ export function matchCameraConfig(
     paddingWorld: 20,
     minFighterPx,
     arena: computePopulationAwareFramingFloor(stage, viewWidth, viewHeight, livingCount, fighterSpanXHint),
-    // Clamp centering to the true (live, possibly-shrunk) blast rect, not
-    // the padded/aspect-corrected floor box above -- see camera.ts's
-    // CameraConfig.clampBounds doc comment for why using the floor here
-    // pins a ground-hugging crowd to the bottom of the screen.
     stageExtent: stage.platforms.length
       ? {
           minX: Math.min(...stage.platforms.map((p) => p.minX)),
@@ -309,6 +305,10 @@ export function matchCameraConfig(
           minY: Math.min(...stage.platforms.map((p) => p.y)),
         }
       : undefined,
+    // Clamp centering to the true (live, possibly-shrunk) blast rect, not
+    // the padded/aspect-corrected floor box above -- see camera.ts's
+    // CameraConfig.clampBounds doc comment for why using the floor here
+    // pins a ground-hugging crowd to the bottom of the screen.
     clampBounds: {
       minX: stage.blastMinX,
       maxX: stage.blastMaxX,
