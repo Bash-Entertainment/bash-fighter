@@ -275,6 +275,9 @@ const RING_INWARD_PUSH = fx.fromFloat(0.35);
 /** Least distance per tick that a rookie-boosted seat is carried back from
  * past the outer edge: new players often don't steer back and would die. */
 export const ROOKIE_GLIDE_STEP = fx.fromInt(12);
+/** How far inside the ring's side edges a stocks respawn must land. */
+const RESPAWN_RING_INSET = fx.fromInt(20);
+const PASS_THROUGH_PENALTY = 2 ** 32;
 
 /** Max jumps allowed per airborne phase: one grounded jump + one aerial
  * ("double") jump, matching standard platform-fighter convention. */
@@ -528,6 +531,43 @@ export class Sim {
     return points[bestIdx] as { x: Fixed; y: Fixed };
   }
 
+  /** The seat's spawn point while it is well inside the current ring,
+   * otherwise the nearest solid ground that is: late in a match the ring
+   * can leave every spawn point outside, where a respawn dies instantly. */
+  private ringSafeSpawnPoint(index: number): { x: Fixed; y: Fixed } {
+    const usual = this.spawnPoint(index);
+    const minX = fx.add(this.blastMinX, RESPAWN_RING_INSET);
+    const maxX = fx.sub(this.blastMaxX, RESPAWN_RING_INSET);
+    if (usual.x >= minX && usual.x <= maxX && usual.y >= this.blastMinY && usual.y <= this.blastMaxY) return usual;
+
+    let best = usual;
+    let bestShift = Number.POSITIVE_INFINITY;
+    for (const p of this.arena.platforms) {
+      if (p.y < this.blastMinY || p.y > this.blastMaxY) continue;
+      // The platform's edge wins over the inset when the ring barely reaches it.
+      const x = fx.min(fx.max(fx.min(fx.max(usual.x, minX), maxX), p.minX), p.maxX);
+      if (x < this.blastMinX || x > this.blastMaxX) continue;
+      // Any solid ground beats a pass-through ledge, however far.
+      const shift = Math.abs(x - usual.x) + (p.kind === 'pass-through' ? PASS_THROUGH_PENALTY : 0);
+      if (shift < bestShift) {
+        bestShift = shift;
+        best = { x, y: p.y };
+      }
+    }
+    return { x: this.clearOfWalls(best.x, best.y, index), y: best.y };
+  }
+
+  /** Moves a respawn x that would sit inside a wall to its stage-side face. */
+  private clearOfWalls(x: Fixed, y: Fixed, index: number): Fixed {
+    const character = this.characters[index] as CharacterData;
+    const halfWidth = fx.div(character.hurtboxWidth, fx.fromInt(2));
+    for (const w of this.arena.walls ?? []) {
+      if (y < w.minY || y > w.maxY || Math.abs(x - w.x) >= halfWidth) continue;
+      return w.x > 0 ? fx.sub(w.x, halfWidth) : fx.add(w.x, halfWidth);
+    }
+    return x;
+  }
+
   /** Full reset for match start: stocks, KO/death counts, placement, and
    * elimination state all cleared. Distinct from `respawnFighter`, which
    * is a mid-match life reset that preserves match-level stats. */
@@ -585,12 +625,9 @@ export class Sim {
     const base = index * FighterField.FIELD_COUNT;
     const d = this.data;
     // 'timedKO' uses the scrum-avoiding spawn choice (see
-    // respawnSpawnPoint's comment); 'stocks' keeps the original
-    // round-robin spawnPoint unchanged -- it predates this task, is
-    // golden-hash-fixed (replay-hashes.json uses 'stocks'), and changing
-    // its respawn spot choice is a real behaviour change with no bug
-    // report behind it, not something to bundle into this task silently.
-    const sp = this.settings.winCondition === 'timedKO' ? this.respawnSpawnPoint(index) : this.spawnPoint(index);
+    // respawnSpawnPoint's comment); 'stocks' keeps the seat's own point
+    // unless the closing ring has passed it.
+    const sp = this.settings.winCondition === 'timedKO' ? this.respawnSpawnPoint(index) : this.ringSafeSpawnPoint(index);
     d[base + FighterField.POS_X] = sp.x as number;
     d[base + FighterField.POS_Y] = sp.y as number;
     d[base + FighterField.VEL_X] = 0;
