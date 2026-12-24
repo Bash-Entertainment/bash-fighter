@@ -61,6 +61,7 @@ export interface StoredSessionEndRecord {
   /** See session-telemetry.ts logSessionEnd's matching fields for how
    *  these are computed (added 2026-09-27). */
   attackPresses: number | null;
+  specialPresses: number | null;
   hitsLanded: number | null;
   damageDealt: number | null;
   touchActive: boolean | null;
@@ -384,6 +385,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       koCount: match.sim ? match.sim.getFighter(conn.slot).koCount : null,
       deathCount: match.sim ? match.sim.getFighter(conn.slot).deathCount : null,
       attackPresses: seat.attackPresses ?? null,
+      specialPresses: seat.specialPresses ?? null,
       hitsLanded: seat.hitsLanded ?? null,
       damageDealt: seat.damageDealt == null ? null : Math.round(seat.damageDealt / 65536),
       touchActive: profile?.touchActive ?? null,

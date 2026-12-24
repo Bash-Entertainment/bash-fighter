@@ -134,6 +134,7 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
       // happen once we're past the `if (!seat) return` guard, but kept
       // null-safe like every other optional field in this line.
       attackPresses: seat.attackPresses ?? null,
+      specialPresses: seat.specialPresses ?? null,
       hitsLanded: seat.hitsLanded ?? null,
       damageDealt: seat.damageDealt == null ? null : Math.round(seat.damageDealt / 65536),
       touchActive: profile?.touchActive ?? null,
