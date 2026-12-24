@@ -149,6 +149,7 @@ export class OnlineMatchFlow {
     this.ctx.matchIntro.hide();
     this.ctx.startCountdown.show(null);
     hud.hide();
+    this.ctx.controlsHint.dispose();
     this.ctx.inMatchButtons.hideAll();
     this.ctx.touchControls.hide();
     const generation = session.nextGeneration();
@@ -308,6 +309,7 @@ export class OnlineMatchFlow {
     const netMatch = this.ctx.session.netMatch;
     const nameFor = netMatch ? (slot: number) => netMatch.nameFor(slot) : undefined;
     this.ctx.attackHint.dismiss();
+    this.ctx.controlsHint.dispose();
     this.clearSpectateStallTimer();
     // The sim has genuinely finished in every branch below (resolved
     // or an abandoned teardown) -- resume here once, rather than in
@@ -419,6 +421,7 @@ export class OnlineMatchFlow {
     const { matchOverlay, spectateChip, eliminationRatingPanel, netStatus } = this.ctx;
     this.ctx.matchIntro.hide();
     this.eliminatedThisOnlineMatch = true;
+    this.ctx.controlsHint.dispose();
     this.ctx.touchControls.hide();
     this.lastEliminationContent = {
       title: `You finished ${placement} of ${totalFighters}`,
@@ -485,7 +488,7 @@ export class OnlineMatchFlow {
           announcedStart = true;
           pauseLobbyMusic(audio);
           audio.play('match_start');
-          controlsHint.maybeShow(this.ctx.isTouchActive());
+          if (netMatch.localSlot() >= 0) controlsHint.maybeShow(this.ctx.isTouchActive());
           attackHint.reset();
           attackHintEligible = ATTACK_HINT_ENABLED && getMatchesPlayed() === 1;
         }

@@ -1,13 +1,11 @@
-// A reminder of the controls, shown at the start of a match to a player
-// who has not yet touched the controls. It stays up until they actually
-// do something (with a hard cap so it never becomes furniture) and the
-// "you have seen this" flag is only written once real input happened --
-// about a third of seats press nothing at all, and those are exactly the
-// people who should still get the hint next time.
+// A reminder of the controls, shown at the start of a match to a player who
+// has not attacked yet. It stays up until they press something or the match
+// ends for them (the match flows call dispose()). The "you have seen this"
+// flag is only written once they attack, so someone who presses nothing gets
+// the hint again next time.
 const STORAGE_KEY = 'bash-fighter:seen-controls-hint';
 /** Fired by NetMatch the first tick the local seat presses attack. */
 export const LOCAL_ATTACK_EVENT = 'bash-fighter:local-attack';
-const MAX_VISIBLE_MS = 20000;
 // Real sessions load the game, watch a match for ten or fifteen seconds and
 // leave without ever pressing anything. The quiet strip at the bottom is easy
 // to read past, so if nothing has been pressed by this point it gets louder.
@@ -75,7 +73,6 @@ export class ControlsHint {
       window.addEventListener(LOCAL_ATTACK_EVENT, this.onAttack);
     }
     this.timers.push(setTimeout(() => this.escalate(), URGENT_AFTER_MS));
-    this.timers.push(setTimeout(() => this.fade(), MAX_VISIBLE_MS));
   }
 
   /** Nothing pressed yet: say so plainly instead of listing keys quietly. */

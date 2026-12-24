@@ -23,3 +23,8 @@ test('acknowledging input drops the urgent state', () => {
 test('the urgent state has its own CSS rule', () => {
   assert.match(css, /\.controls-hint\.urgent\s*\{/);
 });
+
+test('the hint has no time limit while the player has pressed nothing', () => {
+  const show = src.slice(src.indexOf('private show'), src.indexOf('private escalate'));
+  assert.doesNotMatch(show, /this\.fade\(\)/);
+});

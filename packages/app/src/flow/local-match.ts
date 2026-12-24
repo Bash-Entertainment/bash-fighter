@@ -61,6 +61,7 @@ export class LocalMatchFlow {
     const localMatch: Match = new Match(canvasRoot, localCharacters, params.seed, {
       onMatchOver: (winnerIndex, leaderboard, settings) => {
         hud.hide();
+        this.ctx.controlsHint.dispose();
         inMatchButtons.hideAll();
         touchControls.hide();
         audio.play('match_end');
