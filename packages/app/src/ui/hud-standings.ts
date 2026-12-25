@@ -61,6 +61,8 @@ export class HudStandings {
     const shown = hudFocusSlots(ranked.map((r) => r.slot), localIndex, top ?? fighters.length);
     const crownSlot = timed ? crownHolderOf(fighters.map((f) => f.koCount)) : null;
 
+    const anyKo = fighters.some((f) => f.koCount > 0);
+
     this.ensureRows(ranked.length);
     ranked.forEach(({ slot, place }, i) => {
       const row = this.rows[i] as Row;
@@ -73,7 +75,7 @@ export class HudStandings {
       row.swatch.style.backgroundColor = PLAYER_HEX[slot % PLAYER_HEX.length] as string;
       const name = names?.[slot];
       const value = standingValue(winCondition, f);
-      setText(row.rank, place === null ? '' : String(place));
+      setText(row.rank, place === null || !anyKo ? '' : String(place));
       setText(row.name, isYou ? 'YOU' : name ? chipDisplayName(name) : `#${slot + 1}`);
       setText(row.value, value.text);
       setText(row.unit, value.unit);

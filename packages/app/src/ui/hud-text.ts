@@ -140,9 +140,10 @@ export function ownScoreText(
   return '';
 }
 
-/** "3rd of 20", or nothing while the mode has no place to report. */
-export function ownPlaceText(rank: number | null, total: number): string {
-  return rank === null ? '' : `${ordinal(rank)} of ${total}`;
+/** "3rd of 20", or nothing while the mode has no place to report. Until the
+ * first knockout everyone is tied, so "1st" would mean nothing. */
+export function ownPlaceText(rank: number | null, total: number, anyKo = true): string {
+  return rank === null || !anyKo ? '' : `${ordinal(rank)} of ${total}`;
 }
 
 export interface StandingFighter {

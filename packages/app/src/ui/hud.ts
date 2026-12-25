@@ -170,7 +170,11 @@ export class Hud {
       if (info) this.standing = { clockText, rank: info.ownRank, total: info.totalFighters };
     }
     setText(this.ownScore, ownScoreText(winCondition, { koCount: own.koCount, stocks: own.stocks, eliminated }));
-    setText(this.ownPlace, ownPlaceText(this.standing?.rank ?? (eliminated ? placement : null), snapshots.length));
+    setText(this.ownPlace, ownPlaceText(
+      this.standing?.rank ?? (eliminated ? placement : null),
+      snapshots.length,
+      winCondition !== 'timedKO' || snapshots.some((s) => s.koCount > 0),
+    ));
   }
 
   /** Detects newly-eliminated fighters and keeps a short feed of them. */

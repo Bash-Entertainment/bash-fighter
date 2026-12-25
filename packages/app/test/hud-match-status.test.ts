@@ -162,6 +162,7 @@ test('the own score block says what decides each mode, and your place', () => {
   assert.equal(ownScoreText('stocks', { ...own, stocks: 0, eliminated: true }), 'Out');
   assert.equal(ownPlaceText(5, 20), '5th of 20');
   assert.equal(ownPlaceText(null, 20), '');
+  assert.equal(ownPlaceText(1, 20, false), '', 'no place while nobody has a knockout');
 });
 
 test('a standings row shows the number that decides the mode', () => {
