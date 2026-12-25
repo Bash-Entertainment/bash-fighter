@@ -111,6 +111,7 @@ export class FighterSprite {
   constructor(playerIndex: number) {
     this.playerIndex = playerIndex;
     this.bodyColor = PALETTE.playerColors[playerIndex % PALETTE.playerColors.length] as number;
+    this.drawLocalMarker();
     for (const copy of this.rimCopies) this.figure.addChild(copy);
     this.figure.addChild(this.body);
     this.root.addChild(this.localMarker);
@@ -176,15 +177,16 @@ export class FighterSprite {
       drawSilhouetteForCharacter(this.body, tint, state.facing, pose, state.characterName, expression);
     }
 
-    this.shieldGfx.clear();
+    // Hidden rather than cleared: clearing an empty Graphics still makes
+    // Pixi rebuild it, for every fighter on every frame.
+    this.shieldGfx.visible = state.shieldActive;
     if (state.shieldActive) this.drawShieldBubble(state);
 
-    this.localMarker.clear();
-    if (state.isLocalPlayer) this.drawLocalMarker();
+    this.localMarker.visible = state.isLocalPlayer ?? false;
 
     this.pulseTicks += dtMs / (1000 / 60);
-    this.edgeWarning.clear();
     const danger = state.isLocalPlayer ? (state.edgeDangerFrac ?? 0) : 0;
+    this.edgeWarning.visible = danger > 0;
     if (danger > 0) this.drawEdgeWarning(danger);
   }
 
@@ -251,12 +253,14 @@ export class FighterSprite {
     const pulse = 0.5 + 0.5 * Math.sin(this.pulseTicks * (pulseHz * 0.1));
     const radius = BODY_WIDTH * 1.35;
     const alpha = 0.35 + 0.45 * clamped + 0.2 * pulse * clamped;
+    this.edgeWarning.clear();
     this.edgeWarning.circle(0, -BODY_HEIGHT / 2, radius);
     this.edgeWarning.stroke({ color, width: 3 + 2 * clamped, alpha });
   }
 
   private drawShieldBubble(state: FighterVisualState): void {
     const r = BODY_WIDTH * 0.95;
+    this.shieldGfx.clear();
     this.shieldGfx.circle(0, -BODY_HEIGHT / 2, r);
     this.shieldGfx.stroke({ color: PALETTE.hud, width: 2, alpha: 0.5 + 0.5 * state.shieldHealthFrac });
     this.shieldGfx.fill({ color: PALETTE.hud, alpha: 0.08 + 0.1 * state.shieldHealthFrac });
