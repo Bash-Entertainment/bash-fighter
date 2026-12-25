@@ -71,7 +71,9 @@ export class EffectsAudioBridge {
           strength: ev.strength,
           strong: ev.strong,
           landed,
+          ...(ev.part && { part: ev.part }),
         });
+        if (ev.part === 'launch') continue;
         this.audio.playHit({
           damage: ev.damage,
           strength: ev.strength,

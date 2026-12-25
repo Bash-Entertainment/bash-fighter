@@ -47,6 +47,9 @@ export interface RenderHazardState {
   halfWidth: number;
 }
 
+/** The contact itself (spark, flash, shake, hit-pause), or the victim flying off (launch trail). */
+export type HitFeedbackPart = 'impact' | 'launch';
+
 /** A hit/elimination the app layer observed this tick, queued for the
  * renderer to translate from world to screen space using this frame's own
  * camera (the app layer does not know the camera, on purpose -- the
@@ -62,6 +65,8 @@ export interface PendingHitEffect {
   strong: boolean; // true = heavy hit, drives longer flash + optional freeze
   /** True when the local player landed this hit: adds hit-pause, a stronger punch and a launch trail. */
   landed?: boolean;
+  /** Draw only this half of the feedback. Omit for both. */
+  part?: HitFeedbackPart;
 }
 
 export interface PendingEliminationEffect {
