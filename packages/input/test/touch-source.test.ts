@@ -9,6 +9,7 @@ import {
   BUTTON_SPECIAL,
   fixed as fx,
 } from '@bash-fighter/sim';
+import { InputManager } from '../src/index.ts';
 import { TouchSource } from '../src/touch.ts';
 
 test('setStick clamps out-of-range axes to [-1, 1] and preserves in-range values', () => {
@@ -79,4 +80,28 @@ test('reset clears stick, buttons, and active pointer count', () => {
     stickX: 0,
     stickY: 0,
   });
+});
+
+test('a tap that starts and ends between two polls reaches exactly one sample', () => {
+  const manager = new InputManager();
+  for (const slot of manager.slots) slot.gamepadIndex = null;
+  const src = new TouchSource();
+  manager.setTouchSource(0, src);
+
+  src.setButton('attack', true);
+  src.setActivePointerCount(1);
+  src.setButton('attack', false);
+  src.setActivePointerCount(0);
+
+  assert.equal(manager.poll()[0]?.buttons, BUTTON_ATTACK);
+  assert.equal(manager.poll()[0]?.buttons, 0);
+});
+
+test('reset drops a tap that was not sampled yet', () => {
+  const src = new TouchSource();
+  src.setButton('jump', true);
+  src.setButton('jump', false);
+  src.reset();
+  assert.equal(src.isActive(), false);
+  assert.equal(src.poll().buttons, 0);
 });

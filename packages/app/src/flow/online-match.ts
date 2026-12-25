@@ -1,6 +1,8 @@
 import { NetMatch, type ConnectionState, type NetMatchEvents } from '../net-match.ts';
 import { getMatchesPlayed } from '../matches-played.ts';
-import { isTimedBrawl } from '../timed-brawl.ts';
+import { safeLocalStorage } from '../personal-best.ts';
+import { activeTrail, finishMatch, readFinished, trailHintDue } from '../trail-unlocks.ts';
+import { isTimedBrawl, ticksRemaining } from '../timed-brawl.ts';
 import { buildShareLink } from '../join-link.ts';
 import type { EliminationRatingOffer } from '../elimination-rating.ts';
 import type { EliminationRatingPanel } from '../ui/elimination-rating-panel.ts';
@@ -308,6 +310,12 @@ export class OnlineMatchFlow {
     const { audio, matchOverlay, spectateChip, endScreens } = this.ctx;
     const netMatch = this.ctx.session.netMatch;
     const nameFor = netMatch ? (slot: number) => netMatch.nameFor(slot) : undefined;
+    // An eliminated player who stayed to watch still finishes the match.
+    const trailLine = finishMatch(safeLocalStorage(), {
+      resolved,
+      heldSeat: this.eliminatedThisOnlineMatch || (netMatch?.localSlot() ?? -1) >= 0,
+      gaveInput: netMatch?.hasGivenInput() ?? false,
+    });
     this.ctx.attackHint.dismiss();
     this.ctx.controlsHint.dispose();
     this.clearSpectateStallTimer();
@@ -350,7 +358,7 @@ export class OnlineMatchFlow {
       // controls, and now also learns who won.
       if (resolved) {
         spectateChip.hide();
-        matchOverlay.announceWinner(winnerIndex, netMatch?.localSlot(), nameFor);
+        matchOverlay.announceWinner(winnerIndex, netMatch?.localSlot(), nameFor, trailLine);
       } else if (!matchOverlay.isVisible && this.lastEliminationContent) {
         // Genuinely unresolved teardown (no human seats left) while the
         // player had dismissed their placement screen to keep watching.
@@ -395,10 +403,10 @@ export class OnlineMatchFlow {
         deathCount: s.deathCount,
       }));
       endScreens.timedBrawlEndScreen.autoContinueEnabled = playerWasActive;
-      endScreens.timedBrawlEndScreen.show(winnerIndex, leaderboard, scores, netMatch?.localSlot(), nameFor);
+      endScreens.timedBrawlEndScreen.show(winnerIndex, leaderboard, scores, netMatch?.localSlot(), nameFor, trailLine);
     } else {
       endScreens.winScreen.autoContinueEnabled = playerWasActive;
-      endScreens.winScreen.show(winnerIndex, netMatch?.localSlot(), nameFor);
+      endScreens.winScreen.show(winnerIndex, netMatch?.localSlot(), nameFor, trailLine);
     }
   }
 
@@ -415,6 +423,8 @@ export class OnlineMatchFlow {
     // can see the arena, so both deserve the same emphasis. Render-side
     // only; does not touch sim state.
     this.ctx.session.netMatch?.renderer.announceLocalPlayer(getMatchesPlayed() === 1);
+    const trail = activeTrail(readFinished(safeLocalStorage()));
+    this.ctx.session.netMatch?.renderer.setLocalTrail(trail?.colour ?? null);
   }
 
   private onEliminated(placement: number, totalFighters: number): void {
@@ -480,12 +490,14 @@ export class OnlineMatchFlow {
     const { session, audio, hud, inMatchButtons, touchControls, controlsHint, attackHint } = this.ctx;
     let announcedStart = false;
     let attackHintEligible = false;
+    let trailHintEligible = false;
     const onlineHudTick = (): void => {
       if (!session.isCurrent(generation)) return;
       const netMatch = session.netMatch;
       if (netMatch && netMatch.hasStarted() && !netMatch.isOver()) {
         if (!announcedStart) {
           announcedStart = true;
+          trailHintEligible = readFinished(safeLocalStorage()) === 0;
           pauseLobbyMusic(audio);
           audio.play('match_start');
           if (netMatch.localSlot() >= 0) controlsHint.maybeShow(this.ctx.isTouchActive());
@@ -507,6 +519,11 @@ export class OnlineMatchFlow {
         const onlineSettings = netMatch.getMatchSettings();
         const clock = hudClockInfo(onlineSettings, netMatch.currentTick);
         hud.update(netMatch.currentSnapshots(), undefined, netMatch.localSlot(), netMatch.displayNames(), clock.timedBrawl, clock.matchInfo);
+        const remainingSec = onlineSettings && isTimedBrawl(onlineSettings)
+          ? ticksRemaining(netMatch.currentTick, onlineSettings) / 60
+          : null;
+        hud.setTrailHint(trailHintEligible && holdingASeat
+          && trailHintDue((performance.now() - session.liveMatchBeganAtMs) / 1000, remainingSec));
         // Timed Brawl never eliminates, and first matches are always Timed
         // Brawl, so a first knockout (not in the opening seconds) is the
         // moment to offer the rating there.

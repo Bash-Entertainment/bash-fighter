@@ -9,6 +9,7 @@ import { fixed as fx, FighterStateId, crownHolderOf, type FighterSnapshot } from
 import { PALETTE } from '@bash-fighter/render';
 import { survivorsLineText, objectiveLineText, koStandingLineText, eliminationFeedLine, chipDisplayName, sortFeedEntriesNewestFirst, hudFocusSlots, hudFocusTop, battleRoyaleRank, OBJECTIVE_LINE_VISIBLE_MS, type EliminationFeedEntry } from './hud-text.ts';
 import type { MatchStanding } from '../exit-intent.ts';
+import { TRAIL_HINT_TEXT } from '../trail-unlocks.ts';
 import { koStandingInfo, standingsFromScores, type TimedBrawlScore } from '../timed-brawl.ts';
 
 export interface HudFighterExtra {
@@ -50,6 +51,7 @@ export class Hud {
 
   private readonly survivorsLine: HTMLDivElement;
   private readonly clockLine: HTMLDivElement;
+  private readonly trailHintLine: HTMLDivElement;
   private readonly matchStatus: HTMLDivElement;
   private readonly matchModeLine: HTMLDivElement;
   private objectiveShownAt: number | null = null;
@@ -81,6 +83,10 @@ export class Hud {
     this.clockLine = document.createElement('div');
     this.clockLine.className = 'hud-clock-line';
     this.clockLine.style.display = 'none';
+    this.trailHintLine = document.createElement('div');
+    this.trailHintLine.className = 'hud-trail-hint';
+    this.trailHintLine.textContent = TRAIL_HINT_TEXT;
+    this.trailHintLine.style.display = 'none';
     this.survivorsLine = document.createElement('div');
     this.survivorsLine.className = 'survivors-line';
     this.list = document.createElement('div');
@@ -101,6 +107,7 @@ export class Hud {
     this.matchStatus.appendChild(this.koStandingLine);
     this.matchStatus.appendChild(this.eliminationFeed);
     this.root.appendChild(this.clockLine);
+    this.root.appendChild(this.trailHintLine);
     this.root.appendChild(this.survivorsLine);
     this.root.appendChild(this.list);
     this.root.appendChild(this.matchStatus);
@@ -123,6 +130,11 @@ export class Hud {
 
   hide(): void {
     this.root.classList.add('hidden');
+    this.setTrailHint(false);
+  }
+
+  setTrailHint(visible: boolean): void {
+    this.trailHintLine.style.display = visible ? '' : 'none';
   }
 
   private ensureCards(count: number): void {

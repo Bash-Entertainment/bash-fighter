@@ -369,10 +369,11 @@ const DEFAULT_CHARACTER: CharacterData = {
 };
 
 const STICK_MOVE_THRESHOLD: Fixed = fx.fromFloat(0.5);
-// Fighters mid-RESPAWN/DEAD are parked far below the arena so they can
+// Fighters mid-RESPAWN/DEAD are parked far outside the arena so they can
 // never be a candidate in the broad-phase grid or blast-zone check while
-// inactive; this is simpler than adding an "active" bit to every hot-path
-// read and is itself a deterministic constant, not wall-clock/random.
+// inactive. Note: fx.fromInt(-100000) is outside Q16.16's +/-32767 range and
+// wraps to about y = +31072, so they actually sit far ABOVE the arena, which
+// is still outside every blast rect. Deterministic constant, not wall-clock/random.
 const LIMBO_Y: Fixed = fx.fromInt(-100000);
 
 export class Sim {
@@ -1785,8 +1786,8 @@ export class Sim {
       return;
     }
     if (type.kind === 'melee') {
-      const offsetX = fx.mul(fx.fromFloat(0.9), fx.fromInt(facing < 0 ? -1 : 1));
-      const box = makeBoxCentered(fx.add(posX, offsetX), posY, type.boxWidth, type.boxHeight);
+      const offsetX = facing < 0 ? fx.neg(type.hitOffsetX) : type.hitOffsetX;
+      const box = makeBoxCentered(fx.add(posX, offsetX), posY, type.hitWidth, type.hitHeight);
       for (let target = 0; target < this.numFighters; target++) {
         if (target === fighterIndex || !this.isTargetable(target)) continue;
         const tBase = target * FighterField.FIELD_COUNT;
@@ -1880,7 +1881,7 @@ export class Sim {
         this.itemsData[base + ItemField.POS_X] = posX;
         const owner = this.itemsData[base + ItemField.OWNER] as number;
         let hit = false;
-        const box = makeBoxCentered(posX, posY, type.boxWidth, type.boxHeight);
+        const box = makeBoxCentered(posX, posY, type.hitWidth, type.hitHeight);
         for (let target = 0; target < this.numFighters && !hit; target++) {
           if (target === owner || !this.isTargetable(target)) continue;
           const tBase = target * FighterField.FIELD_COUNT;
@@ -1922,7 +1923,7 @@ export class Sim {
         const fuse = ((this.itemsData[base + ItemField.FUSE] as number) - 1) | 0;
         this.itemsData[base + ItemField.FUSE] = fuse;
         if (fuse <= 0) {
-          const blastBox = makeBoxCentered(posX, posY, type.boxWidth, type.boxHeight);
+          const blastBox = makeBoxCentered(posX, posY, type.hitWidth, type.hitHeight);
           const owner = this.itemsData[base + ItemField.OWNER] as number;
           for (let target = 0; target < this.numFighters; target++) {
             if (!this.isTargetable(target)) continue;

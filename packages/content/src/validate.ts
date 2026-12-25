@@ -1,11 +1,13 @@
 // Schema validator for community-contributed character data (Engine
 // Architecture part 2 section 7): CI runs the schema validator plus
 // frame-data sanity checks on every content PR before it is mergeable.
-import type { CharacterData, FrameWindow, MoveDef } from '../../sim/src/moves/types.ts';
+import { MoveId, type CharacterData, type FrameWindow, type MoveDef } from '../../sim/src/moves/types.ts';
 import type { ArenaData } from '../../sim/src/arena/types.ts';
 import type { ItemSet, ItemTypeDef } from '../../sim/src/items/types.ts';
 import type { HazardConfig } from '../../sim/src/hazards/types.ts';
 import { LUT_SIZE } from '../../sim/src/math/trigTable.ts';
+
+const KNOWN_MOVE_IDS = new Set<number>(Object.values(MoveId));
 
 export interface ValidationError {
   path: string;
@@ -115,11 +117,17 @@ export function validateCharacter(character: CharacterData): ValidationError[] {
   }
   const seenMoveIds = new Set<number>();
   for (const move of character.moves) {
+    if (!KNOWN_MOVE_IDS.has(move.id)) {
+      errors.push({ path: 'moves[' + move.id + ']', message: 'unknown move id: ' + move.id });
+    }
     if (seenMoveIds.has(move.id)) {
       errors.push({ path: 'moves[' + move.id + ']', message: 'duplicate move id: ' + move.id });
     }
     seenMoveIds.add(move.id);
     validateMove(move, errors);
+  }
+  if (character.moves.length > 0 && !seenMoveIds.has(MoveId.JAB)) {
+    errors.push({ path: 'moves', message: 'character must define a jab move (MoveId.JAB)' });
   }
   return errors;
 }
@@ -224,8 +232,17 @@ export function validateArena(arena: ArenaData): ValidationError[] {
     if (!Number.isInteger(sp.y)) {
       errors.push({ path, message: 'spawn point y must be a finite integer, got ' + sp.y });
     }
-    if (sp.x < arena.blastMinX || sp.x > arena.blastMaxX || sp.y < arena.blastMinY || sp.y > arena.blastMaxY) {
+    const outsideBlastZone =
+      sp.x < arena.blastMinX || sp.x > arena.blastMaxX || sp.y < arena.blastMinY || sp.y > arena.blastMaxY;
+    if (outsideBlastZone) {
       errors.push({ path, message: 'spawn point lies outside the blast zone rectangle' });
+    } else if (
+      Number.isInteger(sp.x) &&
+      Number.isInteger(sp.y) &&
+      arena.platforms.length > 0 &&
+      !arena.platforms.some((p) => p.minX < p.maxX && sp.x >= p.minX && sp.x <= p.maxX && sp.y === p.y)
+    ) {
+      errors.push({ path, message: 'spawn point does not rest on any platform' });
     }
   });
   return errors;
@@ -251,6 +268,16 @@ function validateItemType(item: ItemTypeDef, errors: ValidationError[]): void {
   }
   if (!isFinitePositiveInt(item.boxHeight)) {
     errors.push({ path: path + '.boxHeight', message: 'boxHeight must be a finite integer > 0, got ' + item.boxHeight });
+  }
+  if (item.kind !== 'heal') {
+    for (const field of ['hitWidth', 'hitHeight'] as const) {
+      if (!isFinitePositiveInt(item[field])) {
+        errors.push({ path: path + '.' + field, message: field + ' must be a finite integer > 0, got ' + item[field] });
+      }
+    }
+  }
+  if (!isFiniteNonNegativeInt(item.hitOffsetX)) {
+    errors.push({ path: path + '.hitOffsetX', message: 'hitOffsetX must be a finite integer >= 0, got ' + item.hitOffsetX });
   }
   if (!isFiniteNonNegativeInt(item.damage)) {
     errors.push({ path: path + '.damage', message: 'damage must be >= 0 (finite integer), got ' + item.damage });
