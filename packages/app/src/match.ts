@@ -379,7 +379,10 @@ export class Match {
       hazards.push({ active: true, x, y, halfWidth: HAZARD_MARKER_HALF_WIDTH });
     }
 
-    const { hitEffects, eliminationEffects } = this.effectsBridge.consume(this.pendingEvents, this.currSnapshots);
+    const { hitEffects, eliminationEffects, explosionEffects } = this.effectsBridge.consume(
+      this.pendingEvents,
+      this.currSnapshots,
+    );
     this.pendingEvents = [];
 
     // Hazard/boundary danger cue for the local player only (index 0 in
@@ -430,6 +433,7 @@ export class Match {
       hash: this.currentHash(),
       hitEffects,
       eliminationEffects,
+      explosionEffects,
       crownSlot: this.sim.getCrownHolder(),
       liveArenaBounds: currentArenaBounds(blastRect),
       previewArenaBounds: previewArenaBounds(

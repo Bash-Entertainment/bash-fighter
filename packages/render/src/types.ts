@@ -69,6 +69,14 @@ export interface PendingEliminationEffect {
   worldY: number;
 }
 
+/** A bomb that just went off, queued like PendingEliminationEffect. The
+ * renderer sizes the burst from the camera scale so it covers the real
+ * 40x40 world-unit blast (#314/#315). */
+export interface PendingExplosionEffect {
+  worldX: number;
+  worldY: number;
+}
+
 export interface RenderFrame {
   fighters: readonly RenderFighterState[];
   characters: readonly CharacterData[];
@@ -97,6 +105,7 @@ export interface RenderFrame {
   /** Hit/block/elimination effects observed since the last render() call. */
   hitEffects?: readonly PendingHitEffect[];
   eliminationEffects?: readonly PendingEliminationEffect[];
+  explosionEffects?: readonly PendingExplosionEffect[];
   /** Index into `fighters` of this client's own fighter, if any (absent
    * while spectating). Draws a persistent above-head marker so the local
    * player stays findable in a 20-fighter crowd. Presentation-only. */

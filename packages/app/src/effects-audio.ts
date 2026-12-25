@@ -1,9 +1,9 @@
 // Bridges detected EffectEvents to (a) renderer-facing PendingHitEffect/
-// PendingEliminationEffect queues in world space, and (b) AudioManager
+// PendingEliminationEffect/PendingExplosionEffect queues in world space, and (b) AudioManager
 // playback. One instance per Match/NetMatch. Presentation-only: consumes
 // events, never mutates sim state.
 import { fixed as fx, type CharacterData, type FighterSnapshot } from '@bash-fighter/sim';
-import type { PendingHitEffect, PendingEliminationEffect } from '@bash-fighter/render';
+import type { PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect } from '@bash-fighter/render';
 import { AudioManager } from '@bash-fighter/audio';
 import type { EffectEvent } from './effects-events.ts';
 import { showKoPop } from './ui/ko-pop.ts';
@@ -53,9 +53,14 @@ export class EffectsAudioBridge {
   consume(
     events: readonly EffectEvent[],
     currFighters: readonly FighterSnapshot[],
-  ): { hitEffects: PendingHitEffect[]; eliminationEffects: PendingEliminationEffect[] } {
+  ): {
+    hitEffects: PendingHitEffect[];
+    eliminationEffects: PendingEliminationEffect[];
+    explosionEffects: PendingExplosionEffect[];
+  } {
     const hitEffects: PendingHitEffect[] = [];
     const eliminationEffects: PendingEliminationEffect[] = [];
+    const explosionEffects: PendingExplosionEffect[] = [];
 
     for (const ev of events) {
       if (ev.type === 'hit') {
@@ -102,6 +107,7 @@ export class EffectsAudioBridge {
       } else if (ev.type === 'itemPickup') {
         this.audio.playItemPickup(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'itemUse') {
+        explosionEffects.push({ worldX: ev.worldX, worldY: ev.worldY });
         this.audio.playItemUse(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'jump') {
         this.audio.playJump(this.isOwn(ev.fighterIndex));
@@ -112,6 +118,6 @@ export class EffectsAudioBridge {
       }
     }
 
-    return { hitEffects, eliminationEffects };
+    return { hitEffects, eliminationEffects, explosionEffects };
   }
 }
