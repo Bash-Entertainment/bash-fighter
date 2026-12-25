@@ -1,33 +1,11 @@
-// Regression test for issue #29: fighter name/slot badges overlapping
-// in-world at 20-fighter density. layoutBadges() (packages/render/src/
-// index.ts) already checks every candidate badge against every *other*
-// fighter's body box before drawing it, degrading a too-long name to
-// its numeric slot label, and dropping the badge entirely if even that
-// collides -- but nothing locked that behaviour in. This exercises the
-// extracted pure algorithm, computeBadgePlacements(), directly: no
-// Pixi/DOM involved, same style as fighter-pose.test.ts and
-// palette.test.ts.
-//
-// What's asserted, on real output geometry (never on the internal
-// candidate ordering or the number of overlap checks performed):
-//   1. No placed label's badge box ever intersects another fighter's
-//      body box, across a variety of realistic 20-fighter layouts
-//      (uniform ring, one tight cluster, fighters pinned to a screen
-//      edge).
-//   2. No two placed badge boxes intersect each other.
-//   3. When a fighter's real name is too wide to fit next to a close
-//      neighbour, the fallback to the bare slot-number label actually
-//      engages (a scenario constructed to force it).
-//   4. The local player's badge can degrade name -> number just like
-//      anyone else, and (2026-09-18) can be dropped entirely under a
-//      genuine badge-vs-badge scrum -- the fixed corner readout is what
-//      guarantees the local player's damage stays visible, not a
-//      world-badge exemption, which only caused forced overlaps in live
-//      play.
+// Who gets a label in the world, and where. A label sits above its own
+// fighter, never on any body or another label, and gives way when it cannot.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeMeasureText } from './fake-measure-text.ts';
+import { percentStyle } from '../src/badge-style.ts';
 import {
+  badgePriority,
   computeBadgePlacements,
   computeLocalPointer,
   settleFollowedBadges,
@@ -36,6 +14,17 @@ import {
   type BadgeCandidate,
   type BodyBox,
 } from '../src/badge-layout.ts';
+
+// Readability pass 2026-11-27: a CrazyGames review saw labels cut off at
+// the screen edges and sitting on top of each other.
+const VIEW = { width: 907, height: 510 };
+
+function assertInsideView(box: { left: number; right: number; top: number; bottom: number }, label: string) {
+  assert.ok(
+    box.left >= 0 && box.top >= 0 && box.right <= VIEW.width && box.bottom <= VIEW.height,
+    `"${label}" box ${JSON.stringify(box)} leaves the ${VIEW.width}x${VIEW.height} view`,
+  );
+}
 
 function boxesOverlap(
   a: { left: number; right: number; top: number; bottom: number },
@@ -60,38 +49,21 @@ function makeBodyBox(slot: number, x: number, y: number): BodyBox {
   };
 }
 
-function makeCandidate(slot: number, x: number, y: number, isLocalPlayer = false): BadgeCandidate {
-  // Badges sit just BADGE_OFFSET_MIN..MAX_PX (12-22px) above the head,
-  // and the head itself sits close to the body box's `top` (see
-  // fighter-sprite.ts's HEAD_TOP_OFFSET_WORLD) -- so, matching what the
-  // real renderer produces, a badge's vertical band sits right around a
-  // fighter's own body-box top, not floating dozens of pixels clear of
-  // it. That's the geometry that lets a *wide* name label collide with a
-  // same-height neighbour standing shoulder to shoulder: the vertical
-  // bands overlap, so it comes down to horizontal reach.
-  return { slot, isLocalPlayer, headX: x, headY: y - BODY_TOP_HEIGHT_PX + 5 };
+function makeCandidate(slot: number, x: number, y: number, isLocalPlayer = false, percent = 20): BadgeCandidate {
+  return { slot, isLocalPlayer, headX: x, headY: y - BODY_TOP_HEIGHT_PX - 3, percent };
 }
 
-// 2026-09-18 design call: a badge may overlap another fighter's body --
-// the one body kept protected is the local player's own (see
-// damage-badge-legibility.test.ts for that and for the badge-vs-badge
-// stagger rule at density). This helper now only enforces the rule that
-// is still absolute: no two badges ever overlap each other.
-function assertNoOverlaps(
-  placements: ReturnType<typeof computeBadgePlacements>,
-  _bodyBoxes: readonly BodyBox[],
-) {
-  for (let i = 0; i < placements.length; i++) {
-    for (let j = i + 1; j < placements.length; j++) {
-      const a = placements[i]!;
-      const b = placements[j]!;
-      assert.equal(
-        boxesOverlap(a.box, b.box),
-        false,
-        `slot ${a.candidate.slot}'s badge overlaps slot ${b.candidate.slot}'s badge`,
-      );
+function assertNoOverlaps(placements: ReturnType<typeof computeBadgePlacements>, bodyBoxes: readonly BodyBox[]) {
+  placements.forEach((a, i) => {
+    for (const b of placements.slice(i + 1)) {
+      assert.equal(boxesOverlap(a.box, b.box), false, `labels of slots ${a.candidate.slot} and ${b.candidate.slot} overlap`);
     }
-  }
+    // Yours is always drawn; every other label stays off every body.
+    if (a.candidate.isLocalPlayer) return;
+    for (const body of bodyBoxes) {
+      assert.equal(boxesOverlap(a.box, body), false, `slot ${a.candidate.slot}'s label is on slot ${body.slot}'s body`);
+    }
+  });
 }
 
 test('20 fighters spread in a uniform ring: no badge overlaps any body box or badge', () => {
@@ -107,7 +79,7 @@ test('20 fighters spread in a uniform ring: no badge overlaps any body box or ba
     candidates.push(makeCandidate(i, x, y));
     names.push(`Fighter${i}`);
   }
-  const placements = computeBadgePlacements(candidates, bodyBoxes, names, undefined, fakeMeasureText);
+  const placements = computeBadgePlacements(candidates, bodyBoxes, names, VIEW, fakeMeasureText);
   assertNoOverlaps(placements, bodyBoxes);
 });
 
@@ -131,7 +103,7 @@ test('a tight 20-fighter cluster forces most badges to drop rather than overlap'
     candidates.push(makeCandidate(i, x, y));
     names.push(`LongFighterName${i}`);
   }
-  const placements = computeBadgePlacements(candidates, bodyBoxes, names, undefined, fakeMeasureText);
+  const placements = computeBadgePlacements(candidates, bodyBoxes, names, VIEW, fakeMeasureText);
   assertNoOverlaps(placements, bodyBoxes);
   // A packed cluster this dense cannot fit 20 labels clear of 20
   // overlapping body boxes -- most must be dropped rather than drawn
@@ -158,46 +130,7 @@ test('fighters pinned along a screen edge: no badge overlaps a body box', () => 
     candidates.push(makeCandidate(i, x, y));
     names.push(`Edge${i}`);
   }
-  const placements = computeBadgePlacements(candidates, bodyBoxes, names, undefined, fakeMeasureText);
-  assertNoOverlaps(placements, bodyBoxes);
-});
-
-test('a too-wide name that would collide with another badge falls back to the numeric slot label', () => {
-  // Two fighters close enough that fighter 0's long real name would
-  // collide with fighter 1's own badge (not just its body -- body
-  // collision is no longer checked for non-local fighters, see the
-  // 2026-09-18 design call in damage-badge-legibility.test.ts). The
-  // name -> number fallback must still engage on badge-vs-badge
-  // collision.
-  const candidates: BadgeCandidate[] = [makeCandidate(0, 500, 400, false), makeCandidate(1, 508, 400, false)];
-  const names = ['ExtremelyLongFighterNameThatWontFit', 'B'];
-  const placements = computeBadgePlacements(candidates, [], names, undefined, fakeMeasureText);
-  assertNoOverlaps(placements, []);
-  assert.equal(placements.length, 2, 'both fighters should still get a badge (falls back to a number, not dropped)');
-  const degraded = placements.filter((p) => !p.isNameLabel);
-  assert.ok(degraded.length >= 1, 'expected the fallback to numeric label to engage for at least one of the two');
-});
-
-test('the local player badge degrades to a number under real pressure, and is not force-placed over a collision', () => {
-  // Loose enough that non-local badges still keep the no-overlap
-  // invariant, but tight enough to exercise the local player's name ->
-  // number fallback.
-  const bodyBoxes: BodyBox[] = [
-    makeBodyBox(0, 400, 300),
-    makeBodyBox(1, 500, 300),
-    makeBodyBox(2, 600, 300),
-    makeBodyBox(3, 700, 300),
-  ];
-  const candidates: BadgeCandidate[] = [
-    makeCandidate(0, 400, 300, true),
-    makeCandidate(1, 500, 300, false),
-    makeCandidate(2, 600, 300, false),
-    makeCandidate(3, 700, 300, false),
-  ];
-  const names = ['LocalPlayerLongName', 'B', 'C', 'D'];
-  const placements = computeBadgePlacements(candidates, bodyBoxes, names, undefined, fakeMeasureText);
-  const local = placements.find((p) => p.candidate.isLocalPlayer);
-  assert.ok(local, 'this geometry has room for a collision-free local placement');
+  const placements = computeBadgePlacements(candidates, bodyBoxes, names, VIEW, fakeMeasureText);
   assertNoOverlaps(placements, bodyBoxes);
 });
 
@@ -205,7 +138,7 @@ test('the local player badge reads YOU however long their name and however close
   const bodyBoxes: BodyBox[] = [makeBodyBox(0, 400, 300), makeBodyBox(1, 415, 300)];
   const candidates: BadgeCandidate[] = [makeCandidate(0, 400, 300, true), makeCandidate(1, 415, 300, false)];
   const names = ['LocalPlayerVeryLongName', 'B'];
-  const placements = computeBadgePlacements(candidates, bodyBoxes, names, undefined, fakeMeasureText);
+  const placements = computeBadgePlacements(candidates, bodyBoxes, names, VIEW, fakeMeasureText);
   const local = placements.find((p) => p.candidate.isLocalPlayer);
   assert.equal(local?.label, 'YOU');
   assertNoOverlaps(placements, bodyBoxes);
@@ -222,7 +155,7 @@ test('computeLocalPointer: sits a fixed gap above the local player\'s own badge 
   const bodyBoxes: BodyBox[] = [makeBodyBox(0, 400, 300), makeBodyBox(1, 500, 300)];
   const candidates: BadgeCandidate[] = [makeCandidate(0, 400, 300, true), makeCandidate(1, 500, 300, false)];
   const names = ['Rook', 'Fizz'];
-  const placements = computeBadgePlacements(candidates, bodyBoxes, names, undefined, fakeMeasureText);
+  const placements = computeBadgePlacements(candidates, bodyBoxes, names, VIEW, fakeMeasureText);
   const local = placements.find((p) => p.candidate.isLocalPlayer);
   assert.ok(local);
   const pointer = computeLocalPointer(placements);
@@ -239,31 +172,10 @@ test('computeLocalPointer: returns null when there is no local player (e.g. the 
   const bodyBoxes: BodyBox[] = [makeBodyBox(0, 400, 300), makeBodyBox(1, 500, 300)];
   const candidates: BadgeCandidate[] = [makeCandidate(0, 400, 300, false), makeCandidate(1, 500, 300, false)];
   const names = ['Rook', 'Fizz'];
-  const placements = computeBadgePlacements(candidates, bodyBoxes, names, undefined, fakeMeasureText);
+  const placements = computeBadgePlacements(candidates, bodyBoxes, names, VIEW, fakeMeasureText);
   assert.equal(computeLocalPointer(placements), null);
 });
 
-test('computeLocalPointer: still returns a position even when the local badge degraded to its numeric fallback', () => {
-  // The local player's badge box is never dropped, but it can still
-  // shrink from a name to a bare number (see the exemption test above).
-  // The pointer must track whichever box actually got placed, not
-  // assume a name-sized box.
-  const bodyBoxes: BodyBox[] = [makeBodyBox(0, 400, 300), makeBodyBox(1, 415, 300)];
-  const candidates: BadgeCandidate[] = [makeCandidate(0, 400, 300, true), makeCandidate(1, 415, 300, false)];
-  const names = ['LocalPlayerVeryLongName', 'B'];
-  const placements = computeBadgePlacements(candidates, bodyBoxes, names, undefined, fakeMeasureText);
-  const local = placements.find((p) => p.candidate.isLocalPlayer);
-  assert.ok(local);
-  const pointer = computeLocalPointer(placements);
-  assert.ok(pointer);
-  assert.equal(pointer!.y, local!.box.top - LOCAL_POINTER_GAP_PX);
-});
-
-// 2026-09-14: measured on production, at least one living fighter was outside
-// the frame on 208 of 442 sampled frames -- launched toward a blast zone, or
-// briefly beyond the edge while the follow damping caught up. The "this is
-// you" pointer went with them and vanished, at precisely the moment a player
-// needs it most.
 test('the local pointer clamps to the view edge and points off-screen', () => {
   const placements = [
     {
@@ -295,6 +207,52 @@ test('an on-screen local pointer is unrotated and not flagged off-screen', () =>
   assert.equal(p.x, 600);
 });
 
+test('a name gives way before the percent does', () => {
+  const candidates = [makeCandidate(0, 480, 300, false, 60), makeCandidate(1, 520, 300, false, 70)];
+  const placements = computeBadgePlacements(candidates, [], ['LongName', 'LongName'], VIEW, fakeMeasureText);
+  assertNoOverlaps(placements, []);
+  assert.deepEqual(placements.map((p) => p.label), ['60%', '70%']);
+  assert.ok(placements.some((p) => p.name === null), 'at least one name should have been left out');
+});
+
+test('in a big crowd only humans are named', () => {
+  const candidates = Array.from({ length: 12 }, (_, i) => makeCandidate(i, 40 + i * 70, 300));
+  const names = candidates.map((c) => (c.slot === 3 ? 'Ann' : 'CPU Rook'));
+  const placements = computeBadgePlacements(candidates, [], names, VIEW, fakeMeasureText);
+  assert.deepEqual(placements.filter((p) => p.name).map((p) => p.name), ['Ann']);
+});
+
+test('label space goes to you, then the fighters beside you, then the crowned leader, then by distance', () => {
+  const at = (slot: number, x: number): BadgeCandidate => makeCandidate(slot, x, 300, slot === 0);
+  const candidates = [at(5, 900), at(4, 440), at(3, 430), at(2, 420), at(1, 410), at(0, 400)];
+  const order = badgePriority(candidates, { crownSlot: 5, shown: new Set() }).map((c) => c.slot);
+  assert.deepEqual(order, [0, 1, 2, 3, 5, 4]);
+});
+
+test('in a pile-up your label and your nearest rivals survive, and the far side of the pile loses its labels', () => {
+  const xs = [400, 440, 480, 484, 488, 492];
+  const candidates = xs.map((x, slot) => makeCandidate(slot, x, 300, slot === 0));
+  const placed = computeBadgePlacements(candidates, [], undefined, VIEW, fakeMeasureText).map((p) => p.candidate.slot);
+  assert.deepEqual(placed.slice(0, 3), [0, 1, 2]);
+  assert.ok(placed.length < xs.length, 'something had to give way');
+});
+
+test('a label already on screen survives a graze that would keep a new one away', () => {
+  const candidates = [makeCandidate(0, 400, 300)];
+  const { box } = computeBadgePlacements(candidates, [], undefined, VIEW, fakeMeasureText)[0]!;
+  const grazing: BodyBox[] = [{ slot: 1, left: box.right - 5, right: box.right + 60, top: box.top - 60, bottom: box.bottom + 40 }];
+  const solve = (shown: Set<number>) =>
+    computeBadgePlacements(candidates, grazing, undefined, VIEW, fakeMeasureText, { crownSlot: null, shown }).filter((p) => p.x === 400);
+  assert.equal(solve(new Set()).length, 0);
+  assert.equal(solve(new Set([0])).length, 1);
+});
+
+test('the higher the damage, the bigger and heavier its number', () => {
+  const [low, mid, high] = [10, 60, 120].map(percentStyle);
+  assert.ok(low!.fontSize < mid!.fontSize && mid!.fontSize < high!.fontSize);
+  assert.ok(Number(low!.fontWeight) < Number(mid!.fontWeight) && Number(mid!.fontWeight) < Number(high!.fontWeight));
+});
+
 test('a named fighter never shows the "slot number + percent" label; it drops from name+% straight to %', () => {
   // "9 60%" reads as a garbled fragment to a player who has never seen
   // slot numbers. Only a nameless fighter may use number+%.
@@ -306,7 +264,7 @@ test('a named fighter never shows the "slot number + percent" label; it drops fr
       candidates.push({ ...makeCandidate(i, 100 + i * spacing, 400, false), percent: 30 + i });
       names.push(`Fighter${i}`);
     }
-    const placements = computeBadgePlacements(candidates, [], names, undefined, fakeMeasureText);
+    const placements = computeBadgePlacements(candidates, [], names, VIEW, fakeMeasureText);
     assertNoOverlaps(placements, []);
     for (const p of placements) {
       assert.doesNotMatch(p.label, /^\d+ \d+%$/, `spacing ${spacing}px: slot-number label "${p.label}"`);
@@ -315,17 +273,6 @@ test('a named fighter never shows the "slot number + percent" label; it drops fr
   }
   assert.ok(sawPercentOnly, 'expected crowded badges to fall back to percent-only');
 });
-
-// Readability pass 2026-11-27: a CrazyGames review saw labels cut off at
-// the screen edges and sitting on top of each other.
-const VIEW = { width: 907, height: 510 };
-
-function assertInsideView(box: { left: number; right: number; top: number; bottom: number }, label: string) {
-  assert.ok(
-    box.left >= 0 && box.top >= 0 && box.right <= VIEW.width && box.bottom <= VIEW.height,
-    `"${label}" box ${JSON.stringify(box)} leaves the ${VIEW.width}x${VIEW.height} view`,
-  );
-}
 
 test('a packed crowd along every edge of the view: every badge stays inside it and none overlap', () => {
   const candidates: BadgeCandidate[] = [];
@@ -361,7 +308,8 @@ test('a fighter whose head is off the view gets no badge', () => {
 test('a long name is shortened with an ellipsis on the world badge', () => {
   const candidates: BadgeCandidate[] = [{ slot: 0, isLocalPlayer: false, headX: 300, headY: 200, percent: 12 }];
   const placements = computeBadgePlacements(candidates, [], ['FocusPractice'], VIEW, fakeMeasureText);
-  assert.equal(placements[0]?.label, 'FocusPr… 12%');
+  assert.equal(placements[0]?.name, 'FocusPr…');
+  assert.equal(placements[0]?.label, '12%');
 });
 
 function followed(left: number, top: number, width = 60): FollowedBadge {

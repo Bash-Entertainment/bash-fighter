@@ -4,7 +4,7 @@
 // here hardcodes that so the renderer isn't what blocks 20-player FFA.
 import { Application, CanvasTextMetrics, Container, Graphics, Text, TextStyle } from 'pixi.js';
 import { fixed as fx, FighterStateId, findMove, windowAtFrame, type CharacterData } from '@bash-fighter/sim';
-import { PALETTE, FONT_FAMILY } from './palette.ts';
+import { PALETTE, FONT_FAMILY, UI_FONT_FAMILY } from './palette.ts';
 import { clampRenderResolution } from './resolution.ts';
 import { labelCanvas } from './canvas-label.ts';
 import { AdaptiveResolutionGovernor } from './adaptive-resolution.ts';
@@ -19,7 +19,7 @@ import {
 import { drawStage, type StageBounds } from './stage.ts';
 import { isCameraReducedMotion } from './camera.ts';
 import { FighterSprite } from './fighter-sprite.ts';
-import { BODY_WIDTH, BODY_HEIGHT, HEAD_RADIUS } from './fighter-shape-placeholder.ts';
+import { BODY_WIDTH, BODY_HEIGHT } from './fighter-shape-placeholder.ts';
 import { ItemSprite } from './item-sprite.ts';
 import { HazardSprite } from './hazard-sprite.ts';
 import { drawDebugBoxes, makeDebugText, formatDebugText, type DebugFighterInput } from './debug-overlay.ts';
@@ -33,19 +33,24 @@ import {
   LOCAL_DAMAGE_CAPTION_TEXT,
   LOCAL_DAMAGE_CAPTION_FONT_SIZE,
   type LocalPointerInput,
-  LOCAL_DAMAGE_READOUT_FONT_SIZE,
   BADGE_STROKE_WIDTH_PX,
-  BADGE_FONT_SIZE,
-  badgeFontSize,
-  badgeLeaderLine,
+  CROWN_HEIGHT_PX,
   settleFollowedBadges,
   type BadgeCandidate,
   type BadgePlacement,
   type FollowedBadge,
+  type BadgeBox,
   type BodyBox,
 } from './badge-layout.ts';
+import { BADGE_NAME_FONT_SIZE } from './badge-style.ts';
 import { matchCameraConfig } from './framing.ts';
 import type { RenderFighterState, RenderHazardState, RenderItemState, RenderFrame, PendingHitEffect, PendingEliminationEffect } from './types.ts';
+
+interface BadgeTexts {
+  label: Text;
+  name: Text;
+  opacity: number;
+}
 
 /** Minimal shape layoutBadges hands to drawLocalPointer/text placement
  * after re-anchoring a cached decision to this frame's fighter
@@ -170,9 +175,18 @@ function clampHeadOffsetPx(px: number): number {
   return Math.min(BADGE_OFFSET_MAX_PX, Math.max(BADGE_OFFSET_MIN_PX, px));
 }
 
-// Clear space between the top of the local fighter's drawn silhouette and
-// its YOU badge, so the badge never sits on the fighter it names.
-const LOCAL_BADGE_HEAD_GAP_PX = 3;
+// Clear space between the top of a fighter's drawn silhouette and
+// its label, so a label never sits on the fighter it names.
+const BADGE_HEAD_GAP_PX = 3;
+/** Labels fade in, so one that fits for only a moment never flashes. */
+const BADGE_FADE_MS = 200;
+
+// The damage number turns see-through while the local fighter is this close to
+// being behind it. The DOM HUD does the same (.see-through in hud.css).
+const COVER_MARGIN_PX = 24;
+const COVERED_HUD_ALPHA = 0.3;
+// The DOM's knockouts and place (.hud-own) stacked on top of that number.
+const OWN_SCORE_HEIGHT_PX = 52;
 
 const PLAYER_COLOR_COUNT = PALETTE.playerColors.length;
 
@@ -260,7 +274,9 @@ export class Renderer {
   // cannot be selectively hidden to avoid overlap without knowing final
   // screen positions first. See layoutBadges() below.
   private readonly badgeContainer = new Container();
-  private readonly badgeTexts: Text[] = [];
+  /** One pair per slot, so a fighter's label is redrawn only when its own
+   * number changes and not when the crowd reorders. */
+  private readonly badgeTexts = new Map<number, BadgeTexts>();
   // Badge *placement decisions* (which label tier survives collision,
   // which stagger row it lands on) are re-solved only every
   // BADGE_LAYOUT_INTERVAL frames rather than all 60/s -- see
@@ -284,18 +300,14 @@ export class Renderer {
   // at a constant pixel size regardless of camera zoom. See
   // computeLocalPointer in badge-layout.ts for why this replaced the old
   // world-space marker drawn on the fighter itself.
-  // Hairlines joining a badge to the head it belongs to, drawn only when
-  // the badge had to be staggered away from its own row. Without them a
-  // staggered badge reads as belonging to whichever fighter it happens to
-  // float above: playing production on 2026-09-19 my own badge said
-  // "Sweeper" with an unrelated "42%" sitting directly over it while my
-  // damage was 0%.
-  private readonly badgeLeaders = new Graphics();
   private readonly localPointer = new Graphics();
-  // Dark plate behind the YOU badge, so it reads over any fighter colour.
-  private readonly localBadgePlate = new Graphics();
   private readonly crownMarker = new Graphics();
+  /** Where the player's own numbers were drawn last frame. */
+  private ownNumbersBox: BadgeBox | null = null;
   private crownSlot: number | null = null;
+  /** Where the local fighter's body is drawn, in canvas pixels, so the HUD
+   * can turn see-through over them. Null without a living local fighter. */
+  localFighterOnScreen: { x: number; y: number } | null = null;
   // Fixed screen-space corner readout of the local player's own damage --
   // see computeLocalDamageReadout in badge-layout.ts for why this exists
   // separately from the in-world badge: at true 20-fighter phone density
@@ -304,11 +316,11 @@ export class Renderer {
   // most prominent damage number on screen regardless.
   private readonly localDamageText = new Text({
     text: '',
-    style: { fontFamily: 'monospace', fontSize: LOCAL_DAMAGE_READOUT_FONT_SIZE, fill: PALETTE.hud, fontWeight: 'bold' },
+    style: { fontFamily: FONT_FAMILY, fill: PALETTE.hud, fontWeight: '800', stroke: { color: PALETTE.background, width: 5 } },
   });
   private readonly localDamageCaption = new Text({
     text: LOCAL_DAMAGE_CAPTION_TEXT,
-    style: { fontFamily: 'monospace', fontSize: LOCAL_DAMAGE_CAPTION_FONT_SIZE, fill: PALETTE.hud },
+    style: { fontFamily: UI_FONT_FAMILY, fontSize: LOCAL_DAMAGE_CAPTION_FONT_SIZE, fontWeight: '600', fill: PALETTE.hud, stroke: { color: PALETTE.background, width: 3 } },
   });
   private damageCaptionEnabled = false;
   private readonly debugText = makeDebugText();
@@ -476,19 +488,14 @@ export class Renderer {
     // Pixi's `resizeTo` reads `parent.clientWidth/clientHeight` exactly
     // once, synchronously, inside `app.init()` above, and afterwards only
     // resizes on a *window* resize event -- it never observes `parent`
-    // itself. That is not a hypothetical: the stylesheet only insets
-    // `#canvas-root` by the HUD sidebar width once the fighter list turns
-    // dense, which a 20-fighter match does well after the renderer has
-    // taken its one measurement. The window never resizes afterwards, so
-    // the canvas stayed 200px wider than its container for the whole
-    // match -- a fifth of the world drawn off the right edge of the
-    // screen where no player could see it. The same one-shot read also
+    // itself. That is not a hypothetical: a stylesheet rule that inset
+    // `#canvas-root` mid-match once left a fifth of the world drawn off the
+    // right edge of the screen. The same one-shot read also
     // leaves the canvas at Pixi's 800x600 default if `parent` happened to
     // measure 0x0 mid-layout.
     //
     // Observing the container fixes both, and every later cause too
-    // (phone rotation, mobile browser chrome sliding away, the sidebar
-    // appearing or disappearing as the roster changes).
+    // (phone rotation, mobile browser chrome sliding away).
     const syncToParent = (): void => {
       if (this.contextLost) return;
       const width = parent.clientWidth;
@@ -498,7 +505,7 @@ export class Renderer {
       if (current.width === width && current.height === height) return;
       // Carry desiredResolution: Pixi's two-argument resize() drops back to
       // the resolution the app was initialised with, so without this any
-      // parent resize (phone rotation, the HUD sidebar appearing) would
+      // parent resize (phone rotation) would
       // silently undo the adaptive governor's choice. Measured live
       // 2026-09-21: resolution 2 survived only until the next resize.
       this.app.renderer.resize(width, height, this.desiredResolution);
@@ -528,8 +535,6 @@ export class Renderer {
     this.debugText.visible = false;
     this.app.stage.addChild(this.debugText);
     this.app.stage.addChild(this.badgeContainer);
-    this.badgeContainer.addChild(this.badgeLeaders);
-    this.badgeContainer.addChild(this.localBadgePlate);
     this.badgeContainer.addChild(this.localPointer);
     this.badgeContainer.addChild(this.crownMarker);
     this.localDamageText.anchor.set(0, 1);
@@ -653,65 +658,44 @@ export class Renderer {
     }
   }
 
-  private ensureBadgePool(count: number): void {
-    while (this.badgeTexts.length < count) {
-      const text = new Text({
-        text: '',
-        // A dark stroke plus a light fill: badges may now sit over any
-        // fighter's body colour (2026-09-18 design call), including the
-        // near-white slot-19 colour, against which the plain light fill
-        // alone is invisible (measured luminance difference ~0.1/255).
-        // The stroke alone carries it there; the fill alone carries it
-        // against the darkest body colours. See
-        // damage-badge-legibility.test.ts's contrast test for the
-        // measured numbers against the lightest and darkest entries in
-        // PALETTE.playerColors, and under grayscale (this pairing has no
-        // hue dependence at all, so grayscale changes nothing).
-        style: {
-          fontFamily: FONT_FAMILY,
-          fontSize: BADGE_FONT_SIZE,
-          fill: PALETTE.hud,
-          stroke: { color: PALETTE.fighterOutline, width: BADGE_STROKE_WIDTH_PX },
-          fontWeight: '700',
-        },
-      });
-      text.anchor.set(0.5, 1);
-      text.resolution = 2;
-      this.badgeTexts.push(text);
-      this.badgeContainer.addChild(text);
-    }
-    for (let i = count; i < this.badgeTexts.length; i++) {
-      (this.badgeTexts[i] as Text).visible = false;
-    }
+  /** A dark stroke carries labels over any body or stage colour. */
+  private makeBadgeText(): Text {
+    const text = new Text({
+      text: '',
+      style: {
+        fontFamily: UI_FONT_FAMILY,
+        fontWeight: '600',
+        fill: PALETTE.hud,
+        stroke: { color: PALETTE.background, width: BADGE_STROKE_WIDTH_PX },
+      },
+    });
+    text.anchor.set(0.5, 1);
+    text.resolution = 2;
+    this.badgeContainer.addChild(text);
+    return text;
   }
 
-  /** Places the slot-number badges in screen space, attached directly
-   * above each fighter's own head, and greedily drops any badge that
-   * would overlap one already placed.
-   *
-   * This is the fix for the "1714 6" defect: in the old world-space
-   * version every badge was always drawn, so a bunched-up crowd produced
-   * overlapping runs of digits that read as garbage. Text is unreadable
-   * once it overlaps -- there is no useful partial state between "clear"
-   * and "illegible" -- so once two badges would collide, showing only
-   * one of them is strictly more informative than showing a smear of
-   * both. The local player's own badge is exempt from being dropped (it
-   * is the one identity cue this player actually needs every frame) and
-   * is placed first, reserving its space so nearby badges yield to it
-   * rather than the other way around. Remaining badges are placed in
-   * order of distance to the local player, so in a crowded scrum the
-   * badges that survive are the ones for whoever is actually nearby --
-   * exactly the fighters this player is about to fight or be hit by. */
+  private badgeTextFor(slot: number): BadgeTexts {
+    let texts = this.badgeTexts.get(slot);
+    if (!texts) {
+      texts = { label: this.makeBadgeText(), name: this.makeBadgeText(), opacity: 0 };
+      texts.name.style.fontSize = BADGE_NAME_FONT_SIZE;
+      this.badgeTexts.set(slot, texts);
+    }
+    return texts;
+  }
+
   private names: readonly string[] | undefined;
   private attractFraming = false;
 
   // The exact TextStyle badge Text objects render with -- shared with
   // measureBadgeText below so the collision box is built from the same
   // style Pixi actually draws, not a copy that could drift out of sync.
+  // Measured at the heaviest weight in use, so a box is never too small.
   private badgeTextStyle = new TextStyle({
-    fontFamily: FONT_FAMILY,
-    fontWeight: '700',
-    stroke: { color: PALETTE.fighterOutline, width: BADGE_STROKE_WIDTH_PX },
+    fontFamily: UI_FONT_FAMILY,
+    fontWeight: '900',
+    stroke: { color: PALETTE.background, width: BADGE_STROKE_WIDTH_PX },
   });
 
   // Real measured width/height for a label at a given font size, using
@@ -746,14 +730,16 @@ export class Renderer {
   // re-anchors it to that fighter's *current* head position by the same
   // delta -- so a badge visibly follows its fighter at full 60Hz even on
   // a frame where the underlying tier/stagger decision was not touched.
-  private layoutBadges(candidates: BadgeCandidate[], bodyBoxes: BodyBox[]): void {
-    this.ensureBadgePool(candidates.length);
+  private layoutBadges(candidates: BadgeCandidate[], bodyBoxes: BodyBox[], dtMs: number): void {
     this.badgeFrameCounter += 1;
     const slotsKey = candidates.map((c) => c.slot).join(',');
     const structureChanged = slotsKey !== this.lastBadgeCandidateSlotsKey;
     const dueForRecompute = this.badgeFrameCounter % Renderer.BADGE_LAYOUT_INTERVAL === 0;
     if (structureChanged || dueForRecompute || this.cachedBadgePlacements.length === 0) {
-      this.cachedBadgePlacements = computeBadgePlacements(candidates, bodyBoxes, this.names, this.viewSize, this.measureBadgeText);
+      this.cachedBadgePlacements = computeBadgePlacements(candidates, bodyBoxes, this.names, this.viewSize, this.measureBadgeText, {
+        crownSlot: this.crownSlot,
+        shown: new Set(this.cachedBadgePlacements.map((p) => p.candidate.slot)),
+      });
       this.cachedBadgeHeadBySlot = new Map(candidates.map((c) => [c.slot, { x: c.headX, y: c.headY }]));
       this.lastBadgeCandidateSlotsKey = slotsKey;
     }
@@ -776,69 +762,47 @@ export class Renderer {
     // Between solves each badge moves with its own fighter, so two can
     // drift into each other or past the edge; settle that every frame.
     settleFollowedBadges(followedPlacements, this.viewSize);
-    this.badgeLeaders.clear();
-    this.localBadgePlate.clear();
-    let textIndex = 0;
+    for (const texts of this.badgeTexts.values()) {
+      texts.opacity = Math.max(0, texts.opacity - (texts.label.visible ? 0 : dtMs / BADGE_FADE_MS));
+      texts.label.visible = false;
+      texts.name.visible = false;
+    }
     for (const f of followedPlacements) {
       if (!f.visible) continue;
       const p = f.placement;
-      const text = this.badgeTexts[textIndex] as Text;
-      textIndex += 1;
-      text.text = p.label;
-      text.position.set(f.x, f.y);
-      text.visible = true;
-      // The local player's YOU is the one bright label: larger, amber, on
-      // a dark plate. Everyone else's is smaller and dim so twenty of them
-      // recede behind the fighters. Damage at kill percent turns danger
-      // red, a second channel on top of the numeral itself.
-      const isLocal = p.candidate.isLocalPlayer;
-      text.style.fontSize = badgeFontSize(isLocal);
-      text.style.fill = isLocal
-        ? PALETTE.accent
-        : p.hasPercent && (p.percent ?? 0) >= 100
-          ? PALETTE.danger
-          : PALETTE.hudDim;
-      if (isLocal) {
-        const b = f.box;
-        this.localBadgePlate
-          .roundRect(b.left, b.top, b.right - b.left, b.bottom - b.top, 2)
-          .fill({ color: PALETTE.background, alpha: 0.85 });
+      const texts = this.badgeTextFor(p.candidate.slot);
+      const { label, name } = texts;
+      texts.opacity = Math.min(1, texts.opacity + dtMs / BADGE_FADE_MS);
+      label.alpha = texts.opacity;
+      name.alpha = texts.opacity;
+      label.text = p.label;
+      label.style.fontSize = p.style.fontSize;
+      label.style.fontWeight = p.style.fontWeight;
+      label.style.fill = p.style.fill;
+      label.position.set(f.x, f.y);
+      label.visible = true;
+      name.visible = p.name !== null;
+      if (p.name !== null) {
+        name.text = p.name;
+        name.position.set(f.x, f.y - label.height + BADGE_STROKE_WIDTH_PX);
       }
-      this.drawBadgeLeader(f.x, f.y, curHeadBySlot.get(p.candidate.slot));
-    }
-    for (let i = textIndex; i < this.badgeTexts.length; i++) {
-      (this.badgeTexts[i] as Text).visible = false;
     }
     this.drawLocalPointer(followedPlacements);
     this.drawCrown(followedPlacements);
   }
 
-  /** Small flat amber crown, constant pixel size, above the crowned fighter's badge. */
+  /** Small flat amber crown, constant pixel size, on top of the crowned fighter's label. */
   private drawCrown(placements: readonly FollowedBadgePlacement[]): void {
     this.crownMarker.clear();
     const p = this.crownSlot === null ? undefined : placements.find((q) => q.visible && q.candidate.slot === this.crownSlot);
     this.crownMarker.visible = Boolean(p);
     if (!p) return;
     const x = p.x;
-    const y = p.box.top - 3;
+    const y = p.box.top + CROWN_HEIGHT_PX - 1;
     this.crownMarker
       .poly([x - 8, y, x - 8, y - 9, x - 4, y - 4, x, y - 11, x + 4, y - 4, x + 8, y - 9, x + 8, y])
       .fill({ color: PALETTE.accent })
       .stroke({ color: PALETTE.fighterOutline, width: 1 });
-  }
-
-  /** Joins a staggered badge to its own fighter's head with a hairline.
-   * A badge sitting on its natural row needs no line -- it is directly
-   * above its owner -- so only displaced ones get one, which keeps the
-   * screen quiet at 20 fighters. */
-  private drawBadgeLeader(x: number, y: number, head: { x: number; y: number } | undefined): void {
-    if (!head) return;
-    const line = badgeLeaderLine(x, y, head, BADGE_FONT_SIZE);
-    if (!line) return;
-    this.badgeLeaders
-      .moveTo(line.fromX, line.fromY)
-      .lineTo(line.toX, line.toY)
-      .stroke({ color: PALETTE.hudDim, width: 1, alpha: 0.55 });
   }
 
   /** Draws (or hides) the single constant-size "this is you" pointer --
@@ -906,13 +870,24 @@ export class Renderer {
     const percent = percentFixed !== undefined ? fx.toFloat(percentFixed) : undefined;
     const readout = computeLocalDamageReadout(percent, this.viewSize);
     if (!readout) {
+      this.ownNumbersBox = null;
       this.localDamageText.visible = false;
       this.localDamageCaption.visible = false;
       return;
     }
     this.localDamageText.visible = true;
     this.localDamageText.text = readout.text;
+    this.localDamageText.style.fontSize = readout.fontSize;
     this.localDamageText.position.set(readout.x, readout.y);
+    const own = this.localFighterOnScreen;
+    this.ownNumbersBox = {
+      left: 0,
+      right: readout.x + this.localDamageText.width + 8,
+      top: readout.y - readout.fontSize - OWN_SCORE_HEIGHT_PX,
+      bottom: readout.y,
+    };
+    const covered = own !== null && own.x < readout.x + this.localDamageText.width + COVER_MARGIN_PX && own.y > readout.y - readout.fontSize - COVER_MARGIN_PX;
+    this.localDamageText.alpha = covered ? COVERED_HUD_ALPHA : 1;
     this.localDamageText.style.fill = readout.danger ? PALETTE.danger : PALETTE.hud;
     this.localDamageCaption.visible = this.damageCaptionEnabled;
     if (this.damageCaptionEnabled) {
@@ -1167,7 +1142,7 @@ export class Renderer {
     // `now` (wall-clock, from the top of this method) and reduced-motion
     // are the only backdrop inputs -- never sim ticks, never fed back
     // into anything.
-    drawStage(this.stageLayer, stageForDraw, cam, vw, vh, frame.previewArenaBounds, this.attractFraming, now, isCameraReducedMotion());
+    drawStage(this.stageLayer, stageForDraw, cam, vw, vh, frame.previewArenaBounds, this.attractFraming, now, isCameraReducedMotion(), this.ownNumbersBox);
 
     const badgeCandidates: BadgeCandidate[] = [];
     const bodyBoxes: BodyBox[] = [];
@@ -1177,6 +1152,7 @@ export class Renderer {
     // iteration, no allocation.
     let fightersAlive = 0;
     let fightersOnScreen = 0;
+    this.localFighterOnScreen = null;
     this.spotlight.clear();
     const trailView = { cam, viewWidth: vw, viewHeight: vh };
     for (let i = 0; i < frame.fighters.length; i++) {
@@ -1196,6 +1172,7 @@ export class Renderer {
       this.effects.trailFighter(i, f.x, f.y, f.hitstun > 0, dtMs, trailView);
       const char = frame.characters[i] as CharacterData | undefined;
       const isLocalPlayer = frame.localPlayerIndex === i;
+      if (isLocalPlayer) this.localFighterOnScreen = { x: screen.x, y: screen.y - (BODY_HEIGHT / 2) * cam.scale };
       if (isLocalPlayer) this.drawSpotlight(now, screen.x, screen.y, cam.scale);
       // Intro emphasis: dim everyone except the local fighter for the
       // first INTRO_EMPHASIS_MS after announceLocalPlayer() was called,
@@ -1222,12 +1199,14 @@ export class Renderer {
         isLocalPlayer,
         edgeDangerFrac: isLocalPlayer ? computeEdgeDangerFrac(f.x, f.y, stageForDraw) : undefined,
       }, dtMs);
+      if (f.state === FighterStateId.DEAD && !isLocalPlayer) continue;
+      const silhouetteTop = sprite.silhouetteTopY();
       const headY = screen.y - clampHeadOffsetPx(FighterSprite.HEAD_TOP_OFFSET_WORLD * cam.scale);
       badgeCandidates.push({
         slot: i,
         isLocalPlayer,
         headX: screen.x,
-        headY: isLocalPlayer ? Math.min(headY, sprite.silhouetteTopY() - LOCAL_BADGE_HEAD_GAP_PX) : headY,
+        headY: Math.min(headY, silhouetteTop - BADGE_HEAD_GAP_PX),
         // Presentation only: percent already lives on the RenderFighterState
         // snapshot the sim handed this frame -- nothing here reads or
         // derives sim state, it only decides whether/how to draw a number
@@ -1239,12 +1218,11 @@ export class Renderer {
       // is treated as colliding slightly before it visually touches a
       // neighbour, not only once pixels already overlap.
       const bodyHalfWidth = BODY_WIDTH * 1.3 * cam.scale;
-      const bodyTopWorld = BODY_HEIGHT + HEAD_RADIUS * 2;
       bodyBoxes.push({
         slot: i,
         left: screen.x - bodyHalfWidth,
         right: screen.x + bodyHalfWidth,
-        top: screen.y - bodyTopWorld * cam.scale,
+        top: silhouetteTop,
         bottom: screen.y,
       });
     }
@@ -1257,7 +1235,7 @@ export class Renderer {
     this.lastFrameFightersOnScreen = fightersOnScreen;
     this.names = frame.names;
     this.crownSlot = frame.crownSlot ?? null;
-    this.layoutBadges(badgeCandidates, bodyBoxes);
+    this.layoutBadges(badgeCandidates, bodyBoxes, dtMs);
     this.drawLocalDamageReadout(localFighter?.eliminated ? undefined : localFighter?.percent);
 
     const hazards = frame.hazards ?? [];
