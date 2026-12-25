@@ -52,6 +52,10 @@ interface Pop {
   ageMs: number;
   lifeMs: number;
   baseScale: number;
+  /** How much the pop grows over its life, as a fraction of baseScale.
+   * Hits/eliminations expand; an explosion outline stays at the blast's
+   * real size, so it passes 0. */
+  grow?: number;
 }
 
 interface TrailSegment {
@@ -92,6 +96,13 @@ const TRAIL_SPEED_RAMP = 40 / TUNED_SCALE_PX_PER_UNIT / TUNED_FRAME_MS; // 1.5 u
 const MAX_TRAIL_SEGMENTS = 24;
 const MAX_SPARK_PARTICLES = 120;
 const MAX_POPS = 40;
+/** Half-extent of a bomb blast in world units: the blast box is 40x40
+ * (packages/content/src/items/data.ts, #314), inside the warning ring's
+ * half-extent of 22 (item-sprite.ts BLAST_RING_HALF). The renderer turns
+ * this into screen px with the camera scale. */
+export const EXPLOSION_HALF_WORLD = 20;
+const EXPLOSION_LIFE_MS = 260; // under the ~300 ms the issue asks for
+const EXPLOSION_SPARKS = 14;
 // Same reasoning as MAX_TRAIL_SEGMENTS, applied to impact sparks/pops:
 // a 20-fighter pile-up can land many simultaneous hits (spawnHit is
 // called once per hit, each pushing up to 9 spark particles plus one
@@ -335,6 +346,62 @@ export class EffectsLayer {
     this.addShake(1, /* eliminationBoost */ 1.5, shakeAttenuation);
   }
 
+  /** A bomb going off (#315): a short burst covering the blast's real
+   * footprint. `halfSizePx` is the blast half-extent already turned into
+   * screen px by the caller (EXPLOSION_HALF_WORLD * camera scale), so it
+   * reads at the true 40x40 world size at any zoom. Sparks reuse the
+   * hit-particle cap, so a pile-up degrades the same way hits do.
+   * Reduced motion: a fading outline at the same size, no sparks and no
+   * shake -- the information (where, how big) stays, the motion goes. */
+  spawnExplosion(x: number, y: number, halfSizePx: number, shakeAttenuation = 1): void {
+    const half = Math.max(4, halfSizePx);
+    const corner = half * 0.3;
+    const box = new Graphics();
+    box.roundRect(-half, -half, half * 2, half * 2, corner);
+    if (isReducedMotion()) {
+      box.stroke({ color: PALETTE.danger, width: 3 });
+    } else {
+      box.fill({ color: PALETTE.danger, alpha: 0.55 });
+      box.stroke({ color: PALETTE.accent, width: 3 });
+      // Bright core, half the blast size, so the centre reads hottest.
+      box.roundRect(-half / 2, -half / 2, half, half, corner / 2);
+      box.fill({ color: PALETTE.hud, alpha: 0.7 });
+    }
+    box.position.set(x, y);
+    if (this.pops.length >= MAX_POPS) {
+      const oldest = this.pops.shift();
+      oldest?.g.destroy();
+    }
+    this.popLayer.addChild(box);
+    this.pops.push({ g: box, ageMs: 0, lifeMs: EXPLOSION_LIFE_MS, baseScale: 1, grow: 0 });
+
+    if (isReducedMotion()) return;
+    for (let i = 0; i < EXPLOSION_SPARKS; i++) {
+      if (this.particles.length >= MAX_SPARK_PARTICLES) {
+        const oldest = this.particles.shift();
+        oldest?.g.destroy();
+      }
+      const g = new Graphics();
+      const size = 2 + Math.random() * 3;
+      g.circle(0, 0, size);
+      g.fill({ color: i % 2 === 0 ? PALETTE.accent : PALETTE.danger });
+      g.position.set(x, y);
+      this.particleLayer.addChild(g);
+      const angle = (i / EXPLOSION_SPARKS) * Math.PI * 2 + Math.random() * 0.4;
+      // Reach roughly the blast edge over the burst's life.
+      const speed = (half / 12) * (0.6 + Math.random() * 0.6);
+      this.particles.push({
+        g,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        ageMs: 0,
+        lifeMs: EXPLOSION_LIFE_MS,
+        size,
+      });
+    }
+    this.addShake(0.8, 1, shakeAttenuation);
+  }
+
   /** Quadrature-ish combine so simultaneous hits (common with 20
    * fighters) approach a cap instead of summing linearly into nausea.
    * `distanceAttenuation` (0..1) is decided by the caller from how far
@@ -403,7 +470,7 @@ export class EffectsLayer {
       }
       const t = p.ageMs / p.lifeMs;
       p.g.alpha = (1 - t) * 0.9;
-      p.g.scale.set(p.baseScale * (1 + t * 1.6));
+      p.g.scale.set(p.baseScale * (1 + t * (p.grow ?? 1.6)));
       return true;
     });
 
