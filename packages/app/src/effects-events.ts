@@ -189,7 +189,10 @@ export function detectItemEvents(
     if (c.state === HELD && p.state !== HELD && c.holder >= 0) {
       events.push({ type: 'itemPickup', fighterIndex: c.holder });
     }
-    if (p.state === ARMED && (!c.active || c.state !== ARMED)) {
+    // An emptied slot keeps its old state, so `active` has to be checked too.
+    // A fuse still running means the bomb left the arena without exploding.
+    const bombGone = p.active && p.state === ARMED && (!c.active || c.state !== ARMED);
+    if (bombGone && c.fuse <= 0) {
       // Carry the bomb's last position: by the time this fires the item
       // is inactive, so prev is the only snapshot that still knows where
       // it went off. The renderer draws the explosion there (#315).
