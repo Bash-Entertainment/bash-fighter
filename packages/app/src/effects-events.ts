@@ -20,7 +20,7 @@ export type EffectEvent =
   | { type: 'eliminated'; fighterIndex: number }
   | { type: 'knockout'; fighterIndex: number }
   | { type: 'itemPickup'; fighterIndex: number }
-  | { type: 'itemUse'; slot: number; fighterIndex: number }
+  | { type: 'itemUse'; slot: number; fighterIndex: number; worldX: number; worldY: number }
   | { type: 'jump'; fighterIndex: number }
   | { type: 'finalTwo' }
   | { type: 'victory'; fighterIndex: number };
@@ -190,7 +190,16 @@ export function detectItemEvents(
       events.push({ type: 'itemPickup', fighterIndex: c.holder });
     }
     if (p.state === ARMED && (!c.active || c.state !== ARMED)) {
-      events.push({ type: 'itemUse', slot: i, fighterIndex: p.owner ?? -1 });
+      // Carry the bomb's last position: by the time this fires the item
+      // is inactive, so prev is the only snapshot that still knows where
+      // it went off. The renderer draws the explosion there (#315).
+      events.push({
+        type: 'itemUse',
+        slot: i,
+        fighterIndex: p.owner ?? -1,
+        worldX: fx.toFloat(p.posX),
+        worldY: fx.toFloat(p.posY),
+      });
     }
   }
   return events;

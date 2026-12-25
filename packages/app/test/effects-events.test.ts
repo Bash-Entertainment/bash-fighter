@@ -151,14 +151,24 @@ test('detectItemEvents: use fires when an armed item stops being armed', () => {
   const prev = [baseItem({ state: 3, active: true })];
   const curr = [baseItem({ state: 0, active: false })];
   const events = detectItemEvents(prev, curr, 1);
-  assert.deepEqual(events, [{ type: 'itemUse', slot: 0, fighterIndex: -1 }]);
+  assert.deepEqual(events, [{ type: 'itemUse', slot: 0, fighterIndex: -1, worldX: 0, worldY: 0 }]);
 });
 
 test('detectItemEvents: use carries the armed item owner as fighterIndex', () => {
   const prev = [baseItem({ state: 3, active: true, owner: 2 })];
   const curr = [baseItem({ state: 0, active: false, owner: 2 })];
   const events = detectItemEvents(prev, curr, 1);
-  assert.deepEqual(events, [{ type: 'itemUse', slot: 0, fighterIndex: 2 }]);
+  assert.deepEqual(events, [{ type: 'itemUse', slot: 0, fighterIndex: 2, worldX: 0, worldY: 0 }]);
+});
+
+// #315: the explosion is drawn where the bomb went off. Once it has gone
+// off the item is inactive, so the position has to come from the previous
+// (still armed) snapshot, not the current one.
+test('detectItemEvents: use carries the bomb last position, not its inactive one', () => {
+  const prev = [baseItem({ state: 3, active: true, owner: 1, posX: fx.fromFloat(120), posY: fx.fromFloat(-45) })];
+  const curr = [baseItem({ state: 0, active: false, owner: 1, posX: fx.fromFloat(0), posY: fx.fromFloat(0) })];
+  const events = detectItemEvents(prev, curr, 1);
+  assert.deepEqual(events, [{ type: 'itemUse', slot: 0, fighterIndex: 1, worldX: 120, worldY: -45 }]);
 });
 
 test('detectFighterEvents: a rising koCount fires a knockout for that fighter', () => {
