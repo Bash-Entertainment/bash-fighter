@@ -230,7 +230,7 @@ export class OnlineMatchFlow {
 
   private onStateChange(state: ConnectionState, detail?: string): void {
     const { matchOverlay, netStatus, waitingScreen } = this.ctx;
-    netStatus.set(state, state === 'spectating' ? this.spectateFallbackNotice ?? detail : detail);
+    netStatus.set(state, detail, state === 'spectating' ? this.spectateFallbackNotice : undefined);
     if (state !== 'waiting') netStatus.hideMode();
     // The composed waiting screen (packages/app/src/ui/waiting-screen.ts)
     // owns this same moment: show it exactly while 'waiting', hide it for
@@ -280,13 +280,13 @@ export class OnlineMatchFlow {
     // didn't ask for.
     this.spectateFallbackNotice =
       this.requestedSpectate && this.requestedJoinCode && joinCode !== this.requestedJoinCode
-        ? "That link's match wasn't found — spectating the current match instead"
+        ? "That link's match wasn't found, spectating the current match instead"
         : undefined;
   }
 
   private onLobby(players: number, capacity: number, countdownTicks: number, modeName: string | undefined): void {
     const { netStatus, waitingScreen } = this.ctx;
-    const countdown = countdownTicks >= 0 ? ` — starting in ${Math.ceil(countdownTicks / 60)}s` : '';
+    const countdown = countdownTicks >= 0 ? `, starting in ${Math.ceil(countdownTicks / 60)}s` : '';
     netStatus.set('waiting', `${players}/${capacity} players${countdown}`);
     netStatus.showMode(modeName);
     waitingScreen.setMode(modeName);
@@ -513,6 +513,7 @@ export class OnlineMatchFlow {
         const onlineSettings = netMatch.getMatchSettings();
         const clock = hudClockInfo(onlineSettings, netMatch.currentTick);
         hud.update(netMatch.currentSnapshots(), undefined, netMatch.localSlot(), netMatch.displayNames(), clock.timedBrawl, clock.matchInfo);
+        hud.revealFighter(netMatch.renderer.localFighterOnScreen);
         const remainingSec = onlineSettings && isTimedBrawl(onlineSettings)
           ? ticksRemaining(netMatch.currentTick, onlineSettings) / 60
           : null;

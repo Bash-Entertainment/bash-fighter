@@ -52,7 +52,8 @@ test('the connection chip stands down while an end screen is up', () => {
 });
 
 test('Timed Brawl does not print the same clock twice', () => {
-  assert.match(hud, /matchClockLine\.style\.display\s*=\s*matchInfo\.winCondition === 'timedKO' \? 'none' : ''/);
+  assert.match(hud, /setText\(this\.clockLine, timedBrawl\?\.clockText \?\? matchInfo\?\.clockText \?\? ''\)/);
+  assert.equal(hud.match(/div\('hud-clock-line'/g)?.length, 1, 'one clock element for every mode');
 });
 
 // 2026-09-19: the elimination overlay now re-queues on its own after 8s,

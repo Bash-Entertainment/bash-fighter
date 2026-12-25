@@ -1,5 +1,5 @@
-// Regression coverage for the match-status block added below the chip
-// grid 2026-09-14 (previously permanently empty dead space in the
+// Regression coverage for the match-status block added to the HUD
+// 2026-09-14 (previously permanently empty dead space in the
 // sidebar on every match, see wiki "Camera Framing" era layout docs),
 // and for the ordering bug found in production the same day: a
 // newest-first elimination feed rendered in slot order instead of true
@@ -15,7 +15,10 @@ import {
   modeLabelText,
   winConditionText,
   objectiveLineText,
-  koStandingLineText,
+  ownScoreText,
+  ownPlaceText,
+  standingValue,
+  standingDetailText,
   eliminationFeedLine,
   chipDisplayName,
   sortFeedEntriesNewestFirst,
@@ -23,6 +26,7 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const hudSrc = readFileSync(join(here, '../src/ui/hud.ts'), 'utf8');
+const standingsSrc = readFileSync(join(here, '../src/ui/hud-standings.ts'), 'utf8');
 const onlineSrc = readFileSync(join(here, '../src/flow/online-match.ts'), 'utf8');
 const localSrc = readFileSync(join(here, '../src/flow/local-match.ts'), 'utf8');
 
@@ -56,7 +60,7 @@ test('eliminationFeedLine falls back to a generic name for an empty display name
   assert.equal(eliminationFeedLine('', 5), 'Fighter eliminated · 5th');
 });
 
-test('chipDisplayName drops the "CPU " prefix for the chip column only', () => {
+test('chipDisplayName drops the "CPU " prefix for the standings only', () => {
   assert.equal(chipDisplayName('CPU Squall'), 'Squall');
   assert.equal(chipDisplayName('Squall'), 'Squall');
   assert.equal(chipDisplayName('CPU'), 'CPU');
@@ -127,8 +131,8 @@ test('show() resets the elimination feed so a rematch starts clean', () => {
   );
 });
 
-test('the chip name element uses chipDisplayName, not the raw (possibly "CPU "-prefixed) name', () => {
-  assert.match(hudSrc, /nameEl\.textContent\s*=\s*name\s*&&\s*name\.length\s*>\s*0\s*\?\s*chipDisplayName\(name\)/);
+test('a standings row drops the "CPU " prefix and calls your own row YOU', () => {
+  assert.match(standingsSrc, /setText\(row\.name, isYou \? 'YOU' : name \? chipDisplayName\(name\)/);
 });
 
 test('the match-status block gets real match settings on both online and local paths', () => {
@@ -139,7 +143,7 @@ test('the match-status block gets real match settings on both online and local p
 });
 
 
-test('objectiveLineText states a full sentence for each mode, derived from the same mode/win-condition text the sidebar already used', () => {
+test('objectiveLineText states a full sentence for each mode, derived from the same mode/win-condition text', () => {
   assert.equal(objectiveLineText('battleRoyale'), 'Battle Royale: the last fighter standing wins.');
   assert.equal(
     objectiveLineText('timedKO'),
@@ -148,24 +152,34 @@ test('objectiveLineText states a full sentence for each mode, derived from the s
   assert.equal(objectiveLineText('stocks'), 'Stocks: the last stock standing wins.');
 });
 
-test('koStandingLineText reports own KOs and rank, omitting the redundant leader clause when already 1st', () => {
-  assert.equal(koStandingLineText(7, 1, 20, 7), '7 KOs \u00b7 1st of 20');
-  assert.equal(koStandingLineText(3, 5, 20, 9), '3 KOs \u00b7 5th of 20 \u00b7 leader has 9 KOs');
-  assert.equal(koStandingLineText(1, 1, 20, 1), '1 KO \u00b7 1st of 20');
+test('the own score block says what decides each mode, and your place', () => {
+  const own = { koCount: 1, stocks: 3, eliminated: false };
+  assert.equal(ownScoreText('timedKO', own), '1 KO');
+  assert.equal(ownScoreText('timedKO', { ...own, koCount: 7 }), '7 KOs');
+  assert.equal(ownScoreText('stocks', own), '3 lives');
+  assert.equal(ownScoreText('stocks', { ...own, stocks: 1 }), '1 life');
+  assert.equal(ownScoreText('battleRoyale', own), '');
+  assert.equal(ownScoreText('stocks', { ...own, stocks: 0, eliminated: true }), 'Out');
+  assert.equal(ownPlaceText(5, 20), '5th of 20');
+  assert.equal(ownPlaceText(null, 20), '');
+  assert.equal(ownPlaceText(1, 20, false), '', 'no place while nobody has a knockout');
 });
 
-test('the persistent objective line is derived from the mode via objectiveLineText, not hardcoded per call site', () => {
-  assert.match(
-    hudSrc,
-    /matchModeLine\.textContent\s*=\s*objectiveLineText\(matchInfo\.winCondition[,)]/,
-    'hud.ts must build the objective line from objectiveLineText(matchInfo.winCondition) so it can never drift from the sidebar mode/win-condition source of truth',
-  );
+test('a standings row shows the number that decides the mode', () => {
+  const f = { eliminated: false, placement: null, stocks: 2, percent: 64, koCount: 3, deathCount: 1 };
+  assert.deepEqual(standingValue('timedKO', f), { text: '3', unit: 'KOs' });
+  assert.deepEqual(standingValue('stocks', f), { text: '2', unit: 'lives' });
+  assert.deepEqual(standingValue('battleRoyale', f), { text: '64%', unit: '' });
+  assert.deepEqual(standingValue('battleRoyale', { ...f, eliminated: true, placement: 12 }), { text: '12th', unit: 'out' });
 });
 
-test('the knockout standing line only shows for Timed Brawl (winCondition timedKO)', () => {
-  assert.match(
-    hudSrc,
-    /if \(matchInfo\.winCondition === 'timedKO'[\s\S]*?koStandingLine\.style\.display = ''/,
-    "koStandingLine must only be un-hidden inside a winCondition === 'timedKO' branch",
-  );
+test('a screen reader still gets slot, damage, times out and the crown for each row', () => {
+  const f = { eliminated: false, placement: null, stocks: 1, percent: 64, koCount: 3, deathCount: 1 };
+  assert.equal(standingDetailText(4, f, true, true), ', fighter 5, 64% damage, knocked out 1 time, wears the crown');
+  assert.equal(standingDetailText(4, f, false, false), ', fighter 5, 64% damage');
+  assert.match(standingsSrc, /classList\.toggle\('visually-hidden', !shown\.has\(slot\)\)/, 'rows that do not fit stay readable to a screen reader');
+});
+
+test('the rules line is derived from the mode via objectiveLineText, not hardcoded per call site', () => {
+  assert.match(hudSrc, /setText\(this\.objectiveLine, objectiveLineText\(winCondition, spectating\)\)/);
 });

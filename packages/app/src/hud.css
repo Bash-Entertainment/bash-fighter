@@ -1,0 +1,398 @@
+/* The match HUD (ui/hud.ts), the quiet top-right buttons and nothing else.
+   Everything sits straight on the arena with no panel behind it, so every
+   piece of text carries a dark outline instead. The local damage percent is
+   drawn by the renderer at the bottom left; .hud-own stacks on top of it. */
+#hud,
+#top-right-controls {
+  --hud-outline: 1px 1px 0 #0b0d10, -1px 1px 0 #0b0d10, 1px -1px 0 #0b0d10, -1px -1px 0 #0b0d10, 0 2px 4px rgba(11, 13, 16, 0.9);
+}
+
+#hud {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  font-family: var(--font-ui);
+  color: var(--ink);
+  text-shadow: var(--hud-outline);
+}
+
+#hud.hidden {
+  display: none;
+}
+
+.hud-centre {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(520px, 40vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.hud-clock-line {
+  font-family: var(--font-mono);
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+/* Outside Timed Brawl the clock only counts up; how many are left leads. */
+.hud-clock-line.elapsed {
+  order: 1;
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+
+.survivors-line {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.hud-objective,
+.hud-trail-hint {
+  order: 2;
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.hud-objective {
+  transition: opacity 0.6s ease;
+}
+
+.hud-objective.faded {
+  position: absolute;
+  opacity: 0;
+}
+
+/* One-off trail goal for a player with no finished match. */
+.hud-trail-hint {
+  font-size: 14px;
+}
+
+.hud-trail-hint::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  background: var(--accent);
+  vertical-align: 1px;
+}
+
+/* The rating prompts take the same top-centre spot: one at a time. */
+body:has(.exit-intent, .elim-rating) :is(.hud-trail-hint, .hud-objective) {
+  visibility: hidden;
+}
+
+.hud-side {
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  width: 220px;
+}
+
+.hud-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hud-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 25px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.hud-row-rank {
+  width: 1.4em;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-align: right;
+  color: var(--ink-dim);
+}
+
+.hud-row :is(.hud-row-rank, .hud-row-unit):empty {
+  display: none;
+}
+
+.hud-row-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  outline: 1px solid var(--bg);
+}
+
+.hud-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* Overflow clipping would otherwise cut the outline off the first letter. */
+  padding: 2px;
+  margin: -2px;
+}
+
+.hud-row-crown {
+  flex: none;
+  width: 14px;
+  height: 10px;
+  background: var(--accent);
+  clip-path: polygon(0 100%, 0 0, 27% 50%, 50% 0, 73% 50%, 100% 0, 100% 100%);
+}
+
+.hud-row-crown.hidden {
+  display: none;
+}
+
+.hud-row-value {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.hud-row-unit {
+  width: 2em;
+  margin-left: -4px;
+  font-size: 12px;
+  color: var(--ink-dim);
+}
+
+.hud-row.is-you {
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.hud-row.is-you :is(.hud-row-rank, .hud-row-unit) {
+  color: inherit;
+}
+
+.hud-row.eliminated {
+  opacity: 0.55;
+}
+
+.elimination-feed {
+  margin-top: 10px;
+}
+
+.elimination-feed-line {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.elimination-feed-line:not(:first-child) {
+  color: var(--ink-dim);
+}
+
+/* 16px margin plus the height of the renderer's damage number below it. */
+.hud-own {
+  position: absolute;
+  left: 18px;
+  bottom: calc(82px + var(--thumb-inset, 0px));
+  line-height: 1.15;
+}
+
+.hud-own-score {
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.hud-own-place {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.hud-own.alone {
+  bottom: 18px;
+}
+
+/* Your fighter is behind this block right now (Hud.revealFighter). */
+#hud :is(.hud-clock-line, .survivors-line, .hud-list, .elimination-feed, .hud-own) {
+  transition: opacity 0.15s ease;
+}
+
+#hud .see-through:not(.faded) {
+  opacity: 0.3;
+}
+
+/* The local spectator banner takes this corner and says the same thing. */
+body:has(.spectator-banner:not(.hidden)) .hud-own {
+  display: none;
+}
+
+/* Quiet top-right controls: plain text on a mouse screen, icons on a phone. */
+.mute-btn,
+.in-match-moves-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 9px;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 600;
+  color: #b4b7bc;
+  text-shadow: var(--hud-outline);
+  cursor: pointer;
+}
+
+.mute-btn:hover,
+.in-match-moves-btn:hover {
+  color: var(--ink);
+}
+
+.in-match-moves-btn.hidden,
+#top-right-controls svg {
+  display: none;
+}
+
+@media (max-width: 700px), (max-height: 500px) {
+  #top-right-controls {
+    top: 6px;
+    right: 6px;
+    gap: 0;
+  }
+
+  .mute-btn,
+  .in-match-moves-btn {
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    /* The label stays in the DOM as the accessible name. */
+    font-size: 0;
+  }
+
+  #top-right-controls svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+    filter: drop-shadow(0 0 1px #0b0d10) drop-shadow(0 1px 1px #0b0d10);
+  }
+
+  .hud-row {
+    height: 20px;
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  .hud-row-rank,
+  .hud-row-unit {
+    font-size: 11px;
+  }
+
+  .hud-row-value {
+    font-size: 14px;
+  }
+
+  .elimination-feed-line:nth-child(n + 3) {
+    display: none;
+  }
+
+  .hud-own {
+    bottom: calc(66px + var(--thumb-inset, 0px));
+    left: 16px;
+  }
+
+  .hud-own.alone {
+    bottom: 14px;
+  }
+
+  .hud-own-score {
+    font-size: 20px;
+  }
+
+  .hud-own-place {
+    font-size: 14px;
+  }
+}
+
+/* Upright phone: one column down the left, all of it above the match-intro
+   card at 30% of the height. */
+@media (max-width: 700px) {
+  .hud-centre,
+  .hud-side {
+    display: contents;
+    text-align: left;
+  }
+
+  #hud {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 10px 12px;
+  }
+
+  .hud-clock-line {
+    font-size: 30px;
+  }
+
+  .survivors-line {
+    font-size: 18px;
+  }
+
+  .hud-list {
+    order: 1;
+    width: 158px;
+    margin-top: 4px;
+  }
+
+  .hud-objective,
+  .hud-trail-hint {
+    max-width: 250px;
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.3;
+  }
+
+  .elimination-feed {
+    order: 3;
+    max-width: 200px;
+    margin-top: 6px;
+  }
+
+  /* The rating prompts are as wide as the screen here and cover the list. */
+  body:has(.exit-intent, .elim-rating) #hud :is(.hud-list, .elimination-feed) {
+    opacity: 0;
+  }
+}
+
+/* A phone held sideways: the damage number sits beside the stick, not over it. */
+@media (max-height: 500px) {
+  .hud-clock-line {
+    font-size: 28px;
+  }
+
+  .hud-side {
+    width: 170px;
+    top: 10px;
+    left: max(14px, env(safe-area-inset-left));
+  }
+
+  .hud-objective,
+  .hud-trail-hint {
+    margin-top: 4px;
+    font-size: 13px;
+  }
+
+  .hud-own {
+    left: calc(16px + var(--thumb-inset, 0px));
+    bottom: 66px;
+  }
+}

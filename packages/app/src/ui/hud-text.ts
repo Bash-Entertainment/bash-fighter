@@ -9,12 +9,7 @@ export function survivorsLineText(survivors: number, total: number, timedBrawl: 
   return !timedBrawl && total > 2 ? `${survivors} / ${total} remaining` : '';
 }
 
-
-/** Human-readable mode name and its win condition, shown in the sidebar's
- * match-status block (the space below the chip grid, reclaimed
- * 2026-09-14 -- see wiki "Camera Framing" era docs for the sidebar
- * layout history). Pure string mapping, no DOM, so it is unit-testable
- * without jsdom. */
+/** Human-readable mode name and its win condition, used by the rules line. */
 export function modeLabelText(winCondition: 'battleRoyale' | 'timedKO' | 'stocks'): string {
   switch (winCondition) {
     case 'timedKO':
@@ -44,8 +39,8 @@ export function winConditionText(winCondition: 'battleRoyale' | 'timedKO' | 'sto
  * never shown anywhere in-match). Deliberately built from
  * modeLabelText/winConditionText -- the same two functions the
  * match-status block already used -- rather than a fresh hardcoded
- * string per mode, so this line can never drift from what the sidebar
- * mode/win-condition text already says. */
+ * string per mode, so this line can never drift from what the rest of the
+ * game says about the mode. */
 export function objectiveLineText(
   winCondition: 'battleRoyale' | 'timedKO' | 'stocks',
   /** A spectator (?watch=CODE) holds no seat, so "you respawn" is simply
@@ -66,7 +61,7 @@ export function objectiveLineText(
   return `${mode}: the ${winConditionText(winCondition)} wins.`;
 }
 
-/** One line for the compact elimination feed under the chip grid. Kept
+/** One line for the compact elimination feed under the standings. Kept
  * to a single short sentence per fighter -- with 20 fighters dying in
  * about 90 seconds (see wiki "Arena Collapse Cascade") the feed must
  * never become a wall of text, so callers cap how many of these are
@@ -79,12 +74,11 @@ export function eliminationFeedLine(name: string, placement: number | null): str
   return `${who} eliminated`;
 }
 
-
-/** Chip-grid display name: drops the redundant "CPU " prefix bots carry
+/** Standings display name: drops the redundant "CPU " prefix bots carry
  * (see packages/sim/src/ai/bot.ts's nameFor, which this deliberately does
  * not touch -- world-space labels and the elimination feed keep the full
- * "CPU Name" text; only the 200px/128px chip column, where every
- * character counts, shows the bare name). Human names have no prefix and
+ * "CPU Name" text; only the narrow standings list shows the
+ * bare name). Human names have no prefix and
  * pass through unchanged. */
 export function chipDisplayName(name: string): string {
   return name.startsWith('CPU ') ? name.slice(4) : name;
@@ -135,41 +129,60 @@ export function ordinal(n: number): string {
   }
 }
 
-
-/** Live Timed Brawl knockout standing shown in the HUD, quiet and
- * small: the player's own count, own rank (ties share a rank, matching
- * the end-screen's buildStandings behaviour), and the current leader's
- * count -- never a full N-row table (see koStandingInfo in
- * timed-brawl.ts for how this is computed). */
-export function koStandingLineText(
-  ownKo: number,
-  ownRank: number,
-  totalFighters: number,
-  leaderKo: number,
-  crownHolder: number | null = null,
-  localIndex = -1,
+/** The big line above your own damage: what you are scoring in this mode. */
+export function ownScoreText(
+  winCondition: 'battleRoyale' | 'timedKO' | 'stocks',
+  own: { koCount: number; stocks: number; eliminated: boolean },
 ): string {
-  // "leader 2" read as a fighter number rather than a knockout count when
-  // I played it, which is the exact ambiguity this whole line exists to
-  // remove, so the unit is spelled out (2026-09-19).
-  const leaderPart =
-    ownRank === 1 ? '' : ` \u00b7 leader has ${leaderKo} KO${leaderKo === 1 ? '' : 's'}`;
-  const crownPart =
-    crownHolder === null ? '' : crownHolder === localIndex ? ' \u00b7 you hold the crown' : ` \u00b7 crown on #${crownHolder + 1}`;
-  return `${ownKo} KO${ownKo === 1 ? '' : 's'} \u00b7 ${ordinal(ownRank)} of ${totalFighters}${leaderPart}${crownPart}`;
+  if (own.eliminated) return 'Out';
+  if (winCondition === 'timedKO') return `${own.koCount} KO${own.koCount === 1 ? '' : 's'}`;
+  if (winCondition === 'stocks') return `${own.stocks} ${own.stocks === 1 ? 'life' : 'lives'}`;
+  return '';
 }
 
-/** Above this many fighters the sidebar shows only the leaders plus you. */
-export const HUD_FOCUS_THRESHOLD = 8;
-
-/** How many leaders the HUD lists before "you", or null to list everyone.
- *  Phones get fewer: eight full-size cards covered half a 390px screen. */
-export function hudFocusTop(count: number, viewportWidth: number): number | null {
-  if (viewportWidth < 600) return count > 4 ? 3 : null;
-  return count > HUD_FOCUS_THRESHOLD ? 5 : null;
+/** "3rd of 20", or nothing while the mode has no place to report. Until the
+ * first knockout everyone is tied, so "1st" would mean nothing. */
+export function ownPlaceText(rank: number | null, total: number, anyKo = true): string {
+  return rank === null || !anyKo ? '' : `${ordinal(rank)} of ${total}`;
 }
 
-/** Slots the sidebar shows: the first `top` of a best-to-worst order,
+export interface StandingFighter {
+  eliminated: boolean;
+  placement: number | null;
+  stocks: number;
+  percent: number;
+  koCount: number;
+  deathCount: number;
+}
+
+/** The one number a standings row shows: the score that decides the mode. */
+export function standingValue(
+  winCondition: 'battleRoyale' | 'timedKO' | 'stocks',
+  f: StandingFighter,
+): { text: string; unit: string } {
+  if (winCondition === 'timedKO') return { text: String(f.koCount), unit: f.koCount === 1 ? 'KO' : 'KOs' };
+  if (f.eliminated) return { text: f.placement ? ordinal(f.placement) : '', unit: 'out' };
+  if (winCondition === 'stocks') return { text: String(f.stocks), unit: f.stocks === 1 ? 'life' : 'lives' };
+  return { text: `${f.percent}%`, unit: '' };
+}
+
+/** The rest of a row for a screen reader; sighted players read damage off
+ *  the fighters themselves. */
+export function standingDetailText(slot: number, f: StandingFighter, crowned: boolean, timedBrawl: boolean): string {
+  const parts = [`fighter ${slot + 1}`, `${f.percent}% damage`];
+  if (timedBrawl) parts.push(`knocked out ${f.deathCount} time${f.deathCount === 1 ? '' : 's'}`);
+  if (crowned) parts.push('wears the crown');
+  return `, ${parts.join(', ')}`;
+}
+
+/** How many leaders the standings list before "you", or null to list
+ *  everyone. Phones, upright or sideways, get fewer. */
+export function hudFocusTop(count: number, viewportShortSide: number): number | null {
+  const leaders = viewportShortSide < 600 ? 3 : 5;
+  return count > leaders + 1 ? leaders : null;
+}
+
+/** Slots the standings show: the first `top` of a best-to-worst order,
  *  plus the local player wherever they rank. */
 export function hudFocusSlots(rankedSlots: readonly number[], localIndex: number, top = 5): Set<number> {
   const shown = new Set(rankedSlots.slice(0, top));

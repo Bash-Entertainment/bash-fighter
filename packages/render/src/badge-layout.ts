@@ -5,19 +5,15 @@
 // computeBadgePlacements() below that hands the result to its pooled
 // Pixi Text objects.
 
+import { BADGE_NAME_FONT_SIZE, DANGER_PERCENT, LOCAL_BADGE_STYLE, percentStyle, type BadgeTextStyle } from './badge-style.ts';
+
 export interface BadgeCandidate {
   slot: number;
   isLocalPlayer: boolean;
   headX: number;
+  /** Just above the drawn silhouette, so a label never starts on its owner. */
   headY: number;
-  /** Rounded damage percent (0-999), or undefined when this candidate
-   * carries no damage-readout upgrade (e.g. attract mode ghosts). See
-   * computeBadgePlacements' doc comment for how this is folded into the
-   * label with its own fallback tier, on top of the existing name/number
-   * fallback -- damage readability (the 2026-09-17 player report "had no
-   * idea how much hp anybody had") must never be the reason a badge is
-   * dropped or overlaps a neighbour. */
-  percent?: number;
+  percent: number;
 }
 
 /** Screen-space box a fighter's own body+head occupies, used so a name
@@ -42,290 +38,158 @@ export interface BadgeBox {
   bottom: number;
 }
 
-function boxesOverlap(a: BadgeBox, b: BadgeBox): boolean {
-  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+interface Nudge {
+  aside: number;
+  up: number;
+}
+
+function moveBox(box: BadgeBox, dx: number, dy: number): BadgeBox {
+  return { left: box.left + dx, right: box.right + dx, top: box.top + dy, bottom: box.bottom + dy };
+}
+
+/** Whether two boxes overlap by more than `slack` pixels. */
+function boxesOverlap(a: BadgeBox, b: BadgeBox, slack = 0): boolean {
+  return a.left + slack < b.right && a.right - slack > b.left && a.top + slack < b.bottom && a.bottom - slack > b.top;
 }
 
 export interface BadgePlacement {
   candidate: BadgeCandidate;
+  /** The percent, or YOU for the local player. */
   label: string;
+  style: BadgeTextStyle;
+  /** Small second line above the label; null when it did not fit. */
+  name: string | null;
   box: BadgeBox;
-  /** Draw anchor -- equal to candidate.headX/headY unless clampBoxToView
-   * had to slide the box back onto the visible canvas, in which case
-   * this is the shifted position and `box` matches it. Renderers must
-   * draw at (x, y), never at candidate.headX/headY directly. */
+  /** Draw anchor (bottom centre). Differs from the head when the label was
+   * slid back into the view or stacked a row up. */
   x: number;
   y: number;
-  isNameLabel: boolean;
-  /** True when `label` ends with the damage-percent suffix -- i.e. the
-   * richer tier was reachable without colliding with anything. Lets the
-   * renderer know whether it actually got to show damage this frame, and
-   * drive the danger-colour threshold from the same percent value it
-   * already had rather than re-deriving it from the label string. */
-  hasPercent: boolean;
-  /** Rounded percent for colour purposes only when hasPercent is true;
-   * mirrors candidate.percent. */
-  percent?: number;
 }
 
-/** Pure placement algorithm, extracted from Renderer.layoutBadges so it
- * can be exercised without Pixi/DOM (issue #29): given this frame's
- * badge candidates and every fighter's body box, decide which badges get
- * placed, in what order, with which label (name vs numeric fallback),
- * and where -- without touching any Pixi Text object. Renderer.layoutBadges
- * is now a thin wrapper that hands the result to the Text pool. See the
- * doc comment on layoutBadges (and on BodyBox above) for *why* this
- * exists: a name label must never visually collide with another
- * fighter's badge OR body sprite, and degrades to the shorter slot
- * number, then to nothing, rather than overlap. */
-/** Measures a label as it will actually be drawn at the given font
- * size. Production passes a measurer backed by Pixi's own
- * CanvasTextMetrics (see index.ts), so the collision box below is
- * built from the same numbers the renderer draws with rather than a
- * guessed character width -- a per-character estimate cannot tell
- * "Bramble 75%" apart from "11 40%" even though a proportional font
- * draws them at very different real widths, which is exactly the class
- * of bug that kept producing garbled overlapping badges in live play
- * (2026-09-18). Tests inject a small deterministic fake so the
- * assertions stay about real geometry without needing a canvas. */
+/** Measures a label as it will actually be drawn. Production passes Pixi's
+ * own CanvasTextMetrics; guessed character widths kept producing garbled
+ * overlapping badges in live play (2026-09-18). */
 export type MeasureText = (label: string, fontSize: number) => { width: number; height: number };
 
+/** How many of the fighters closest to you keep their label before the
+ * crowned leader gets a turn. */
+const NEAREST_PROTECTED = 3;
+
+/** A label already on screen keeps its place until it is clearly in the
+ * way. In a moving crowd labels otherwise blink on and off several times a
+ * second. */
+const SHOWN_BODY_SLACK_PX = 8;
+const SHOWN_DISTANCE_BONUS_PX = 80;
+const FOLLOW_SLACK_PX = 3;
+
+export interface BadgeContext {
+  crownSlot: number | null;
+  /** Slots whose label was placed by the previous solve. */
+  shown: ReadonlySet<number>;
+}
+
+/** Who gets label space first: you, the fighters next to you, the crowned
+ * leader, then everyone else by distance. With no local player (a spectator)
+ * the leader comes first. */
+export function badgePriority(candidates: readonly BadgeCandidate[], { crownSlot, shown }: BadgeContext): BadgeCandidate[] {
+  const local = candidates.find((c) => c.isLocalPlayer);
+  const others = candidates.filter((c) => c !== local);
+  if (local) {
+    const distance = (c: BadgeCandidate): number =>
+      Math.hypot(c.headX - local.headX, c.headY - local.headY) - (shown.has(c.slot) ? SHOWN_DISTANCE_BONUS_PX : 0);
+    others.sort((a, b) => distance(a) - distance(b));
+  }
+  const crownIndex = others.findIndex((c) => c.slot === crownSlot);
+  const crownTurn = local ? NEAREST_PROTECTED : 0;
+  if (crownIndex > crownTurn) others.splice(crownTurn, 0, ...others.splice(crownIndex, 1));
+  return local ? [local, ...others] : others;
+}
+
+/** Decides which fighters get a label this frame and where. A label sits
+ * above its own fighter's head and never on any fighter's body or another
+ * label; one that cannot do that is left out, because two numbers on top of
+ * each other tell the player nothing. Yours is always placed. */
 export function computeBadgePlacements(
   candidates: readonly BadgeCandidate[],
   bodyBoxes: readonly BodyBox[],
   names: readonly string[] | undefined,
-  view: { width: number; height: number } | undefined,
+  view: { width: number; height: number },
   measureText: MeasureText,
+  context: BadgeContext = { crownSlot: null, shown: new Set() },
 ): BadgePlacement[] {
-  const local = candidates.find((c) => c.isLocalPlayer);
-  const ordered = [...candidates].sort((a, b) => {
-    if (a.isLocalPlayer !== b.isLocalPlayer) return a.isLocalPlayer ? -1 : 1;
-    const da = local ? Math.hypot(a.headX - local.headX, a.headY - local.headY) : 0;
-    const db = local ? Math.hypot(b.headX - local.headX, b.headY - local.headY) : 0;
-    return da - db;
-  });
-
-  // 2026-09-18 design call: a badge is allowed to overlap another
-  // fighter's body. A number drawn over a distant shoulder costs almost
-  // nothing (the silhouette underneath is still a distinct shape), while
-  // dropping the badge to avoid that overlap costs the player exactly
-  // the information they said they were missing -- see the mid-match
-  // measurement in damage-badge-legibility.test.ts that this replaced.
-  // The one body that stays protected is the local player's own: no
-  // other fighter's badge may sit on it or on the local pointer above it
-  // (finding yourself in a crowd of twenty was itself a fixed player
-  // complaint -- see computeLocalPointer). Badge-vs-badge collision is
-  // still checked for everyone, because two numerals on top of each
-  // other really is unreadable.
-  const localBody = local ? bodyBoxes.find((b) => b.slot === local.slot) : undefined;
-  const localExclusionZone: BadgeBox | undefined = localBody
-    ? { left: localBody.left, right: localBody.right, top: localBody.top - LOCAL_EXCLUSION_MARGIN_PX, bottom: localBody.bottom }
-    : undefined;
-  const placedBoxes: BadgeBox[] = [];
+  const { crownSlot, shown } = context;
+  const taken: BadgeBox[] = [];
   const placements: BadgePlacement[] = [];
-  for (const c of ordered) {
-    const numberLabel = String(c.slot + 1);
-    // The local player's badge says YOU, nothing else: it is the label a
-    // first-time player looks for, and their damage already has the fixed
-    // corner readout. Placed first, so nothing it could collide with has
-    // been placed yet.
+  const localX = candidates.find((c) => c.isLocalPlayer)?.headX ?? 0;
+  const place = (c: BadgeCandidate, label: string, style: BadgeTextStyle, name: string | null, nudges: readonly Nudge[]): boolean => {
+    const away = c.headX < localX ? -1 : 1;
+    const natural = badgeBox(c.headX, c.headY, label, style, name, c.slot === crownSlot, measureText);
+    for (const { aside, up } of nudges) {
+      const { box, dx, dy } = clampBoxToView(moveBox(natural, away * aside, -up), view);
+      if (taken.some((t) => boxesOverlap(t, box))) continue;
+      const slack = shown.has(c.slot) ? SHOWN_BODY_SLACK_PX : 0;
+      if (!c.isLocalPlayer && bodyBoxes.some((b) => boxesOverlap(b, box, slack))) continue;
+      taken.push(box);
+      placements.push({ candidate: c, label, style, name, box, x: c.headX + away * aside + dx, y: c.headY - up + dy });
+      return true;
+    }
+    return false;
+  };
+
+  badgePriority(candidates, context).forEach((c, rank) => {
     if (c.isLocalPlayer) {
-      const tier = { label: LOCAL_BADGE_LABEL, hasPercent: false };
-      const ownBox = badgeBox(c.headX, c.headY, tier, true, measureText);
-      const fitted = view ? clampBoxToView(ownBox, view) : { box: ownBox, dx: 0, dy: 0 };
-      placedBoxes.push(fitted.box);
-      // Keep the pointer above YOU clear too: another fighter's percent
-      // stacked right over it reads as the local player's own.
-      placedBoxes.push({ ...fitted.box, top: fitted.box.top - LOCAL_POINTER_CLEARANCE_PX, bottom: fitted.box.top });
-      placements.push({
-        candidate: c,
-        label: tier.label,
-        box: fitted.box,
-        x: c.headX + fitted.dx,
-        y: c.headY + fitted.dy,
-        isNameLabel: true,
-        hasPercent: false,
-      });
-      continue;
+      place(c, LOCAL_BADGE_LABEL, LOCAL_BADGE_STYLE, null, NO_NUDGE);
+      const { box } = placements[0] as BadgePlacement;
+      taken.push({ ...box, top: box.top - LOCAL_POINTER_CLEARANCE_PX, bottom: box.top });
+      return;
     }
-    // Only the local player's own body/pointer area is a collision
-    // target now; everyone else's badge is free to overlap any other
-    // fighter's body (but never the local player's).
-    // A fighter whose head is off the view gets no badge: clamped to the
-    // edge it would float beside nobody, with a leader line running off
-    // screen.
-    if (view && (c.headX < 0 || c.headX > view.width || c.headY < 0 || c.headY > view.height)) continue;
-    const bodyGuard: BadgeBox[] = localExclusionZone ? [localExclusionZone] : [];
-    // Prefer the chosen name over the bare slot number -- it's what
-    // makes a fighter "Rook" instead of "#7" at a glance -- but a name
-    // is longer and more likely to collide with a neighbour at
-    // 20-fighter density. Try the name's box first; if it would
-    // overlap another badge OR another fighter's own sprite, retry
-    // with the shorter numeric label before giving up on this badge
-    // entirely, so a name that merely doesn't fit still degrades to
-    // the number rather than vanishing or drawing over someone else.
-    const rawName = names?.[c.slot];
-    // World badges drop the "CPU " prefix bots carry in their full name
-    // (packages/sim/src/ai/bot.ts's nameFor): the sidebar chip grid
-    // already marks bots separately (see hud-text.ts's chipDisplayName,
-    // which does the same strip for the same reason), and in the world
-    // those four characters are exactly the width the damage numeral
-    // needs to survive a mid-match cluster.
-    const name = rawName?.startsWith('CPU ') ? rawName.slice(4) : rawName;
-    const nameLabel = name && name.length > 0 ? shortenBadgeName(name) : undefined;
-    const pct = c.percent !== undefined ? Math.max(0, Math.round(c.percent)) : undefined;
-    const pctSuffix = pct !== undefined ? ` ${pct}%` : '';
-    const pctOnly = pct !== undefined ? `${pct}%` : undefined;
-
-    // Damage readability tiers, richest first, but with the damage
-    // numeral itself as the most durable element rather than the first
-    // casualty (2026-09-18 live-match measurement: nine of twenty badges
-    // visible mid-match, because the old ladder dropped straight from
-    // "name+%" to "number+%" to "name" to "number" to nothing -- the same
-    // width budget kept getting spent on identity, which a real cluster
-    // usually cannot afford, instead of on the two-or-three-character
-    // percent a cluster almost always can). Order: name+%, number+%,
-    // percent alone (very little width, should fit even in a tight
-    // cluster), then -- and only then -- identity with no percent at
-    // all, and the bare number as the absolute last non-empty rung.
-    const tiers: { label: string; hasPercent: boolean }[] = [];
-    if (nameLabel) tiers.push({ label: nameLabel + pctSuffix, hasPercent: pct !== undefined });
-    // "number+%" only for a nameless fighter: next to a name it reads as a
-    // garbled fragment ("9 60%") to a player who has never seen slot
-    // numbers, so a named fighter goes straight from name+% to %.
-    if (!nameLabel || pct === undefined) tiers.push({ label: numberLabel + pctSuffix, hasPercent: pct !== undefined });
-    // Once a percent is known, the narrowest rung is the percent alone,
-    // and the ladder stops there: a bare slot number is no narrower than
-    // "47%" yet a new player cannot decode it. Playing production on
-    // 2026-09-19 I counted seven naked numerals scattered around the
-    // arena ("15", "4", "16", ...) that read as fighter IDs, not as the
-    // damage the two players who rated camera readability 1/5 said they
-    // could not find. Identity at this density is carried by silhouette,
-    // colour and the sidebar; damage is carried only here.
-    if (pctOnly) {
-      tiers.push({ label: pctOnly, hasPercent: true });
-    } else {
-      if (nameLabel) tiers.push({ label: nameLabel, hasPercent: false });
-      tiers.push({ label: numberLabel, hasPercent: false });
-    }
-
-    // Clamp the anchor itself, before any tier/collision math, using the
-    // widest tier this candidate could possibly draw -- every narrower
-    // tier then automatically fits inside the same clamped anchor. This
-    // must happen before collision checks, not after (clamping only the
-    // final chosen box, once collision-free, could shift it straight
-    // into a neighbour that was placed assuming the pre-clamp position:
-    // exactly the class of reserved-space-vs-drawn-space bug this
-    // feature has hit twice already).
-    let anchorX = c.headX;
-    let anchorY = c.headY;
-    if (view) {
-      const widest = tiers[0] as { label: string; hasPercent: boolean };
-      const worstCaseBox = badgeBox(c.headX, c.headY, widest, c.isLocalPlayer, measureText);
-      const anchorClamp = clampBoxToView(worstCaseBox, view);
-      anchorX = c.headX + anchorClamp.dx;
-      anchorY = c.headY + anchorClamp.dy;
-    }
-
-    let chosen = tiers[0] as { label: string; hasPercent: boolean };
-    let box = badgeBox(anchorX, anchorY, chosen, c.isLocalPlayer, measureText);
-    let collides = placedBoxes.some((p) => boxesOverlap(p, box)) || bodyGuard.some((b) => boxesOverlap(b, box));
-    let tierIndex = 0;
-    while (collides && tierIndex < tiers.length - 1) {
-      tierIndex += 1;
-      chosen = tiers[tierIndex] as { label: string; hasPercent: boolean };
-      box = badgeBox(anchorX, anchorY, chosen, c.isLocalPlayer, measureText);
-      collides = placedBoxes.some((p) => boxesOverlap(p, box)) || bodyGuard.some((b) => boxesOverlap(b, box));
-    }
-    // Even the percent-only rung can collide in a truly packed cluster.
-    // Before dropping the badge entirely (or, for the local player, who
-    // is exempt from being dropped, before drawing it wherever it lands),
-    // try stacking it one row higher -- the way nameplates stack in many
-    // other games -- and only fall further if that still collides.
-    if (collides) {
-      // Try a small ladder of stagger offsets -- one row up (the common
-      // case: a badge's own row is crowded but the row above it, over a
-      // neighbour's head, is clear), then one row down, then two rows up
-      // -- before giving up. A real cluster is a blob, not a symmetric
-      // ring, so in practice one offset is almost always enough; trying a
-      // few costs nothing and rescues the cases a single offset cannot.
-      for (const offset of STAGGER_OFFSETS) {
-        const staggered = badgeBox(anchorX, anchorY + offset, chosen, c.isLocalPlayer, measureText);
-        // A row that leaves the view would be cut off at the edge.
-        if (view && (staggered.top < 0 || staggered.bottom > view.height)) continue;
-        const staggerCollides =
-          placedBoxes.some((p) => boxesOverlap(p, staggered)) || bodyGuard.some((b) => boxesOverlap(b, staggered));
-        if (!staggerCollides) {
-          box = staggered;
-          // The drawn y must move with the box reserved for it. Keeping
-          // the un-staggered anchorY here (the bug live play found on
-          // 2026-09-18) reserved a row above the head but drew the text
-          // back on the crowded original row, so at 20 fighters nearly
-          // every badge landed on the same ground-line row and merged
-          // into mush.
-          anchorY += offset;
-          collides = false;
-          break;
-        }
-      }
-    }
-    // Mush is worse than an absent numeral (2026-09-18 live play).
-    if (collides) continue;
-    placedBoxes.push(box);
-    placements.push({
-      candidate: c,
-      label: chosen.label,
-      box,
-      x: anchorX,
-      y: anchorY,
-      isNameLabel: chosen.label !== numberLabel && chosen.label !== numberLabel + pctSuffix,
-      hasPercent: chosen.hasPercent,
-      percent: pct,
-    });
-  }
+    // A fighter whose head is off the view gets no label: clamped to the edge
+    // it would float beside nobody.
+    if (c.headX < 0 || c.headX > view.width || c.headY < 0 || c.headY > view.height) return;
+    const pct = Math.max(0, Math.round(c.percent));
+    const style = percentStyle(pct);
+    const label = `${pct}%`;
+    const name = worldName(names?.[c.slot], candidates.length);
+    if (name && place(c, label, style, name, NO_NUDGE)) return;
+    // Only the labels that matter most may dodge a neighbour's; for the rest
+    // an absent number is quieter than one floating away from its owner.
+    const mayDodge = rank <= NEAREST_PROTECTED || c.slot === crownSlot;
+    place(c, label, style, null, mayDodge ? NUDGES : NO_NUDGE);
+  });
   return placements;
 }
 
-// How far up, in px, a colliding badge is stacked before it is dropped
-// entirely -- see the stagger step above. Slightly more than one badge
-// row so a staggered badge never touches the row it was bumped from.
-const BADGE_ROW_STAGGER_PX = 15;
-// How far above the local player's own body box stays protected from
-// other fighters' badges, to also cover the local pointer that floats
-// just above the local badge (see computeLocalPointer: pointer height is
-// at most ~16px on screen, plus its own small gap -- this margin covers
-// that with room to spare, except during the transient intro-emphasis
-// scale-up in the first ~1s of a match, which is a spawn-row moment, not
-// a clustered one, so is out of scope here).
-const LOCAL_EXCLUSION_MARGIN_PX = 26;
-// Height kept free above the local player's YOU badge: the pointer (at
-// most ~12px with its gap) plus room so no other badge sits right on it.
-const LOCAL_POINTER_CLEARANCE_PX = 24;
-// Ladder of vertical offsets tried, in order, before a badge is dropped
-// entirely (or, for the exempt local player, placed wherever it lands).
-// A real mid-match huddle is dense enough that a single row of slack
-// often is not enough headroom to seat every damage numeral -- widening
-// this ladder is cheap (no extra text, no smaller font) and measurably
-// raises how many fighters keep a visible numeral in a tight cluster;
-// see scripts/damage-badge-midmatch-metrics.mjs.
-const STAGGER_OFFSETS = [-1, 1, -2, 2, -3, 3].map((n) => n * BADGE_ROW_STAGGER_PX);
+/** Up to this many fighters, bots are named in the world too. In a bigger
+ * crowd a name marks a human. */
+const NAME_BOTS_UP_TO = 10;
+
+function worldName(name: string | undefined, fighterCount: number): string | null {
+  if (!name) return null;
+  if (!name.startsWith('CPU ')) return shortenBadgeName(name);
+  return fighterCount <= NAME_BOTS_UP_TO ? shortenBadgeName(name.slice(4)) : null;
+}
+
+/** Where a label that matters may go when its own spot is taken: aside, away
+ * from you, then one row up. No further: a percent well away from its own
+ * fighter reads as belonging to whoever it hovers over. */
+const NUDGES: readonly Nudge[] = [
+  { aside: 0, up: 0 },
+  { aside: 20, up: 0 },
+  { aside: 0, up: 24 },
+  { aside: 20, up: 24 },
+];
+const NO_NUDGE = NUDGES.slice(0, 1);
+/** Height kept free above the local player's YOU, so no other fighter's
+ * percent stacks on the pointer and reads as yours. */
+const LOCAL_POINTER_CLEARANCE_PX = 48;
 
 /** Slides a box (and the (dx,dy) its anchor moved by) fully inside the
  * visible canvas, the same idea as computeLocalPointer's off-screen
- * clamp: `view` here is already the canvas's own size (see index.ts's
- * viewSize, which excludes the HUD sidebar), so a box that pokes past
- * its left/top/right/bottom edge is a box that would otherwise render
- * underneath the sidebar DOM element or off the far edge -- both places
- * a player near the edge of a cluster genuinely stood in a live match. */
+ * clamp. */
 function clampBoxToView(box: BadgeBox, view: { width: number; height: number }): { box: BadgeBox; dx: number; dy: number } {
   const dx = shiftIntoViewX(box, view);
   const dy = shiftIntoViewY(box, view);
-  if (dx === 0 && dy === 0) return { box, dx, dy };
-  return {
-    box: { left: box.left + dx, right: box.right + dx, top: box.top + dy, bottom: box.bottom + dy },
-    dx,
-    dy,
-  };
+  return { box: moveBox(box, dx, dy), dx, dy };
 }
 
 function shiftIntoViewX(box: BadgeBox, view: { width: number }): number {
@@ -371,7 +235,7 @@ export function settleFollowedBadges(badges: FollowedBadge[], view: { width: num
     b.visible = true;
     for (let j = 0; j < i; j++) {
       const other = badges[j] as FollowedBadge;
-      if (other.visible && boxesOverlap(other.box, box)) {
+      if (other.visible && boxesOverlap(other.box, box, FOLLOW_SLACK_PX)) {
         b.visible = false;
         break;
       }
@@ -381,7 +245,7 @@ export function settleFollowedBadges(badges: FollowedBadge[], view: { width: num
 
 /** Fixed screen-space gap, in pixels, between the top of the local
  * player's own badge box and the bottom tip of the local-player pointer
- * (see computeLocalPointer below). Kept separate from BADGE_BOX_MARGIN_PX
+ * (see computeLocalPointer below). Kept
  * so the pointer never visually touches the badge it sits above. */
 export const LOCAL_POINTER_GAP_PX = 4;
 
@@ -463,19 +327,18 @@ export interface LocalDamageReadout {
   x: number;
   y: number;
   text: string;
-  /** True at/above kill percent (mirrors the HUD sidebar's own threshold) --
+  /** True at/above kill percent --
    * the one place colour is used here, and only as a second channel: the
    * numeral itself already carries the value under grayscale. */
   danger: boolean;
+  fontSize: number;
 }
 
 export const LOCAL_DAMAGE_READOUT_MARGIN_PX = 16;
-export const LOCAL_DAMAGE_READOUT_FONT_SIZE = 28;
-/** Kill-percent threshold, mirrored from hud.ts's own `pct >= 100` check
- * so the two damage readouts never disagree about when a fighter is in
- * danger. */
-const DANGER_PERCENT_THRESHOLD = 100;
-
+const LOCAL_DAMAGE_READOUT_FONT_SIZE = 60;
+/** Phones, where the readout shares the corner with the stick. */
+const LOCAL_DAMAGE_READOUT_FONT_SIZE_SMALL = 46;
+const SMALL_VIEW_WIDTH_PX = 600;
 /** Height in px of anything the page has put over the bottom-left corner of
  * the canvas -- in practice the touch movement stick. The readout is drawn
  * into the canvas and the stick is a DOM element above it, so without this
@@ -516,30 +379,22 @@ export function computeLocalDamageReadout(
     x: besideStick ? m + bottomLeftInsetPx : m,
     y: view.height - m - (besideStick ? 0 : bottomLeftInsetPx),
     text: `${pct}%`,
-    danger: pct >= DANGER_PERCENT_THRESHOLD,
+    danger: pct >= DANGER_PERCENT,
+    fontSize: besideStick || view.width < SMALL_VIEW_WIDTH_PX ? LOCAL_DAMAGE_READOUT_FONT_SIZE_SMALL : LOCAL_DAMAGE_READOUT_FONT_SIZE,
   };
 }
 
-/** Everyone else's badge: small, so twenty of them leave the fighters
- * visible, and so the local player's YOU is the one label that stands
- * out. */
-export const BADGE_FONT_SIZE = 12;
-export const LOCAL_BADGE_FONT_SIZE = 16;
 export const LOCAL_BADGE_LABEL = 'YOU';
 /** Longest name a world badge shows before it is cut with an ellipsis.
- * The full name stays in the sidebar; in the world a long name is width
- * the damage numeral needs. */
+ * The full name stays in the standings. */
 export const BADGE_NAME_MAX_CHARS = 8;
-
-export function badgeFontSize(isLocalPlayer: boolean): number {
-  return isLocalPlayer ? LOCAL_BADGE_FONT_SIZE : BADGE_FONT_SIZE;
-}
 
 export function shortenBadgeName(name: string): string {
   const chars = [...name];
   return chars.length <= BADGE_NAME_MAX_CHARS ? name : `${chars.slice(0, BADGE_NAME_MAX_CHARS - 1).join('')}…`;
 }
-const BADGE_BOX_MARGIN_PX = 3;
+/** Room the crown marker takes on top of its wearer's label. */
+export const CROWN_HEIGHT_PX = 14;
 // Stroke bleed is exact geometry (half the stroke width extends past
 // the glyph outline on every side), not a font-rendering guess, so it
 // stays as an explicit constant even though width/height now come from
@@ -549,56 +404,15 @@ export const BADGE_STROKE_WIDTH_PX = 3;
 function badgeBox(
   x: number,
   y: number,
-  tier: { label: string; hasPercent: boolean },
-  isLocalPlayer: boolean,
+  label: string,
+  style: BadgeTextStyle,
+  name: string | null,
+  crowned: boolean,
   measureText: MeasureText,
 ): BadgeBox {
-  // index.ts draws with the same badgeFontSize: reserving less space
-  // than what actually gets drawn is exactly the earlier '1714 6' bug
-  // pattern -- a neighbour placed just outside a too-small reserved box
-  // that still visually collides with the bigger text really on screen.
-  const fontSize = badgeFontSize(isLocalPlayer);
-  const { width, height } = measureText(tier.label, fontSize);
-  const halfWidth = width / 2 + BADGE_BOX_MARGIN_PX + BADGE_STROKE_WIDTH_PX;
-  const boxHeight = height + BADGE_STROKE_WIDTH_PX;
-  return {
-    left: x - halfWidth,
-    right: x + halfWidth,
-    top: y - boxHeight - BADGE_BOX_MARGIN_PX,
-    bottom: y + BADGE_BOX_MARGIN_PX,
-  };
-}
-
-/** A badge closer than this to its own head plainly belongs to the fighter
- * beneath it and needs no leader line. */
-export const BADGE_LEADER_MIN_DISPLACEMENT_PX = 10;
-
-export interface BadgeLeaderLine {
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
-}
-
-/** The hairline joining a staggered badge to its own fighter's head, or
- * null when the badge sits close enough to need none. Playing production on
- * 2026-09-19 my own badge read "Sweeper" with an unrelated "42%" floating
- * directly above it while my damage was 0%: a displaced badge silently
- * reads as belonging to whoever it happens to hover over. Ends stop clear
- * of both the glyphs and the fighter outline. */
-export function badgeLeaderLine(
-  x: number,
-  y: number,
-  head: { x: number; y: number },
-  fontSize: number,
-): BadgeLeaderLine | null {
-  const displacement = y - head.y;
-  if (Math.abs(displacement) < BADGE_LEADER_MIN_DISPLACEMENT_PX) return null;
-  const above = displacement < 0;
-  return {
-    fromX: x,
-    fromY: above ? y + 3 : y - fontSize - 3,
-    toX: head.x,
-    toY: above ? head.y - 3 : head.y + 3,
-  };
+  const main = measureText(label, style.fontSize);
+  const nameSize = name ? measureText(name, BADGE_NAME_FONT_SIZE) : { width: 0, height: 0 };
+  const halfWidth = Math.max(main.width, nameSize.width) / 2 + BADGE_STROKE_WIDTH_PX;
+  const height = main.height + nameSize.height + (crowned ? CROWN_HEIGHT_PX : 0);
+  return { left: x - halfWidth, right: x + halfWidth, top: y - height - BADGE_STROKE_WIDTH_PX, bottom: y + 1 };
 }

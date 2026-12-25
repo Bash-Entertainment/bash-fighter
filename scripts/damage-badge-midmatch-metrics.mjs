@@ -18,7 +18,6 @@ import { computeCamera, resetCameraSmoothing, worldToScreen } from '../packages/
 import { arenaDataToStageBounds } from '../packages/render/src/arena-adapter.ts';
 import { computePopulationAwareFramingFloor } from '../packages/render/src/framing.ts';
 import { BODY_WIDTH, BODY_HEIGHT, HEAD_RADIUS } from '../packages/render/src/fighter-shape-placeholder.ts';
-import { FighterSprite } from '../packages/render/src/fighter-sprite.ts';
 import { computeBadgePlacements } from '../packages/render/src/badge-layout.ts';
 import { fakeMeasureText } from '../packages/render/test/fake-measure-text.ts';
 
@@ -61,10 +60,10 @@ function sampleAt(viewWidth, viewHeight) {
     const p = positions[i];
     const s = worldToScreen(p.x, p.y, cam, viewWidth, viewHeight);
     bodyBoxes.push({ slot: i, left: s.x - halfW, right: s.x + halfW, top: s.y - topH, bottom: s.y });
-    candidates.push({ slot: i, isLocalPlayer: i === 0, headX: s.x, headY: s.y - FighterSprite.HEAD_TOP_OFFSET_WORLD * cam.scale, percent: percents[i] });
+    candidates.push({ slot: i, isLocalPlayer: i === 0, headX: s.x, headY: s.y - topH - 3, percent: percents[i] });
   }
   const placements = computeBadgePlacements(candidates, bodyBoxes, undefined, { width: viewWidth, height: viewHeight }, fakeMeasureText);
-  const withDamage = placements.filter((p) => p.hasPercent).length;
+  const withDamage = placements.filter((p) => !p.candidate.isLocalPlayer).length;
   let overlapPairs = 0;
   for (let a = 0; a < placements.length; a++) {
     for (let b = a + 1; b < placements.length; b++) {
@@ -75,7 +74,7 @@ function sampleAt(viewWidth, viewHeight) {
       }
     }
   }
-  return { living: candidates.length, withDamage, overlapPairs };
+  return { living: candidates.filter((c) => !c.isLocalPlayer).length, withDamage, overlapPairs };
 }
 
 const TICKS_PER_SEC = 60;

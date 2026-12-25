@@ -1,4 +1,5 @@
 import './style.css';
+import './hud.css';
 import { StartScreen } from './ui/start-screen.ts';
 import { ReplayScreen } from './ui/replay-screen.ts';
 import { Hud } from './ui/hud.ts';
@@ -50,20 +51,6 @@ const canvasRoot = document.createElement('div');
 canvasRoot.id = 'canvas-root';
 appRoot.appendChild(canvasRoot);
 
-// Developer shortcuts (F3/TAB/O). Hidden from players: a CrazyGames
-// reviewer rejected the game on overall quality (2026-11-26) and a
-// permanent debug line on every match screen reads as unfinished. Shown
-// in dev builds or with ?debug=1; never on touch, where it collided with
-// the attack/special button cluster.
-const showDebugHint =
-  (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) && !isTouchCapable();
-if (showDebugHint) {
-  const debugHint = document.createElement('div');
-  debugHint.className = 'debug-hint';
-  debugHint.textContent = 'F3 debug · TAB cycle survivors · O overview';
-  appRoot.appendChild(debugHint);
-}
-
 const session = new MatchSession();
 
 // One AudioManager for the whole app -- both local Match and NetMatch
@@ -85,7 +72,10 @@ const matchIntro = new MatchIntro(appRoot);
 const startCountdown = new StartCountdown(appRoot);
 const controlsHint = new ControlsHint(appRoot);
 
-const touchControls = new TouchControls(appRoot, setLocalReadoutBottomInset);
+const touchControls = new TouchControls(appRoot, (px) => {
+  setLocalReadoutBottomInset(px);
+  appRoot.style.setProperty('--thumb-inset', `${px}px`);
+});
 // Touch-first devices only; a touchscreen laptop switches on its first touch
 // (see the pointerdown listener below).
 let touchCapable = prefersTouchUi();

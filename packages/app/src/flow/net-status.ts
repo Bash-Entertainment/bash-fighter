@@ -12,8 +12,14 @@ const STATE_LABEL: Record<ConnectionState, string> = {
   outdated: 'Out of date',
 };
 
-/** Online mode's small always-visible status line, so connection state is
- * never a silent blank screen, plus the lobby's mode line. */
+/** True while the connection has nothing to tell the player. A spectator who
+ * asked for a seat and did not get one still sees why. */
+export function isQuietState(state: ConnectionState, hasNotice: boolean): boolean {
+  return state === 'in-match' || state === 'match-complete' || (state === 'spectating' && !hasNotice);
+}
+
+/** Online mode's status line, shown while connecting and whenever something is
+ * wrong, plus the lobby's mode line. */
 export class NetStatus {
   private readonly statusLine: HTMLDivElement;
   private readonly netModeLine: HTMLDivElement;
@@ -22,6 +28,7 @@ export class NetStatus {
     this.statusLine = document.createElement('div');
     this.statusLine.id = 'net-status';
     this.statusLine.className = 'hidden';
+    this.statusLine.setAttribute('role', 'status');
     parent.appendChild(this.statusLine);
 
     // Mode line (2026-09-11, Timed Brawl mode rotation): shown alongside the
@@ -36,9 +43,12 @@ export class NetStatus {
     parent.appendChild(this.netModeLine);
   }
 
-  set(state: ConnectionState, detail?: string): void {
-    this.statusLine.classList.remove('hidden');
-    this.statusLine.textContent = detail ? `${STATE_LABEL[state]} — ${detail}` : STATE_LABEL[state];
+  /** `detail` extends the state's own label; `notice` is something the player
+   * must be told even in a state that is otherwise quiet. */
+  set(state: ConnectionState, detail?: string, notice?: string): void {
+    const extra = notice ?? detail;
+    this.statusLine.classList.toggle('hidden', isQuietState(state, Boolean(notice)));
+    this.statusLine.textContent = extra ? `${STATE_LABEL[state].replace('…', '')}: ${extra}` : STATE_LABEL[state];
     this.statusLine.dataset.state = state;
   }
 
