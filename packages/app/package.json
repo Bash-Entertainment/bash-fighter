@@ -7,7 +7,7 @@
   "types": "src/index.ts",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node --experimental-strip-types ../../scripts/build-guide.ts",
     "preview": "vite preview",
     "build:itch": "vite build --config vite.config.itch.ts",
     "build:itch-loader": "vite build --config vite.config.portal-loader.ts"
