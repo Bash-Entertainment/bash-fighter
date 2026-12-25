@@ -79,7 +79,8 @@ function isValidBinding(v: unknown): v is KeyBinding {
   if (!v || typeof v !== 'object') return false;
   return BINDING_FIELDS.every((f) => {
     const code = (v as Record<string, unknown>)[f];
-    return typeof code === 'string' && code.trim().length > 0;
+    // '' is an action the player left without a key (see SettingsPanel).
+    return code === '' || (typeof code === 'string' && code.trim().length > 0);
   });
 }
 
