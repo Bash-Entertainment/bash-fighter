@@ -5,7 +5,8 @@
 // finalTwo, and victory.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fixed as fx, FighterStateId, type FighterSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
+import { BUTTON_ATTACK, FighterStateId, Sim, fixed as fx, makeInputFrame, type FighterSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
+import { BASH_FIGHTER_ITEM_SET, PLACEHOLDER_CHARACTER } from '@bash-fighter/content';
 import { detectFighterEvents, detectItemEvents } from '../src/effects-events.ts';
 
 function baseFighter(overrides: Partial<FighterSnapshot> = {}): FighterSnapshot {
@@ -135,7 +136,7 @@ function baseItem(overrides: Partial<ItemSnapshot> = {}): ItemSnapshot {
     state: 0,
     holder: -1,
     owner: -1,
-    fuseTicks: 0,
+    fuse: 0,
     ...overrides,
   } as ItemSnapshot;
 }
@@ -159,6 +160,39 @@ test('detectItemEvents: use carries the armed item owner as fighterIndex', () =>
   const curr = [baseItem({ state: 0, active: false, owner: 2 })];
   const events = detectItemEvents(prev, curr, 1);
   assert.deepEqual(events, [{ type: 'itemUse', slot: 0, fighterIndex: 2 }]);
+});
+
+// A slot keeps state ARMED after its bomb is gone, so checking the state alone
+// repeated the bomb sound on every update until the slot was reused.
+test('detectItemEvents: one real bomb gives exactly one use event', () => {
+  const bombOnly = BASH_FIGHTER_ITEM_SET.filter((i) => i.kind === 'explosive');
+  const sim = new Sim(13, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], {
+    name: 'Bomb Range',
+    platforms: [{ minX: fx.fromInt(-100), maxX: fx.fromInt(100), y: fx.fromInt(0) }],
+    blastMinX: fx.fromInt(-200),
+    blastMaxX: fx.fromInt(200),
+    blastMinY: fx.fromInt(-120),
+    blastMaxY: fx.fromInt(220),
+    spawnPoints: [{ x: fx.fromInt(0), y: fx.fromInt(0) }],
+  }, { itemSpawnIntervalTicks: 300 }, bombOnly);
+  let uses = 0;
+  let sinceArmed = -1;
+  for (let t = 0; t < 1400 && sinceArmed < 150; t++) {
+    const prev = [sim.getItem(0)];
+    const holding = prev[0]!.active && prev[0]!.holder === 0;
+    sim.advance([makeInputFrame(holding ? BUTTON_ATTACK : 0, 0, 0), makeInputFrame(0, fx.fromInt(1), 0)]);
+    const curr = [sim.getItem(0)];
+    if (sinceArmed >= 0 || (curr[0]!.active && curr[0]!.fuse > 0)) sinceArmed++;
+    uses += detectItemEvents(prev, curr, 1).filter((e) => e.type === 'itemUse').length;
+  }
+  assert.equal(sinceArmed, 150, 'expected a bomb to be armed and watched past its 90-tick fuse');
+  assert.equal(uses, 1);
+});
+
+test('detectItemEvents: a bomb that falls out of the arena does not explode', () => {
+  const prev = [baseItem({ state: 3, active: true, fuse: 41 })];
+  const curr = [baseItem({ state: 3, active: false, fuse: 40 })];
+  assert.deepEqual(detectItemEvents(prev, curr, 1), []);
 });
 
 test('detectFighterEvents: a rising koCount fires a knockout for that fighter', () => {
