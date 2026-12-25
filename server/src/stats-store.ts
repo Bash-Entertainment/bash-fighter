@@ -76,6 +76,8 @@ export interface StoredSessionEndRecord {
   /** Visitor had been shown the one-tap feedback prompt (see exit-intent.ts). */
   feedbackPrompted?: boolean | null;
   attackHintShown?: boolean | null;
+  /** Finished online matches when this one started; null when not reported. */
+  finishedMatches?: number | null;
   /** Self-declared QA hint for this seat (see Seat.qa / ClientSessionProfile.qa).
    *  Always present (true or false) on records written by this code;
    *  absent from records written before this field existed, which the
@@ -398,6 +400,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       autoContinued: report?.autoContinued ?? null,
       feedbackPrompted: report?.feedbackPrompted ?? null,
       attackHintShown: report?.attackHintShown ?? null,
+      finishedMatches: report?.finishedMatches ?? null,
       source: profile?.source ?? null,
       matchIndex: profile?.matchIndex ?? null,
       qa: seat.qa,
