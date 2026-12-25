@@ -261,7 +261,7 @@ describe('validateItemSet: error cases', () => {
 
   it('rejects NaN, Infinity, and fractional 0.5 on item fixed-point fields', () => {
     for (const badVal of [Number.NaN, Number.POSITIVE_INFINITY, 0.5]) {
-      for (const field of ['boxWidth', 'boxHeight', 'damage', 'baseKnockback', 'knockbackGrowth'] as const) {
+      for (const field of ['boxWidth', 'boxHeight', 'hitWidth', 'hitHeight', 'hitOffsetX', 'damage', 'baseKnockback', 'knockbackGrowth'] as const) {
         const bad = JSON.parse(JSON.stringify(BASH_FIGHTER_ITEM_SET));
         bad[0][field] = badVal;
         const errors = validateItemSet(bad);
