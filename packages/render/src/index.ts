@@ -23,7 +23,7 @@ import { BODY_WIDTH, BODY_HEIGHT, HEAD_RADIUS } from './fighter-shape-placeholde
 import { ItemSprite } from './item-sprite.ts';
 import { HazardSprite } from './hazard-sprite.ts';
 import { drawDebugBoxes, makeDebugText, formatDebugText, type DebugFighterInput } from './debug-overlay.ts';
-import { EffectsLayer } from './effects.ts';
+import { EffectsLayer, EXPLOSION_HALF_WORLD } from './effects.ts';
 import { PlayerTrail } from './player-trail.ts';
 import { resolveAnimation } from '@bash-fighter/content';
 import {
@@ -71,7 +71,7 @@ export { PALETTE, FONT_FAMILY, UI_FONT_FAMILY } from './palette.ts';
 export { clampRenderResolution } from './resolution.ts';
 export { AdaptiveResolutionGovernor } from './adaptive-resolution.ts';
 export { renderCharacterIcon } from './character-icon.ts';
-export type { RenderFighterState, RenderItemState, RenderHazardState, PendingHitEffect, PendingEliminationEffect, RenderFrame } from './types.ts';
+export type { RenderFighterState, RenderItemState, RenderHazardState, PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect, RenderFrame } from './types.ts';
 
 // Camera framing-floor geometry lives in framing.ts (extracted so it can be
 // unit-tested without pulling in Pixi/DOM -- see test/framing.test.ts). The
@@ -1129,6 +1129,17 @@ export class Renderer {
     for (const elim of frame.eliminationEffects ?? []) {
       const screen = worldToScreen(elim.worldX, elim.worldY, cam, vw, vh);
       this.effects.spawnElimination(screen.x, screen.y, shakeAttenuationFor(elim.worldX, elim.worldY));
+    }
+    for (const boom of frame.explosionEffects ?? []) {
+      const screen = worldToScreen(boom.worldX, boom.worldY, cam, vw, vh);
+      // Half-extent in screen px from this frame's camera scale, so the
+      // burst covers the blast's real 40x40 world units at any zoom.
+      this.effects.spawnExplosion(
+        screen.x,
+        screen.y,
+        EXPLOSION_HALF_WORLD * cam.scale,
+        shakeAttenuationFor(boom.worldX, boom.worldY),
+      );
     }
 
     // Freeze-frame: hold the last drawn picture for a few milliseconds on

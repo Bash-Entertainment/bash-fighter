@@ -89,7 +89,7 @@ test('consume plays nothing and returns empty queues when there are no events', 
   const result = bridge.consume([], [baseFighter(), baseFighter()]);
 
   assert.deepEqual(cues, []);
-  assert.deepEqual(result, { hitEffects: [], eliminationEffects: [] });
+  assert.deepEqual(result, { hitEffects: [], eliminationEffects: [], explosionEffects: [] });
 });
 
 test('hit event plays playHit once with weight, own/landed flags, seed, and emits hitEffect', () => {
@@ -220,16 +220,21 @@ test('itemPickup, itemUse, jump, finalTwo, and victory each play their cue once'
   const events: EffectEvent[] = [
     { type: 'itemPickup', fighterIndex: 0 },
     { type: 'itemPickup', fighterIndex: 2 },
-    { type: 'itemUse', slot: 0, fighterIndex: 0 },
-    { type: 'itemUse', slot: 1, fighterIndex: 2 },
+    { type: 'itemUse', slot: 0, fighterIndex: 0, worldX: 10, worldY: 20 },
+    { type: 'itemUse', slot: 1, fighterIndex: 2, worldX: -30, worldY: 5 },
     { type: 'jump', fighterIndex: 0 },
     { type: 'jump', fighterIndex: 1 },
     { type: 'finalTwo' },
     { type: 'victory', fighterIndex: 0 },
   ];
 
-  bridge.consume(events, [baseFighter(), baseFighter(), baseFighter()]);
+  const res = bridge.consume(events, [baseFighter(), baseFighter(), baseFighter()]);
 
+  // #315: each itemUse also queues an explosion at the bomb's position.
+  assert.deepEqual(res.explosionEffects, [
+    { worldX: 10, worldY: 20 },
+    { worldX: -30, worldY: 5 },
+  ]);
   assert.deepEqual(cues, [
     { name: 'playItemPickup', args: [true] },
     { name: 'playItemPickup', args: [false] },
