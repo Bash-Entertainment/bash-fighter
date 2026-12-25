@@ -99,9 +99,11 @@ function openEye(
   const [white, dark] = style.hollow
     ? [PALETTE.fighterOutline, PALETTE.hud]
     : [PALETTE.hud, PALETTE.fighterOutline];
-  g.ellipse(x, y, rx, ry);
+  // Two fills: stroking an ellipse makes several times the geometry.
+  g.ellipse(x, y, rx + 0.5, ry + 0.5);
+  g.fill({ color: PALETTE.fighterOutline });
+  g.ellipse(x, y, rx - 0.5, ry - 0.5);
   g.fill({ color: white });
-  g.stroke({ color: PALETTE.fighterOutline, width: 1 });
   g.circle(x + facing * rx * 0.36, y + ry * (attacking ? 0.32 : lid * 0.45), style.pupil);
   g.fill({ color: dark });
 

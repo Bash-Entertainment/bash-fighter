@@ -64,5 +64,5 @@ export function drawPlaceholderSilhouette(
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
 
-  drawEyes(g, facing * 1.1, FACE_Y, facing, expression, EYES, tones.base);
+  drawEyes(g, facing * 0.5, FACE_Y, facing, expression, EYES, tones.base);
 }

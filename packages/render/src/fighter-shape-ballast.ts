@@ -47,5 +47,5 @@ export function drawBallastSilhouette(
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 2 });
 
-  drawEyes(g, facing * 3.2, CENTER_Y - 2.5, facing, expression, EYES, tones.shade);
+  drawEyes(g, facing * 1.4, CENTER_Y - 2.5, facing, expression, EYES, tones.shade);
 }

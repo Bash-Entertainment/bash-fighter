@@ -70,5 +70,5 @@ export function drawWispSilhouette(
   g.circle(tipX, tipY, 1.8);
   g.fill({ color: PALETTE.hud });
 
-  drawEyes(g, facing * 1.1, midY - 0.3, facing, expression, EYES, tones.base);
+  drawEyes(g, facing * 0.5, midY - 0.3, facing, expression, EYES, tones.base);
 }

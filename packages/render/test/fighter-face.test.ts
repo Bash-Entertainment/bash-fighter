@@ -50,7 +50,7 @@ test('pupils sit on the side of the eye the fighter faces', () => {
   const style = { rx: 3, ry: 3, gap: 4, pupil: 1 };
   for (const facing of [1, -1] as const) {
     const calls = recordCalls((g) => drawEyes(g, 0, 0, facing, 'normal', style, 0));
-    const eyes = calls.filter(([method]) => method === 'ellipse').map(([, x]) => x as number);
+    const eyes = [...new Set(calls.filter(([method]) => method === 'ellipse').map(([, x]) => x as number))];
     const pupils = calls.filter(([method]) => method === 'circle').map(([, x]) => x as number);
     assert.equal(pupils.length, 2);
     pupils.forEach((x, i) => assert.equal(Math.sign(x - (eyes[i] as number)), facing));

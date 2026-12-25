@@ -77,5 +77,5 @@ export function drawZephyrSilhouette(
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
 
-  drawEyes(g, facing * 1.8, topY + HEIGHT * 0.44, facing, expression, EYES, tones.base);
+  drawEyes(g, facing * 1, topY + HEIGHT * 0.44, facing, expression, EYES, tones.base);
 }
