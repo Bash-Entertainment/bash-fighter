@@ -275,6 +275,10 @@ html, body {
   color: var(--ink-dim);
 }
 
+.how-to-play a {
+  color: inherit;
+}
+
 .how-to-play p {
   margin: 0 0 8px;
   text-wrap: pretty;
