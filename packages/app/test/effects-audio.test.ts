@@ -218,8 +218,8 @@ test('itemPickup, itemUse, jump, finalTwo, and victory each play their cue once'
   bridge.setContext([], 0);
 
   const events: EffectEvent[] = [
-    { type: 'itemPickup', fighterIndex: 0 },
-    { type: 'itemPickup', fighterIndex: 2 },
+    { type: 'itemPickup', fighterIndex: 0, slot: 0, itemTypeId: 0 },
+    { type: 'itemPickup', fighterIndex: 2, slot: 1, itemTypeId: 1 },
     { type: 'itemUse', slot: 0, fighterIndex: 0, worldX: 10, worldY: 20 },
     { type: 'itemUse', slot: 1, fighterIndex: 2, worldX: -30, worldY: 5 },
     { type: 'jump', fighterIndex: 0 },

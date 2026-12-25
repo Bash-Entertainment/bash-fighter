@@ -89,6 +89,8 @@ export type ConnectionState =
   | 'outdated';
 
 export interface NetMatchEvents {
+  onItemPickup?(fighterIndex: number, slot: number, itemTypeId: number): void;
+  onItemRelease?(fighterIndex: number, slot: number, itemTypeId: number): void;
   onStateChange?(state: ConnectionState, detail?: string): void;
   onLobby?(players: number, capacity: number, countdownTicks: number, modeName?: string): void;
   /** Fired once, the moment a 'welcome' arrives -- carries the coded
@@ -1061,6 +1063,10 @@ export class NetMatch {
 
         const fighterEvents = detectFighterEvents(prevF, currF, this.numFighters);
         const itemEvents = detectItemEvents(prevItems, currItems, MAX_ITEMS);
+        for (const event of itemEvents) {
+          if (event.type === 'itemPickup') this.events.onItemPickup?.(event.fighterIndex, event.slot, event.itemTypeId);
+          else if (event.type === 'itemRelease') this.events.onItemRelease?.(event.fighterIndex, event.slot, event.itemTypeId);
+        }
         const { hitEffects, eliminationEffects, explosionEffects } = this.effectsBridge.consume(
           [...fighterEvents, ...itemEvents],
           currF,
