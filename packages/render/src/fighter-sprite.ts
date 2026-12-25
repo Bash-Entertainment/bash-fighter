@@ -5,6 +5,9 @@
 // `sprite.root.position.set(...)` and `sprite.root.scale.set(cam.scale)`
 // exactly as before; everything pose-driven lives on the `body` child.
 import { Container, Graphics } from 'pixi.js';
+import { isReducedMotion } from './effects.ts';
+import { expressionFor, isBlinking } from './fighter-face.ts';
+import { mixColor } from './fighter-shading.ts';
 import { PALETTE } from './palette.ts';
 import { drawSilhouetteForCharacter } from './silhouette-dispatch.ts';
 import { BODY_WIDTH, BODY_HEIGHT, HEAD_RADIUS } from './fighter-shape-placeholder.ts';
@@ -53,20 +56,6 @@ export interface FighterVisualState {
   edgeDangerFrac?: number;
 }
 
-// World units, not pixels — the root container is scaled by the camera's
-// pixels-per-unit factor, same as everything else drawn in the arena.
-// Sized to read clearly against a stage a few hundred units wide rather
-// than to match the sim's (much smaller) hurtbox exactly; the debug
-// overlay is what shows the real hurtbox.
-function lerpColor(a: number, b: number, t: number): number {
-  const ar = (a >> 16) & 0xff, ag = (a >> 8) & 0xff, ab = a & 0xff;
-  const br = (b >> 16) & 0xff, bg = (b >> 8) & 0xff, bb = b & 0xff;
-  const r = Math.round(ar + (br - ar) * t);
-  const g = Math.round(ag + (bg - ag) * t);
-  const bl = Math.round(ab + (bb - ab) * t);
-  return (r << 16) | (g << 8) | bl;
-}
-
 /** Screen-pixel width of the dark rim drawn around every fighter. The
  * silhouettes' own strokes are in world units, so at 20-fighter zoom they
  * shrink to about a pixel and a fighter loses its edge against the stage
@@ -108,6 +97,11 @@ export class FighterSprite {
   private lastState: FighterStateValue | undefined;
   private stateTicks = 0;
 
+  // Blink clock, and what the body's geometry was last built from.
+  private readonly playerIndex: number;
+  private lifeTicks = 0;
+  private drawnShape = '';
+
   private readonly localMarker = new Graphics();
   private readonly edgeWarning = new Graphics();
 
@@ -115,12 +109,13 @@ export class FighterSprite {
   private pulseTicks = 0;
 
   constructor(playerIndex: number) {
+    this.playerIndex = playerIndex;
     this.bodyColor = PALETTE.playerColors[playerIndex % PALETTE.playerColors.length] as number;
     for (const copy of this.rimCopies) this.figure.addChild(copy);
     this.figure.addChild(this.body);
+    this.root.addChild(this.localMarker);
     this.root.addChild(this.figure);
     this.root.addChild(this.shieldGfx);
-    this.root.addChild(this.localMarker);
     this.root.addChild(this.edgeWarning);
   }
 
@@ -159,18 +154,27 @@ export class FighterSprite {
     this.figure.position.set(0, -pose.bodyBob);
     this.placeRim();
 
-    const g = this.body;
-    g.clear();
-
     // Base tint: danger-red while in hitstun (existing behaviour), else
     // the fighter's own colour blended toward a bright flash colour for
     // the brief post-hit window -- the flash reads as "impact" even after
     // hitstun itself has ended (hitstun on a light jab can be very short).
     const flash = state.flashAmount ?? 0;
     const baseTint = state.hitstun > 0 ? PALETTE.danger : this.bodyColor;
-    const tint = flash > 0 ? lerpColor(baseTint, PALETTE.hud, flash * 0.85) : baseTint;
+    const tint = flash > 0 ? mixColor(baseTint, PALETTE.hud, flash * 0.85) : baseTint;
 
-    drawSilhouetteForCharacter(g, tint, state.facing, pose, state.characterName);
+    this.lifeTicks += dtMs / (1000 / 60);
+    const blinking = !isReducedMotion() && isBlinking(this.lifeTicks, this.playerIndex);
+    const expression = expressionFor(state.state, state.hitstun, blinking);
+
+    // Everything the shape depends on. An idle, falling or shielding
+    // fighter keeps the same one for many frames, and rebuilding geometry
+    // is the expensive part of drawing a fighter.
+    const shape = `${state.characterName}|${tint}|${state.facing}|${expression}|${pose.limbAngle}|${pose.limbExtend}`;
+    if (shape !== this.drawnShape) {
+      this.drawnShape = shape;
+      this.body.clear();
+      drawSilhouetteForCharacter(this.body, tint, state.facing, pose, state.characterName, expression);
+    }
 
     this.shieldGfx.clear();
     if (state.shieldActive) this.drawShieldBubble(state);
@@ -210,7 +214,8 @@ export class FighterSprite {
    * measurements here. */
   static readonly HEAD_TOP_OFFSET_WORLD = BODY_HEIGHT + HEAD_RADIUS * 2;
 
-  /** A thin flat ring around the local player's own feet -- the
+  /** A flat ring on the ground around the local player's own feet, drawn
+   * behind the body so it never crosses the face -- the
    * close-range "this one is you" confirmation. This used to be paired
    * with a small chevron drawn above the head in this same *world*
    * space, but that chevron was sized in world units and scaled down
@@ -226,7 +231,7 @@ export class FighterSprite {
    * animation, so it can't be mistaken for game state. */
   private drawLocalMarker(): void {
     const m = this.localMarker;
-    m.circle(0, -1, BODY_WIDTH * 0.85);
+    m.ellipse(0, 0, BODY_WIDTH * 1.45, BODY_WIDTH * 0.36);
     m.stroke({ color: PALETTE.hud, width: 2, alpha: 0.9 });
   }
 
