@@ -157,7 +157,7 @@ const attackHint = new AttackHint(appRoot, touchCapable ? touchControls : null, 
 const itemPickupCaption = new ItemPickupCaption(appRoot, {
   attackLabel: () => codeLabel(preferences.bindings.p1.attack),
   isTouchActive: () => touchCapable,
-  isBlocked: () => attackHint.isVisible || eliminationRatingPanel.isVisible,
+  isBlocked: () => controlsHint.isVisible || attackHint.isVisible || eliminationRatingPanel.isVisible,
 });
 
 const settingsPanel = new SettingsPanel(
