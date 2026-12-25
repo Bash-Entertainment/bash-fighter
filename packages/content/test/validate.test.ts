@@ -15,8 +15,9 @@ import { PLACEHOLDER_CHARACTER } from '../src/characters/placeholder/data.ts';
 import { BASH_FIGHTER_ITEM_SET } from '../src/items/data.ts';
 import { BASH_FIGHTER_HAZARD } from '../src/hazards/data.ts';
 import { BATTLE_ROYALE_20_ARENA } from '../src/arenas/battle-royale-20/data.ts';
+import { THE_UNDERCROFT_ARENA } from '../src/arenas/the-undercroft/data.ts';
 import { ALL_ARENAS } from '../src/arenas.ts';
-import type { CharacterData } from '../../sim/src/moves/types.ts';
+import { MoveId, type CharacterData, type MoveIdValue } from '../../sim/src/moves/types.ts';
 import type { ArenaData, Platform, SpawnPoint, Wall } from '../../sim/src/arena/types.ts';
 import { fromInt, fromFloat } from '../../sim/src/math/fixed.ts';
 
@@ -63,6 +64,26 @@ describe('validateCharacter: error cases', () => {
     assert.ok(errors.some((e) => e.message.includes('duplicate move id')));
   });
 
+  it('rejects an unknown move id', () => {
+    const bad = clone();
+    bad.moves[1]!.id = 99 as MoveIdValue;
+    const errors = validateCharacter(bad);
+    assert.ok(
+      errors.some((e) => e.path === 'moves[99]' && e.message.includes('unknown move id')),
+      `expected unknown move id error, got ${JSON.stringify(errors)}`,
+    );
+  });
+
+  it('rejects a character without a jab move', () => {
+    const bad = clone();
+    bad.moves = bad.moves.filter((m) => m.id !== MoveId.JAB);
+    const errors = validateCharacter(bad);
+    assert.ok(
+      errors.some((e) => e.path === 'moves' && e.message.includes('jab')),
+      `expected missing jab error, got ${JSON.stringify(errors)}`,
+    );
+  });
+
   it('rejects a move with zero frame windows', () => {
     const bad = clone();
     bad.moves[0]!.windows = [];
@@ -105,6 +126,43 @@ describe('validateCharacter: error cases', () => {
     activeWindow!.hitboxes.push({ ...activeWindow!.hitboxes[0] });
     const errors = validateCharacter(bad);
     assert.ok(errors.some((e) => e.message.includes('duplicate hitbox id')));
+  });
+
+  it('rejects duplicate hitbox ids across different windows of the same move', () => {
+    const bad = clone();
+    const activeWindow = bad.moves[0]!.windows.find((w) => w.kind === 'active')!;
+    bad.moves[0]!.windows = [
+      ...bad.moves[0]!.windows,
+      {
+        kind: 'active',
+        duration: 2,
+        hitboxes: [{ ...activeWindow.hitboxes[0]! }],
+      },
+    ];
+    const errors = validateCharacter(bad);
+    assert.ok(errors.some((e) => e.message.includes('duplicate hitbox id within this move')));
+  });
+
+  it('rejects out-of-range angleIdx on a character hitbox (< 0 or >= 1024)', () => {
+    for (const badAngle of [-3, -1, 1024, 5000]) {
+      const bad = clone();
+      const activeWindow = bad.moves[0]!.windows.find((w) => w.kind === 'active')!;
+      activeWindow.hitboxes[0]!.angleIdx = badAngle;
+      const errors = validateCharacter(bad);
+      assert.ok(
+        errors.some((e) => e.path.endsWith('.angleIdx')),
+        `expected .angleIdx error for ${badAngle}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
+
+  it('accepts boundary angleIdx values 0 and 1023 on a character hitbox', () => {
+    for (const angle of [0, 1023]) {
+      const ok = clone();
+      const activeWindow = ok.moves[0]!.windows.find((w) => w.kind === 'active')!;
+      activeWindow.hitboxes[0]!.angleIdx = angle;
+      assert.deepEqual(validateCharacter(ok), []);
+    }
   });
 
   it('rejects negative damage on a hitbox', () => {
@@ -227,6 +285,18 @@ describe('validateItemSet: error cases', () => {
       );
     }
   });
+
+  it('rejects out-of-range angleIdx on an item (< 0 or >= 1024)', () => {
+    for (const badAngle of [-3, 5000]) {
+      const bad = JSON.parse(JSON.stringify(BASH_FIGHTER_ITEM_SET));
+      bad[0].angleIdx = badAngle;
+      const errors = validateItemSet(bad);
+      assert.ok(
+        errors.some((e) => e.path.endsWith('.angleIdx')),
+        `expected .angleIdx error for ${badAngle}, got ${JSON.stringify(errors)}`,
+      );
+    }
+  });
 });
 
 describe('validateHazardConfig: the shipped hazard', () => {
@@ -254,6 +324,14 @@ describe('validateHazardConfig: the shipped hazard', () => {
           `expected path === ${field} for ${String(badVal)}, got ${JSON.stringify(errors)}`,
         );
       }
+    }
+  });
+
+  it('rejects out-of-range angleIdx on a hazard (< 0 or >= 1024)', () => {
+    for (const badAngle of [-3, 5000]) {
+      const bad = { ...BASH_FIGHTER_HAZARD, angleIdx: badAngle };
+      const errors = validateHazardConfig(bad);
+      assert.ok(errors.some((e) => e.path === 'angleIdx'));
     }
   });
 });
@@ -315,19 +393,19 @@ describe('validateArena: error cases', () => {
 
   it('rejects a platform that lies outside the blast zone', () => {
     const bad = cloneArena();
-    bad.platforms[0] = { ...bad.platforms[0]!, y: bad.blastMaxY + fromInt(1) };
+    bad.platforms[1] = { ...bad.platforms[1]!, y: bad.blastMaxY + fromInt(1) };
     assert.deepEqual(validateArena(bad), [
-      { path: 'platforms[0]', message: 'platform lies outside the blast zone rectangle (y range)' },
+      { path: 'platforms[1]', message: 'platform lies outside the blast zone rectangle (y range)' },
     ]);
   });
 
   it('reports distinct paths and axes when multiple platforms lie outside the blast zone', () => {
     const bad = cloneArena();
-    bad.platforms[0] = { ...bad.platforms[0]!, y: bad.blastMaxY + fromInt(1) };
-    bad.platforms[1] = { ...bad.platforms[1]!, maxX: bad.blastMaxX + fromInt(1) };
+    bad.platforms[1] = { ...bad.platforms[1]!, y: bad.blastMaxY + fromInt(1) };
+    bad.platforms[2] = { ...bad.platforms[2]!, maxX: bad.blastMaxX + fromInt(1) };
     assert.deepEqual(validateArena(bad), [
-      { path: 'platforms[0]', message: 'platform lies outside the blast zone rectangle (y range)' },
-      { path: 'platforms[1]', message: 'platform lies outside the blast zone rectangle (x range)' },
+      { path: 'platforms[1]', message: 'platform lies outside the blast zone rectangle (y range)' },
+      { path: 'platforms[2]', message: 'platform lies outside the blast zone rectangle (x range)' },
     ]);
   });
 
@@ -345,6 +423,26 @@ describe('validateArena: error cases', () => {
     assert.deepEqual(validateArena(bad), [
       { path: 'spawnPoints[2]', message: 'spawn point lies outside the blast zone rectangle' },
     ]);
+  });
+
+  it('rejects a spawn point over a pit (x not on any platform)', () => {
+    const bad: MutableArena = JSON.parse(JSON.stringify(THE_UNDERCROFT_ARENA));
+    bad.spawnPoints[0] = { x: fromInt(0), y: fromInt(0) };
+    const errors = validateArena(bad);
+    assert.ok(
+      errors.some((e) => e.path === 'spawnPoints[0]' && e.message.includes('platform')),
+      `expected spawnPoints[0] platform error, got ${JSON.stringify(errors)}`,
+    );
+  });
+
+  it('rejects a spawn point at the wrong height (y does not match any platform at x)', () => {
+    const bad = cloneArena();
+    bad.spawnPoints[0] = { ...bad.spawnPoints[0]!, y: fromInt(10) };
+    const errors = validateArena(bad);
+    assert.ok(
+      errors.some((e) => e.path === 'spawnPoints[0]' && e.message.includes('platform')),
+      `expected spawnPoints[0] platform error, got ${JSON.stringify(errors)}`,
+    );
   });
 
   it('rejects NaN, Infinity, and fractional 0.5 on platform minX', () => {

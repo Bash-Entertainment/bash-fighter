@@ -1,10 +1,13 @@
 // Schema validator for community-contributed character data (Engine
 // Architecture part 2 section 7): CI runs the schema validator plus
 // frame-data sanity checks on every content PR before it is mergeable.
-import type { CharacterData, FrameWindow, MoveDef } from '../../sim/src/moves/types.ts';
+import { MoveId, type CharacterData, type FrameWindow, type MoveDef } from '../../sim/src/moves/types.ts';
 import type { ArenaData } from '../../sim/src/arena/types.ts';
 import type { ItemSet, ItemTypeDef } from '../../sim/src/items/types.ts';
 import type { HazardConfig } from '../../sim/src/hazards/types.ts';
+import { LUT_SIZE } from '../../sim/src/math/trigTable.ts';
+
+const KNOWN_MOVE_IDS = new Set<number>(Object.values(MoveId));
 
 export interface ValidationError {
   path: string;
@@ -23,7 +26,17 @@ function isFiniteNonNegativeInt(n: number): boolean {
   return Number.isInteger(n) && n >= 0;
 }
 
-function validateWindow(w: FrameWindow, movePath: string, index: number, errors: ValidationError[]): void {
+function isValidAngleIdx(n: number): boolean {
+  return Number.isInteger(n) && n >= 0 && n < LUT_SIZE;
+}
+
+function validateWindow(
+  w: FrameWindow,
+  movePath: string,
+  index: number,
+  seenIds: Set<number>,
+  errors: ValidationError[],
+): void {
   const path = movePath + '.windows[' + index + ']';
   if (w.kind !== 'startup' && w.kind !== 'active' && w.kind !== 'endlag') {
     errors.push({ path: path + '.kind', message: 'unknown window kind: ' + String(w.kind) });
@@ -34,7 +47,6 @@ function validateWindow(w: FrameWindow, movePath: string, index: number, errors:
   if (w.kind !== 'active' && w.hitboxes.length > 0) {
     errors.push({ path: path + '.hitboxes', message: 'orphaned hitboxes on a non-active window: ' + w.kind });
   }
-  const seenIds = new Set<number>();
   for (let i = 0; i < w.hitboxes.length; i++) {
     const hb = w.hitboxes[i];
     if (!hb) continue;
@@ -64,8 +76,11 @@ function validateWindow(w: FrameWindow, movePath: string, index: number, errors:
     if (!isFiniteNonNegativeInt(hb.knockbackGrowth)) {
       errors.push({ path: hbPath + '.knockbackGrowth', message: 'knockbackGrowth must be a finite integer >= 0, got ' + hb.knockbackGrowth });
     }
-    if (!Number.isInteger(hb.angleIdx)) {
-      errors.push({ path: hbPath + '.angleIdx', message: 'angleIdx must be an integer LUT index' });
+    if (!isValidAngleIdx(hb.angleIdx)) {
+      errors.push({
+        path: hbPath + '.angleIdx',
+        message: `angleIdx must be an integer LUT index in 0..${LUT_SIZE - 1}, got ${hb.angleIdx}`,
+      });
     }
     if (!isFiniteNonNegativeInt(hb.priority)) {
       errors.push({ path: hbPath + '.priority', message: 'priority must be a finite integer >= 0, got ' + hb.priority });
@@ -82,7 +97,8 @@ function validateMove(move: MoveDef, errors: ValidationError[]): void {
     errors.push({ path: path + '.windows', message: 'move must have at least one frame window' });
     return;
   }
-  move.windows.forEach((w, i) => validateWindow(w, path, i, errors));
+  const seenIds = new Set<number>();
+  move.windows.forEach((w, i) => validateWindow(w, path, i, seenIds, errors));
 }
 
 export function validateCharacter(character: CharacterData): ValidationError[] {
@@ -101,11 +117,17 @@ export function validateCharacter(character: CharacterData): ValidationError[] {
   }
   const seenMoveIds = new Set<number>();
   for (const move of character.moves) {
+    if (!KNOWN_MOVE_IDS.has(move.id)) {
+      errors.push({ path: 'moves[' + move.id + ']', message: 'unknown move id: ' + move.id });
+    }
     if (seenMoveIds.has(move.id)) {
       errors.push({ path: 'moves[' + move.id + ']', message: 'duplicate move id: ' + move.id });
     }
     seenMoveIds.add(move.id);
     validateMove(move, errors);
+  }
+  if (character.moves.length > 0 && !seenMoveIds.has(MoveId.JAB)) {
+    errors.push({ path: 'moves', message: 'character must define a jab move (MoveId.JAB)' });
   }
   return errors;
 }
@@ -210,8 +232,17 @@ export function validateArena(arena: ArenaData): ValidationError[] {
     if (!Number.isInteger(sp.y)) {
       errors.push({ path, message: 'spawn point y must be a finite integer, got ' + sp.y });
     }
-    if (sp.x < arena.blastMinX || sp.x > arena.blastMaxX || sp.y < arena.blastMinY || sp.y > arena.blastMaxY) {
+    const outsideBlastZone =
+      sp.x < arena.blastMinX || sp.x > arena.blastMaxX || sp.y < arena.blastMinY || sp.y > arena.blastMaxY;
+    if (outsideBlastZone) {
       errors.push({ path, message: 'spawn point lies outside the blast zone rectangle' });
+    } else if (
+      Number.isInteger(sp.x) &&
+      Number.isInteger(sp.y) &&
+      arena.platforms.length > 0 &&
+      !arena.platforms.some((p) => p.minX < p.maxX && sp.x >= p.minX && sp.x <= p.maxX && sp.y === p.y)
+    ) {
+      errors.push({ path, message: 'spawn point does not rest on any platform' });
     }
   });
   return errors;
@@ -257,8 +288,11 @@ function validateItemType(item: ItemTypeDef, errors: ValidationError[]): void {
   if (!isFiniteNonNegativeInt(item.knockbackGrowth)) {
     errors.push({ path: path + '.knockbackGrowth', message: 'knockbackGrowth must be a finite integer >= 0, got ' + item.knockbackGrowth });
   }
-  if (!Number.isInteger(item.angleIdx)) {
-    errors.push({ path: path + '.angleIdx', message: 'angleIdx must be an integer LUT index' });
+  if (!isValidAngleIdx(item.angleIdx)) {
+    errors.push({
+      path: path + '.angleIdx',
+      message: `angleIdx must be an integer LUT index in 0..${LUT_SIZE - 1}, got ${item.angleIdx}`,
+    });
   }
   if (item.kind === 'thrown' && !isFinitePositiveInt(item.projectileSpeed)) {
     errors.push({ path: path + '.projectileSpeed', message: 'thrown items need finite integer projectileSpeed > 0, got ' + item.projectileSpeed });
@@ -328,8 +362,11 @@ export function validateHazardConfig(hazard: HazardConfig): ValidationError[] {
   if (!isFiniteNonNegativeInt(hazard.knockbackGrowth)) {
     errors.push({ path: 'knockbackGrowth', message: 'must be a finite integer >= 0, got ' + hazard.knockbackGrowth });
   }
-  if (!Number.isInteger(hazard.angleIdx)) {
-    errors.push({ path: 'angleIdx', message: 'must be an integer LUT index' });
+  if (!isValidAngleIdx(hazard.angleIdx)) {
+    errors.push({
+      path: 'angleIdx',
+      message: `must be an integer LUT index in 0..${LUT_SIZE - 1}, got ${hazard.angleIdx}`,
+    });
   }
   if (!Number.isInteger(hazard.maxLifetimeTicks) || hazard.maxLifetimeTicks < 1) {
     errors.push({ path: 'maxLifetimeTicks', message: 'must be a positive integer' });

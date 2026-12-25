@@ -8,6 +8,7 @@ export interface SessionEndStashDeps {
   pendingSessionEnds: Map<string, PendingSessionEnd>;
   seatKey: (matchId: string, slot: number) => string;
   emitSessionEndOnce: (conn: ClientConn, match: Match) => void;
+  now?: () => number;
 }
 
 /**
@@ -30,6 +31,8 @@ export function stashOrEmitSessionEnd(
     lastReport: conn.lastReport,
     reconnectCount: conn.reconnectCount,
     requeuedAtJoin: conn.requeuedAtJoin,
+    leftAtMs: (deps.now ?? Date.now)(),
+    leftAtTick: conn.match.tick,
   });
 }
 

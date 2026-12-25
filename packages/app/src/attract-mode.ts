@@ -8,7 +8,7 @@
 // or render path. This file is the *only* thing that decides when that
 // demo match runs; main.ts just tells it to start/stop.
 import { Match } from './match.ts';
-import { ALL_CHARACTERS, ALL_ARENAS } from '@bash-fighter/content';
+import { ALL_CHARACTERS, ROTATION_ARENA_IDS } from '@bash-fighter/content';
 import { AudioManager } from '@bash-fighter/audio';
 
 // A small roster, not the full 20-fighter crowd: the demo camera frames
@@ -84,7 +84,7 @@ export class AttractMode {
   }
 
   private pickArenaId(seed: number): string {
-    const ids = ALL_ARENAS.map((a) => a.id);
+    const ids = ROTATION_ARENA_IDS;
     let id = ids[pickArenaIndex(seed, ids.length)] as string;
     // "a different stage" (task requirement) -- avoid repeating the
     // immediately previous arena when there's more than one to choose

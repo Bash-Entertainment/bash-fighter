@@ -17,6 +17,9 @@ export interface SessionEndConnLike {
    *  0 for a seat that never disconnected-and-came-back. */
   reconnectCount: number;
   requeuedAtJoin?: boolean;
+  /** Disconnect-time clock and match tick from PendingSessionEnd (#297). */
+  leftAtMs?: number;
+  leftAtTick?: number;
 }
 
 /** Server-derived "actually playing" figures for one ending session --
@@ -67,8 +70,8 @@ export function computeDerivedPlayMetrics(conn: SessionEndConnLike, match: Match
     return { matchAgeAtLeaveSec: null, activePlayMs: null, spectatingMs: null, leftBeforeFirstElimination: null };
   }
   const matchStartedAtTick = match.getMatchStartedAtTick();
-  const endTick = seat.eliminatedAtTick ?? match.tick;
-  const nowTick = match.tick;
+  const nowTick = conn.leftAtTick ?? match.tick;
+  const endTick = seat.eliminatedAtTick === null ? nowTick : Math.min(seat.eliminatedAtTick, nowTick);
   const matchAgeAtLeaveSec = Number(((nowTick - matchStartedAtTick) / 60).toFixed(1));
   const activeTicks = Math.max(0, endTick - matchStartedAtTick);
   const activePlayMs = Math.round((activeTicks / 60) * 1000);
@@ -106,6 +109,7 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
         ? 'matchEnded'
         : 'disconnected';
     const derived = computeDerivedPlayMetrics(conn, match);
+    const endedAtMs = conn.leftAtMs ?? Date.now();
     const line = {
       ts: new Date().toISOString(),
       matchId: match.id,
@@ -114,7 +118,7 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
       weaponDrop: match.weaponDrop,
       eliminated: seat.eliminated,
       endReason,
-      sessionDurationSec: Number(((Date.now() - seat.joinedAt) / 1000).toFixed(1)),
+      sessionDurationSec: Number(((endedAtMs - seat.joinedAt) / 1000).toFixed(1)),
       // Added 2026-09-23: does a real newcomer ever land a knockout before
       // leaving? Bots were visibly racking up 6-9 KOs a minute around them.
       koCount: match.sim ? match.sim.getFighter(conn.slot).koCount : null,
@@ -130,6 +134,7 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
       // happen once we're past the `if (!seat) return` guard, but kept
       // null-safe like every other optional field in this line.
       attackPresses: seat.attackPresses ?? null,
+      specialPresses: seat.specialPresses ?? null,
       hitsLanded: seat.hitsLanded ?? null,
       damageDealt: seat.damageDealt == null ? null : Math.round(seat.damageDealt / 65536),
       touchActive: profile?.touchActive ?? null,
@@ -145,6 +150,7 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
       devicePixelRatio: report?.devicePixelRatio ?? null,
       requeued: report?.requeued ?? (conn.requeuedAtJoin ? true : null),
       autoContinued: report?.autoContinued ?? null,
+      finishedMatches: report?.finishedMatches ?? null,
       contextLostCount: report?.contextLostCount ?? null,
       renderStalled: report?.renderStalled ?? null,
       // Device-capability tags and frame/network telemetry added

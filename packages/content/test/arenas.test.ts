@@ -8,7 +8,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateArena } from '../src/validate.ts';
-import { ALL_ARENAS, DEFAULT_ARENA_ID, resolveArenaId, isKnownArenaId, pickArenaId } from '../src/arenas.ts';
+import { ALL_ARENAS, ROTATION_ARENA_IDS, DEFAULT_ARENA_ID, resolveArenaId, isKnownArenaId, pickArenaId } from '../src/arenas.ts';
 import { computeCurrentBlastRect } from '../../sim/src/arena-shrink.ts';
 import { resolveMatchSettings } from '../../sim/src/match-settings.ts';
 import * as fx from '../../sim/src/math/fixed.ts';
@@ -110,11 +110,9 @@ describe('Arena registry', () => {
     assert.equal(pickArenaId(-Infinity), DEFAULT_ARENA_ID);
   });
 
-  it('pickArenaId covers every arena over seeds 0..ALL_ARENAS.length-1', () => {
+  it('pickArenaId covers every stage in rotation and never a held one', () => {
     const seen = new Set<string>();
-    for (let s = 0; s < ALL_ARENAS.length; s++) {
-      seen.add(pickArenaId(s));
-    }
-    assert.equal(seen.size, ALL_ARENAS.length);
+    for (let s = 0; s < ALL_ARENAS.length * 6; s++) seen.add(pickArenaId(s));
+    assert.deepEqual([...seen].sort(), [...ROTATION_ARENA_IDS].sort());
   });
 });

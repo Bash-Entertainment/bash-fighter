@@ -20,6 +20,7 @@ import { MoveId, findMove } from '../moves/types.ts';
 import { ItemTypeId } from '../items/types.ts';
 import type { Sim, FighterSnapshot } from '../sim.ts';
 import { MAX_JUMPS } from '../sim.ts';
+import { AirRecovery } from './air-recovery.ts';
 
 export const BotDifficulty = {
   EASY: 0,
@@ -110,6 +111,9 @@ interface DifficultyTuning {
    * see the dated wiki page for the diagnosis (bots never issued
    * down+jump, so drop-through platforms on 3 stages went unused). */
   verticalPursuit: boolean;
+  /** Ticks after a hit's stun before a bot over a pit starts back (see
+   * air-recovery.ts). */
+  recoveryReactionTicks: number;
 }
 
 const TUNING: Record<BotDifficultyValue, DifficultyTuning> = {
@@ -135,6 +139,7 @@ const TUNING: Record<BotDifficultyValue, DifficultyTuning> = {
     pursuitHesitationPerMille: 550,
     pursuitLeadTicks: 0,
     verticalPursuit: false,
+    recoveryReactionTicks: 12, // 200ms
   },
   [BotDifficulty.MEDIUM]: {
     reactionTicks: 14, // ~230ms
@@ -150,6 +155,7 @@ const TUNING: Record<BotDifficultyValue, DifficultyTuning> = {
     pursuitHesitationPerMille: 60,
     pursuitLeadTicks: 0,
     verticalPursuit: true,
+    recoveryReactionTicks: 6,
   },
   [BotDifficulty.HARD]: {
     reactionTicks: 6, // 100ms
@@ -165,6 +171,7 @@ const TUNING: Record<BotDifficultyValue, DifficultyTuning> = {
     pursuitHesitationPerMille: 10,
     pursuitLeadTicks: 10,
     verticalPursuit: true,
+    recoveryReactionTicks: 6,
   },
 };
 
@@ -373,6 +380,7 @@ export class BotController {
   readonly fighterIndex: number;
   readonly difficulty: BotDifficultyValue;
   private rng: RngState;
+  private readonly recovery: AirRecovery;
   private decisionCooldown = 0;
   private cached: InputFrame = makeInputFrame();
   /** Sticky target index (-1 = none yet). Kept across decisions so bots
@@ -413,6 +421,7 @@ export class BotController {
     this.difficulty = difficulty;
     this.rng = seedRng(seed);
     this.protectedIndices = protectedIndices ?? EMPTY_SET;
+    this.recovery = new AirRecovery(TUNING[difficulty].recoveryReactionTicks);
   }
 
   private rollPerMille(): number {
@@ -435,6 +444,12 @@ export class BotController {
     if (self.eliminated) {
       return makeInputFrame();
     }
+    const chosen = this.chooseInput(sim, self);
+    const target = this.targetIndex >= 0 ? sim.getFighter(this.targetIndex) : null;
+    return this.recovery.apply(self, chosen, target, sim.getArena().platforms);
+  }
+
+  private chooseInput(sim: Sim, self: FighterSnapshot): InputFrame {
     if (this.decisionCooldown > 0) {
       this.decisionCooldown -= 1;
       // Re-check the attack trigger every tick, not just on the bot's

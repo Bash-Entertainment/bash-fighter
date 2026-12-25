@@ -2,7 +2,7 @@
 // or spectating it. Matches are fully isolated: no shared mutable state
 // between matches, no global game instance.
 import { randomBytes } from 'node:crypto';
-import { Sim, rookieScaleForMatchesPlayed, BUTTON_ATTACK, ONLINE_INTRO_FREEZE_TICKS, ONLINE_WEAPON_UNTIL_TICK, ONLINE_WEAPON_REFILL_TICKS, ONLINE_ITEM_SPAWN_INTERVAL_TICKS, type InputFrame, type MatchSettings, type WinCondition } from '@bash-fighter/sim/src/index.ts';
+import { Sim, rookieScaleForMatchesPlayed, BUTTON_ATTACK, BUTTON_SPECIAL, ONLINE_INTRO_FREEZE_TICKS, ONLINE_WEAPON_UNTIL_TICK, ONLINE_WEAPON_REFILL_TICKS, ONLINE_ITEM_SPAWN_INTERVAL_TICKS, type InputFrame, type MatchSettings, type WinCondition } from '@bash-fighter/sim/src/index.ts';
 import { newSeatTrace, observeTick, sampleSecond, type SeatTrace } from './session-trace.ts';
 import { BotController, BotDifficulty, deriveBotSeed, type BotDifficultyValue } from '@bash-fighter/sim/src/ai/bot.ts';
 import { createMatchSim, resolveCharacterId, DEFAULT_CHARACTER_ID, pickArenaId, pickFirstMatchArenaId, isKnownArenaId } from '@bash-fighter/content/src/index.ts';
@@ -146,6 +146,9 @@ export interface Seat {
    *  button held, used only to detect the next rising edge for
    *  attackPresses above. Not meaningful on its own. */
   attackHeldLast: boolean;
+  /** Same two fields for the special button. */
+  specialPresses: number;
+  specialHeldLast: boolean;
   /** Hits this seat's fighter landed on another fighter, and total %
    *  damage dealt doing so -- derived every tick in tickOnce by watching
    *  each *victim's* percent rise alongside their lastAttacker snapshot
@@ -489,6 +492,8 @@ export class Match {
       inputs: new InputQueue(),
       attackPresses: 0,
       attackHeldLast: false,
+      specialPresses: 0,
+      specialHeldLast: false,
       hitsLanded: 0,
       damageDealt: 0,
       trace: newSeatTrace(),
@@ -600,6 +605,9 @@ export class Match {
     const attackHeldNow = (input.buttons & BUTTON_ATTACK) !== 0;
     if (attackHeldNow && !seat.attackHeldLast) seat.attackPresses++;
     seat.attackHeldLast = attackHeldNow;
+    const specialHeldNow = (input.buttons & BUTTON_SPECIAL) !== 0;
+    if (specialHeldNow && !seat.specialHeldLast) seat.specialPresses++;
+    seat.specialHeldLast = specialHeldNow;
     if (input.buttons !== 0 || input.stickX !== 0 || input.stickY !== 0) seat.trace.hadInput = true;
     seat.inputs.push(input, tick);
   }

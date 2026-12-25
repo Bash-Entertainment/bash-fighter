@@ -29,7 +29,7 @@ export const THE_ROOFTOPS_ARENA: ArenaData = {
   blastMaxY: fx.fromInt(420),
   // Twenty fighters start across the three low roofs. The outer slots
   // remain well inside the tick-0 live boundary; human indices 0/1 start
-  // on the inner side of the left roof, away from the stage edge.
+  // 40 and 60 units from the outer edge of the left roof.
   spawnPoints: [
     ...Array.from({ length: 8 }, (_, i) => ({
       x: fx.fromInt(-340 + i * 20),
