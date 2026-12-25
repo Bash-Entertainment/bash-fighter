@@ -1,4 +1,5 @@
 import type { AudioManager } from '@bash-fighter/audio';
+import { addIcon } from './button-icons.ts';
 
 /** Every fixed top-right overlay control (sound, and later the in-match
  * Controls/Moves buttons) lives in this one flex row instead of each
@@ -17,6 +18,7 @@ export function mountTopRightControls(parent: HTMLElement, audio: AudioManager):
   muteButton.className = 'mute-btn';
   function refreshMuteLabel(): void {
     muteButton.textContent = audio.isMuted ? 'Sound off' : 'Sound on';
+    addIcon(muteButton, audio.isMuted ? 'soundOff' : 'soundOn');
     muteButton.dataset.muted = String(audio.isMuted);
   }
   refreshMuteLabel();
@@ -50,8 +52,9 @@ export class InMatchButtons {
     // measured non-overlap proof at 1280x720 and 390px.
     const inMatchFeedbackButton = document.createElement('button');
     inMatchFeedbackButton.id = 'in-match-feedback-btn';
-    inMatchFeedbackButton.className = 'in-match-moves-btn feedback-link-btn hidden';
+    inMatchFeedbackButton.className = 'in-match-moves-btn hidden';
     inMatchFeedbackButton.textContent = 'Feedback';
+    addIcon(inMatchFeedbackButton, 'feedback');
     inMatchFeedbackButton.addEventListener('click', actions.openFeedback);
     topRightControls.appendChild(inMatchFeedbackButton);
 
@@ -61,6 +64,7 @@ export class InMatchButtons {
     // On a touch device the (C)/(M) hints name keys the player has no way
     // to press, so the label is just noise taking up scarce width.
     inMatchSettingsButton.textContent = touchCapable ? 'Controls' : 'Controls (C)';
+    addIcon(inMatchSettingsButton, 'controls');
     inMatchSettingsButton.addEventListener('click', actions.openSettings);
     topRightControls.appendChild(inMatchSettingsButton);
 
@@ -68,6 +72,7 @@ export class InMatchButtons {
     inMatchMovesButton.id = 'in-match-moves-btn';
     inMatchMovesButton.className = 'in-match-moves-btn hidden';
     inMatchMovesButton.textContent = touchCapable ? 'Moves' : 'Moves (M)';
+    addIcon(inMatchMovesButton, 'moves');
     inMatchMovesButton.addEventListener('click', actions.openMoves);
     topRightControls.appendChild(inMatchMovesButton);
 

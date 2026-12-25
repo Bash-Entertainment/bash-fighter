@@ -3,7 +3,7 @@
 // so the actual logic -- clock formatting, standings ordering, placement --
 // has regression coverage without needing a browser.
 import type { MatchSettings } from '@bash-fighter/sim';
-import { HUD_FOCUS_THRESHOLD, ordinal } from './ui/hud-text.ts';
+import { ordinal } from './ui/hud-text.ts';
 
 /** True when the match is running the timed, respawn, highest-KO-count
  * mode -- the one condition every Timed-Brawl-only client affordance
@@ -25,7 +25,7 @@ export function ticksRemaining(currentTick: number, settings: Pick<MatchSettings
 
 /** "M:SS" clock text from a tick count at 60Hz. Always two digits of
  * seconds (e.g. "1:05", not "1:5") so the width never jitters as seconds
- * roll over, which would be distracting in a HUD sidebar refreshed every
+ * roll over, which would be distracting in a HUD refreshed every
  * frame. */
 export function formatClock(ticks: number, ticksPerSecond = 60): string {
   const totalSeconds = Math.ceil(Math.max(0, ticks) / ticksPerSecond);
@@ -105,8 +105,7 @@ export interface KoStandingInfo {
   leaderKo: number;
 }
 
-/** The three numbers the live HUD standing needs (see
- * koStandingLineText in hud-text.ts) -- the local player's own count,
+/** The three numbers the live HUD standing needs -- the local player's own count,
  * own rank, and the current leader's count -- or null if localSlot
  * isn't in scores (shouldn't happen for a real match, but this is fed
  * straight to the UI so it must degrade rather than throw). */
@@ -147,6 +146,8 @@ export function tiedHeadline(
   return `Time out — ${label(leaders[0]!.slot)} and ${leaders.length - 1} others tied`;
 }
 
+const SHOW_ALL_STANDINGS_UP_TO = 8;
+
 /** End-screen rows: the top `top` standings plus the local player's own
  *  row when they finished below that, so 20 rows never bury "you". */
 export function focusStandings(
@@ -154,7 +155,7 @@ export function focusStandings(
   localSlot: number | undefined | null,
   top = 5,
 ): TimedBrawlStanding[] {
-  if (standings.length <= HUD_FOCUS_THRESHOLD) return [...standings];
+  if (standings.length <= SHOW_ALL_STANDINGS_UP_TO) return [...standings];
   const rows = standings.slice(0, top);
   const own = standings.find((s) => s.slot === localSlot);
   if (own && !rows.includes(own)) rows.push(own);

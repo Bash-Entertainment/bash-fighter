@@ -9,11 +9,6 @@
   --danger: #d7593f;
   --font-ui: 'Inter', 'Segoe UI', system-ui, sans-serif;
   --font-mono: 'Iosevka', 'JetBrains Mono', ui-monospace, monospace;
-  /* Width of the reserved 20-fighter HUD sidebar. Read by both #hud and
-     #canvas-root below so the world never renders behind it -- see the
-     #hud:has(.hud-list.dense) rule for why this needs to be a shared
-     variable rather than two hand-matched numbers. */
-  --hud-sidebar-width: 200px;
 }
 
 * {
@@ -51,27 +46,6 @@ html, body {
   inset: 0;
   /* Two thumbs on the stage are play, not a pinch. */
   touch-action: none;
-}
-
-/* Reserve the dense HUD's sidebar width so the game world is never
-   rendered underneath it -- pixi's `resizeTo: canvas-root` picks up the
-   resulting smaller box automatically, so the camera frames only the
-   space actually visible to the player. */
-#app:has(.hud-list.dense) #canvas-root {
-  left: var(--hud-sidebar-width);
-}
-
-/* The dense HUD sidebar reserves the full left edge top-to-bottom
-   (see #hud:has() below), which collides head-on with the touch
-   movement stick's fixed bottom-left position -- on any touch device
-   in a real (3+ fighter) match the stick used to sit directly on top
-   of the leaderboard's bottom rows. Shift the stick clear of the
-   sidebar rather than shrinking the sidebar's height, so the
-   leaderboard keeps its space and the stick keeps its reachable
-   bottom-corner position, just moved right of the reserved column.
-   Found in the mobile touch-quality pass, 2026-09-10. */
-#app:has(.hud-list.dense) .touch-stick-base {
-  left: calc(var(--hud-sidebar-width) + 20px);
 }
 
 .screen {
@@ -929,36 +903,17 @@ html, body {
   max-width: calc(100vw - 32px);
 }
 
-.in-match-moves-btn {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-dim);
-  background: rgba(20, 23, 27, 0.85);
-  border: 1px solid #2c3037;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-
-.in-match-moves-btn:hover {
-  color: var(--ink);
-}
-
-.in-match-moves-btn.hidden {
-  display: none;
-}
-
 /* Brief controls reminder at match start -- packages/app/src/ui/controls-hint.ts. */
 .controls-hint {
   position: fixed;
   bottom: 28px;
   left: 50%;
   transform: translateX(-50%);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  color: var(--ink-dim);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
   background: rgba(20, 23, 27, 0.85);
-  border: 1px solid #2c3037;
   padding: 10px 18px;
   z-index: 30;
   opacity: 1;
@@ -967,10 +922,10 @@ html, body {
 }
 
 /* On a phone the touch buttons own the bottom of the screen, so the hint
-   sits under the heading instead. */
+   sits under the clock, standings and rules line instead. */
 .controls-hint.touch {
   bottom: auto;
-  top: 62px;
+  top: 190px;
   max-width: 78vw;
   text-align: center;
 }
@@ -980,11 +935,8 @@ html, body {
 }
 
 .controls-hint.urgent {
-  font-family: var(--font-ui);
   font-size: 16px;
-  font-weight: 600;
-  color: var(--ink);
-  border-color: var(--accent);
+  border: 1px solid var(--accent);
   border-left-width: 3px;
   background: #14171bf2;
   bottom: 84px;
@@ -1013,6 +965,15 @@ html, body {
   right: 12px;
   transform: none;
   max-width: 70vw;
+}
+
+/* A phone held sideways: both prompts would cover the fighters any lower. */
+@media (max-height: 500px) {
+  .controls-hint.touch,
+  .controls-hint.touch.urgent {
+    top: 100px;
+    bottom: auto;
+  }
 }
 
 .btn-secondary:hover {
@@ -1062,199 +1023,6 @@ html, body {
   color: var(--ink-dim);
 }
 
-#hud {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 18px 22px;
-  z-index: 5;
-  pointer-events: none;
-  font-family: var(--font-ui);
-}
-
-/* Dense mode (>2 fighters, i.e. every real match) gets a genuinely
-   reserved sidebar rather than an overlay: solid background, pinned to
-   the full height of the screen, and #canvas-root is pushed over to
-   match (see the :has() rule below) so the world is never drawn behind
-   it. A translucent panel over the play area still hides whatever
-   fighter is under it -- reserving real space is the only fix that
-   survives a fighter actually walking there. */
-#hud:has(.hud-list.dense) {
-  top: 0;
-  bottom: 0;
-  left: 0;
-  right: auto;
-  width: var(--hud-sidebar-width);
-  background: var(--panel);
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
-  padding: 16px 14px;
-  pointer-events: auto;
-}
-
-#hud.hidden {
-  display: none;
-}
-
-.hud-list {
-  display: flex;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-/* Compact list mode kicks in once there are more fighters than fit as
-   two big readouts — same markup, different density. */
-.hud-list.compact .hud-card {
-  min-width: 92px;
-  padding: 8px 10px;
-}
-
-/* Dense mode: up to 20 fighters. A wide flowing row of compact cards
-   would wrap into several rows and cover the stage, so dense mode is a
-   grid filling the reserved sidebar's width, using every bit of the
-   sidebar's vertical space (flex: 1 in a full-height sidebar) before
-   ever falling back to internal scrolling -- see the #hud:has() rule
-   above for why the sidebar has real height to give it in the first
-   place. */
-.hud-list.dense {
-  /* Sized to its own content (a 2-column, 10-row grid of 20 compact
-     cards is a fixed, known height), not flex: 1 -- the chip grid used
-     to claim the sidebar's full height and then sit there mostly empty
-     below row 10, which is the dead space the match-status block below
-     now uses. flex-shrink: 0 keeps it from being squeezed if the
-     viewport is unusually short; overflow-y still catches the
-     pathological case (very long names wrapping, a future larger
-     roster) without the sidebar ever pushing the canvas over. */
-  flex: 0 1 auto;
-  min-height: 0;
-  max-height: 55%;
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
-  grid-auto-rows: min-content;
-  overflow-y: auto;
-  gap: 4px;
-  align-content: start;
-}
-
-/* Name-and-percent-on-one-line dense card (Player Names 2026-09-11
-   follow-up): the four fields used to stack name/pct/stocks as three
-   separate text lines under the slot number, which made each card tall
-   enough that a full 20-entry, 2-column list no longer fit a 720px-tall
-   viewport -- entry #19/#20 were cut off or covered by the net-status
-   chip. A 2-row grid (slot+name+pct on row 1, stocks on row 2) is far
-   shorter per card, and font sizes below are picked to fit that single
-   line at the sidebar's narrowest real width (128px, see the 700px
-   media query) as well as the 200px desktop width. */
-.hud-list.dense .hud-card {
-  min-width: 0;
-  width: 100%;
-  padding: 3px 6px;
-  border-left-width: 2px;
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  grid-template-rows: auto auto;
-  column-gap: 4px;
-  align-items: baseline;
-}
-
-.hud-list.dense .hud-card .slot-num {
-  grid-column: 1;
-  grid-row: 1;
-  font-size: 8px;
-}
-
-.hud-list.dense .hud-card .fighter-name {
-  grid-column: 2;
-  grid-row: 1;
-  min-width: 0;
-  font-size: 8px;
-}
-
-.hud-list.dense .hud-card .pct {
-  grid-column: 3;
-  grid-row: 1;
-  font-size: 11px;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.hud-list.dense .hud-card .stocks {
-  grid-column: 1 / 4;
-  grid-row: 2;
-  margin-top: 1px;
-  font-size: 8px;
-}
-
-/* Found in the phone-width pass, 2026-09-12: the local player's "YOU"
-   badge (.hud-card.is-you::before, an absolutely positioned overlay
-   meant for the roomier non-dense card) sits top:2px/right:6px -- inside
-   a dense card that is a single ~14px-tall row, that lands directly on
-   top of the percent readout, rendering as something like "Y9%" with
-   both the tag and the fighter's actual damage unreadable. The dense
-   card has its own two-row grid already, so give "YOU" a real cell in
-   that grid (the end of the stocks row, which has room) instead of an
-   overlay, rather than trying to nudge an absolute position that will
-   only go back to colliding the next time column widths change. */
-.hud-list.dense .hud-card.is-you::before {
-  content: none;
-}
-
-.hud-list.dense .hud-card.is-you .stocks {
-  display: flex;
-  justify-content: space-between;
-}
-
-.hud-list.dense .hud-card.is-you .stocks::after {
-  content: 'YOU';
-  color: var(--ink);
-  letter-spacing: 0.1em;
-}
-
-.hud-card {
-  background: rgba(20, 23, 27, 0.85);
-  border-left: 3px solid var(--ink-dim);
-  padding: 10px 16px;
-  min-width: 140px;
-}
-
-.hud-card .slot-num {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--ink-dim);
-  letter-spacing: 0.04em;
-}
-
-/* Truncates with an ellipsis rather than wrapping -- MAX_NAME_LENGTH (16
-   chars) already keeps a name from being absurd, but a card at dense
-   density is only ~80px wide and must not grow to fit one. */
-.hud-card .fighter-name {
-  font-size: 11px;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.hud-card .pct {
-  font-family: var(--font-mono);
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.hud-card .stocks {
-  margin-top: 6px;
-  font-size: 13px;
-  letter-spacing: 0.12em;
-  color: var(--ink-dim);
-}
-
 #win-screen .winner-name {
   font-size: 15px;
 }
@@ -1286,8 +1054,7 @@ html, body {
   align-items: center;
 }
 
-/* Two columns of up to 10 rows each, same convention as the HUD sidebar
-   (packages/app/src/ui/hud.ts's own two-column card grid) -- all 20
+/* Two columns of up to 10 rows each -- all 20
    fighters always fit on screen at once with no scrolling, so the local
    player's row (marked with the same amber outline the HUD/other
    overlays use for "you") is never one scroll away from view. Falls back
@@ -1362,76 +1129,6 @@ html, body {
   vertical-align: middle;
 }
 
-.debug-hint {
-  position: absolute;
-  bottom: 12px;
-  right: 16px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-dim);
-  z-index: 5;
-}
-
-/* Same look as the Feedback/Controls/Moves buttons beside it, so the
-   top-right row reads as one menu rather than a mix of styles. */
-.mute-btn {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-dim);
-  background: rgba(20, 23, 27, 0.85);
-  border: 1px solid #2c3037;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-
-.mute-btn:hover {
-  color: var(--ink);
-}
-
-.mute-btn[data-muted='true'] {
-  opacity: 0.6;
-}
-
-.survivors-line {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--ink-dim);
-  margin-bottom: 8px;
-  letter-spacing: 0.04em;
-}
-
-/* Timed Brawl countdown clock (packages/app/src/ui/hud.ts). Amber like
-   every other primary/attention readout in the design language, sized
-   above the survivors-line text so it reads at a glance among 20 fighter
-   cards. */
-.hud-clock-line {
-  font-family: var(--font-mono);
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--accent-strong);
-  margin-bottom: 10px;
-  letter-spacing: 0.03em;
-}
-
-/* One-off trail goal for a player with no finished match (ui/hud.ts). */
-.hud-trail-hint {
-  font-size: 12px;
-  line-height: 1.3;
-  max-width: 48ch;
-  color: var(--ink);
-  border-left: 2px solid var(--accent);
-  padding: 2px 0 2px 7px;
-  margin-bottom: 8px;
-}
-
-/* Below this width the top-centre rating prompts reach the hint: one at a time. */
-@media (max-width: 1020px) {
-  body:has(.exit-intent, .elim-rating) .hud-trail-hint {
-    visibility: hidden;
-  }
-}
-
 /* Trail progress on the end screens; empty when there is nothing to say. */
 .trail-line {
   font-family: var(--font-ui);
@@ -1443,126 +1140,6 @@ html, body {
 
 .trail-line:empty {
   display: none;
-}
-
-/* Match-status block: the space below the chip grid, previously dead
-   (see wiki "Camera Framing" -era layout notes) -- now a compact,
-   always-derived-from-existing-state readout: mode + win condition,
-   a clock (remaining for Timed Brawl, elapsed otherwise), and a short
-   elimination feed. flex: 1 takes exactly the space the chip grid gives
-   up; bottom padding keeps it clear of the fixed #net-status chip
-   (bottom: 14px, see #net-status below), same convention the chip grid
-   already used. */
-.match-status {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  margin-top: 10px;
-  padding-top: 10px;
-  padding-bottom: 44px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  overflow: hidden;
-}
-
-.match-status-mode {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  /* Was --ink-dim (#8a8f98): legible but flat against the panel next to
-     the bright per-fighter chip colours above it. Full --ink reads
-     clearly without competing -- it's plain text, not a warning/action,
-     so amber stays reserved as the design language requires. */
-  color: var(--ink);
-  letter-spacing: 0.02em;
-  max-height: 8em;
-  overflow: hidden;
-  transition: opacity 0.6s ease, max-height 0.6s ease 0.6s;
-}
-
-.match-status-mode.faded {
-  opacity: 0;
-  max-height: 0;
-}
-
-.match-status-clock {
-  font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--accent-strong);
-  margin-top: 4px;
-  letter-spacing: 0.02em;
-}
-
-/* Live Timed Brawl knockout standing (2026-09-19): small and quiet on
-   purpose, sits between the clock and the elimination feed -- it must
-   not compete with the damage sidebar's chip grid or the world-space
-   damage badges for attention, just answer "am I winning" at a glance. */
-.match-status-ko {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--ink-dim);
-  margin-top: 4px;
-  letter-spacing: 0.01em;
-}
-
-.elimination-feed {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  overflow: hidden;
-}
-
-.elimination-feed-line {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  /* Was --ink-dim for every line, which read as too faint against the
-     panel to actually notice a death happening. Full --ink by default;
-     the small hierarchy cue below dims only the older lines instead of
-     the whole feed. */
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Most recent elimination (top of the now-correctly-ordered feed, see
-   sortFeedEntriesNewestFirst in hud-text.ts) stays full brightness; each
-   older line dims slightly so the eye lands on what just happened
-   without the whole block competing with the per-fighter chip colours
-   above it. Still plain --ink-dim, not amber/red -- those stay reserved
-   for warning/action and danger. */
-.elimination-feed-line:not(:first-child) {
-  color: var(--ink-dim);
-}
-
-.hud-card.eliminated {
-  opacity: 0.45;
-  border-left-color: #3a3d42 !important;
-}
-
-.hud-card.eliminated .pct {
-  color: var(--ink-dim) !important;
-}
-
-/* The local player's own HUD card: a solid border (not just the left
-   accent strip) plus a small "YOU" tag, so it stays findable by scanning
-   card *shape* even in a dense 20-card grid, not colour alone. */
-.hud-card.is-you {
-  border: 1px solid var(--ink);
-  background: rgba(232, 230, 223, 0.08);
-  position: relative;
-}
-
-.hud-card.is-you::before {
-  content: 'YOU';
-  position: absolute;
-  top: 2px;
-  right: 6px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  letter-spacing: 0.1em;
-  color: var(--ink);
 }
 
 .spectator-banner {
@@ -1626,11 +1203,6 @@ body.end-screen-open #net-mode-line {
 #net-status[data-state='disconnected'] {
   color: #ff8a8a;
   border-color: rgba(255, 100, 100, 0.35);
-}
-
-#net-status[data-state='in-match'] {
-  color: #9be89b;
-  border-color: rgba(120, 220, 120, 0.3);
 }
 
 #net-status[data-state='reconnecting'] {
@@ -2114,12 +1686,6 @@ body.end-screen-open #net-mode-line {
     padding-top: 56px;
   }
 
-  #hud {
-    max-width: 55vw;
-    padding: 10px 12px;
-    font-size: 11px;
-  }
-
   /* Timed Brawl end screen at phone width: one column (two would be
      too narrow to read a name plus a score), and a shorter max-height
      so the Play again button never gets pushed below the fold on a
@@ -2130,43 +1696,6 @@ body.end-screen-open #net-mode-line {
     grid-template-rows: none;
     width: 100%;
     max-height: 52vh;
-  }
-
-  /* Narrower reserved sidebar on phone/tablet widths -- still real
-     space, not an overlay, so it composes with the #hud:has()/
-     #canvas-root rules above unchanged. */
-  :root {
-    --hud-sidebar-width: 128px;
-  }
-
-  .hud-list.compact .hud-card {
-    min-width: 62px;
-    padding: 4px 6px;
-  }
-
-  .hud-list.compact .hud-card .pct {
-    font-size: 18px;
-  }
-
-  /* At 128px sidebar width, two columns leave ~55px per card -- not
-     enough room for "#20 CPU Kestrel 100%" on one line. Drop to a
-     single column so the full row width is available for name+percent;
-     the list still scrolls (overflow-y: auto, unchanged) if 20 single
-     rows exceed the viewport height. */
-  .hud-list.dense {
-    grid-template-columns: 1fr;
-  }
-
-  .hud-list.dense .hud-card {
-    padding: 3px 6px;
-  }
-
-  .hud-list.dense .hud-card .fighter-name {
-    font-size: 10px;
-  }
-
-  .hud-list.dense .hud-card .pct {
-    font-size: 12px;
   }
 
   .touch-stick-base {
@@ -2209,46 +1738,8 @@ body.end-screen-open #net-mode-line {
     padding: 20px;
   }
 
-  /* At the 128px phone sidebar, the single-column dense list (see
-     .hud-list.dense above) runs to 20 full rows and can use most of the
-     available height itself -- give the match-status block smaller
-     type and a shorter feed so mode/clock stay legible in whatever
-     space is left, rather than clipping silently. */
-  .match-status {
-    padding-bottom: 40px;
-  }
-
-  .match-status-mode {
-    font-size: 9px;
-  }
-
-  .match-status-clock {
-    font-size: 14px;
-  }
-
-  .elimination-feed-line {
-    font-size: 9px;
-  }
-
-  .elimination-feed-line:nth-child(n+3) {
-    display: none;
-  }
 }
 
-
-/* Landscape phones (~390-430px tall): the 20-card list took 55% of the
-   sidebar, so the clipped match-status block pushed "N KOs · Nth of 20"
-   under the fixed #net-status chip. A shorter (still scrollable) list and
-   smaller rules text keep the player's own standing visible. */
-@media (max-height: 500px) {
-  .hud-list.dense {
-    max-height: 40%;
-  }
-
-  .match-status-mode {
-    font-size: 9px;
-  }
-}
 
 /* Replay viewer (issue #3) */
 #replay-picker-back-btn {
@@ -2323,9 +1814,7 @@ body.end-screen-open #net-mode-line {
 .spectate-chip {
   position: fixed;
   right: 16px;
-  /* Clears the .debug-hint line (bottom: 12px, ~14px tall): found by
-     playing production, where the chip landed exactly on top of it. */
-  bottom: 38px;
+  bottom: 16px;
   z-index: 40;
 }
 
@@ -2576,83 +2065,9 @@ body.end-screen-open #net-mode-line {
   .match-intro-card { animation: none; }
 }
 
-/* ---- Phone widths: the world gets the screen -----------------------
-   2026-09-19. Three real non-QA touch sessions recorded 21-72s of match
-   time with literally zero input, so I measured the layout at the canvas
-   sizes those sessions reported (down to 256 CSS px wide) by loading
-   production inside a 256x493 iframe. Two defects, both fatal on a small
-   phone:
-
-   1. The dense HUD reserves a 128px column at <=700px. At 256px that is
-      half the screen handed to a 20-row leaderboard, leaving the game
-      128px wide.
-   2. Because the movement stick is shifted clear of that reserved column
-      (left: sidebar + 20px), at narrow widths it lands directly on top of
-      the Jump/Special/Attack buttons -- every drag to move also covered
-      the attack buttons, which is exactly what "zero input, felt buggy"
-      looks like from the outside.
-
-   The reserved column was the right call on a desktop (see the
-   #hud:has() rule above: an overlay hides whoever walks under it), but on
-   a phone the leaderboard is redundant -- each fighter already carries a
-   name+damage badge over its head, and the local player has the big
-   damage readout. So on phone widths the dense list goes away, the HUD
-   becomes a small non-interactive status overlay, the canvas takes the
-   full width, and the stick returns to the bottom-left corner. */
+/* ---- Phone widths ---------------------------------------------------
+   Measured down to 256 CSS px wide, a width real touch sessions reported. */
 @media (max-width: 480px) {
-  #app:has(.hud-list.dense) #canvas-root {
-    left: 0;
-  }
-
-  #app:has(.hud-list.dense) .touch-stick-base {
-    left: max(20px, env(safe-area-inset-left));
-  }
-
-  /* #top-right-controls wraps onto two rows at this width, and with the
-     reserved column gone the HUD status block sits directly under it, so
-     the status text has to start below the wrapped rows. */
-  #hud,
-  #hud:has(.hud-list.dense) {
-    top: 80px;
-    bottom: auto;
-    max-height: 40vh;
-    overflow: hidden;
-    width: auto;
-    max-width: 62vw;
-    background: transparent;
-    border-right: 0;
-    padding: 10px 12px;
-    pointer-events: none;
-  }
-
-  .hud-list,
-  .hud-list.dense {
-    display: none;
-  }
-
-  /* Without the reserved column the status text sits straight on the
-     arena, where it tangled with the fighters' own damage badges. A quiet
-     backdrop behind just the text keeps both readable, and the feed is
-     clamped to two lines so it cannot grow over the match. */
-  #hud .survivors-line,
-  #hud:has(.hud-list.dense) .survivors-line,
-  #hud .hud-clock-line,
-  #hud:has(.hud-list.dense) .hud-clock-line,
-  #hud .hud-trail-hint,
-  #hud .match-status,
-  #hud:has(.hud-list.dense) .match-status {
-    background: rgba(11, 13, 16, 0.74);
-    border-radius: 4px;
-    padding: 4px 7px;
-    width: fit-content;
-  }
-
-  #hud .elimination-feed,
-  #hud:has(.hud-list.dense) .elimination-feed {
-    max-height: 2.6em;
-    overflow: hidden;
-  }
-
   /* At 256px the 32px win headline ran off both edges of the screen and
      the body copy sat hard against x=0. */
   .win-headline {
@@ -2665,8 +2080,7 @@ body.end-screen-open #net-mode-line {
     padding-right: 14px;
   }
 
-  /* The "You are X" card sat over the rules box in the HUD for its 2.6s;
-     drop it below the status block. */
+  /* The "You are X" card starts below the HUD column at the top left. */
   .match-intro {
     top: 30%;
   }
@@ -3006,17 +2420,4 @@ body.end-screen-open #net-mode-line {
 .quick-rating-send {
   min-height: 48px; padding: 0 16px; background: var(--accent); color: var(--bg);
   border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer;
-}
-
-/* A phone held sideways has no room for a row of fighter cards: with the 8
-   fighters of a first match they covered most of the arena, and the status
-   text sat under the stick. Every fighter already wears a damage badge. */
-@media (max-height: 500px) {
-  #hud:not(:has(.hud-list.dense)) .hud-list {
-    display: none;
-  }
-
-  #hud:not(:has(.hud-list.dense)) .match-status {
-    max-width: 210px;
-  }
 }

@@ -80,11 +80,11 @@ test('submit posts to /api/feedback and surfaces both success and failure plainl
 test('start screen and in-match HUD both get a Feedback entry point, and it is a plain unobtrusive control', () => {
   assert.match(titleMenu, /feedbackButton\.textContent = 'Feedback'/);
   assert.match(titleMenu, /feedbackButton\.className = 'btn btn-plain'/);
-  assert.match(topRight, /inMatchFeedbackButton\.className = 'in-match-moves-btn feedback-link-btn hidden'/);
+  assert.match(topRight, /inMatchFeedbackButton\.className = 'in-match-moves-btn hidden'/);
   assert.match(topRight, /inMatchFeedbackButton\.textContent = 'Feedback'/);
 });
 
-test('the in-match Feedback button follows the same show/hide lifecycle as Controls/Moves, avoiding overlap with debug-hint/spectate-chip by staying out of their corner entirely', () => {
+test('the in-match Feedback button follows the same show/hide lifecycle as Controls/Moves, avoiding overlap with the spectate chip by staying out of their corner entirely', () => {
   const hideBlocks = topRight.match(/this\.inMatchMovesButton\.classList\.add\('hidden'\);\n\s*this\.inMatchSettingsButton\.classList\.add\('hidden'\);\n\s*this\.inMatchFeedbackButton\.classList\.add\('hidden'\);/g);
   const showBlocks = topRight.match(/this\.inMatchMovesButton\.classList\.remove\('hidden'\);\n\s*this\.inMatchSettingsButton\.classList\.remove\('hidden'\);\n\s*this\.inMatchFeedbackButton\.classList\.remove\('hidden'\);/g);
   assert.ok(hideBlocks && hideBlocks.length >= 1);
