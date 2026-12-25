@@ -1133,3 +1133,11 @@ without smoothing. Measured 2026-12-10: zero corrections at 0 ms latency (the
 predicted and server sims agree); with latency, corrections come from
 unpredicted hits and jitter-induced input repeats/folds in
 `server/src/input-queue.ts`, not from free movement on a steady link.
+
+## Trail unlocks
+
+`finishedMatches` on `[sessionEnd]` and the stats store is the number of
+online matches this browser had finished when the session's match started
+(reached the end screen, having given input; counted in localStorage for the
+cosmetic trails, `packages/app/src/trail-unlocks.ts`). `null` for older
+clients and when storage is unavailable.

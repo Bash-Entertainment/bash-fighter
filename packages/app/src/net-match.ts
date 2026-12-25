@@ -39,6 +39,8 @@ import { reconcilePrediction } from './prediction-replay.ts';
 import { PredictionSmoother, lifeChanged, type FighterLife } from './prediction-smoothing.ts';
 import { PredictionCorrectionTracker, InputAckRttTracker } from './prediction-telemetry.ts';
 import { getMatchesPlayed, recordMatchPlayed } from './matches-played.ts';
+import { safeLocalStorage } from './personal-best.ts';
+import { readFinished } from './trail-unlocks.ts';
 import { loadResumeToken, saveResumeToken } from './net/resume-token.ts';
 import { lerp, snapshotToRenderFighter } from './net/snapshot-to-render.ts';
 
@@ -305,11 +307,20 @@ export class NetMatch {
   // resumed/second match starts a fresh reading rather than carrying over
   // the previous one.
   private inputActivity = new InputActivityTracker();
+  // Unlike inputActivity, survives a resume into the same match.
+  private gaveInput = false;
+  private inputMatchKey = '';
+  private finishedAtStart: number | null = null;
 
   /** Ticks of non-neutral local input this match; 0 means the player never touched a control. */
   /** True while this client is a live, not-yet-eliminated player in a running match. */
   isPlayingLive(): boolean {
     return this.matchStarted && !this.spectating && this.mySlot >= 0 && !this.over;
+  }
+
+  /** True once the player has touched a control in this match, reconnects included. */
+  hasGivenInput(): boolean {
+    return this.gaveInput;
   }
 
   localInputTicks(): number {
@@ -467,6 +478,7 @@ export class NetMatch {
       autoContinued: this.autoContinued,
       feedbackPrompted: wasFeedbackPrompted(),
       attackHintShown: this.attackHintShown,
+      finishedMatches: this.finishedAtStart,
       contextLostCount: this.contextLostCount,
       renderStalled: this.renderStalled,
       frameHistogram: this.frameTimeTracker.getHistogram(),
@@ -878,6 +890,11 @@ export class NetMatch {
     // still learns something useful even if the tab is closed abruptly
     // and no final report gets out.
     this.inputActivity = new InputActivityTracker();
+    if (this.inputMatchKey !== `${matchId}:${seed}`) {
+      this.inputMatchKey = `${matchId}:${seed}`;
+      this.gaveInput = false;
+    }
+    this.finishedAtStart = readFinished(safeLocalStorage());
     this.inputUsage = new InputUsageTracker();
     this.unboundInput = new UnboundInputTracker();
     this.frameTimeTracker = new FrameTimeTracker();
@@ -952,6 +969,7 @@ export class NetMatch {
         window.dispatchEvent(new Event(LOCAL_ATTACK_EVENT));
       }
       this.inputActivity.recordTick(hadInput, performance.now() - this.matchStartAtMs);
+      this.gaveInput ||= hadInput;
       // Same tick's real source (see InputManager.lastSourceForSlot) --
       // observed usage, not capability. this.mySlot indexes the same
       // InputManager slot local was just polled from above.
