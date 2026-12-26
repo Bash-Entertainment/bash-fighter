@@ -66,6 +66,13 @@ export function objectiveLineText(
   return `${mode}: the ${winConditionText(winCondition)} wins.`;
 }
 
+/** How to win, for the card a newcomer sees at the start of their first
+ * match. It says how a knockout happens, which no other text does. */
+export function introGoalText(winCondition: 'battleRoyale' | 'timedKO' | 'stocks'): string {
+  const how = 'Hit the others until they fly off the stage.';
+  return winCondition === 'timedKO' ? `${how} Most knockouts wins.` : `${how} Last one left wins.`;
+}
+
 /** One line for the compact elimination feed under the chip grid. Kept
  * to a single short sentence per fighter -- with 20 fighters dying in
  * about 90 seconds (see wiki "Arena Collapse Cascade") the feed must

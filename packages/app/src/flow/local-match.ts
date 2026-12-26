@@ -67,6 +67,7 @@ export class LocalMatchFlow {
       onMatchOver: (winnerIndex, leaderboard, settings) => {
         itemPickupCaption.clear();
         hud.hide();
+        this.ctx.controlsHint.dispose();
         inMatchButtons.hideAll();
         touchControls.hide();
         audio.play('match_end');

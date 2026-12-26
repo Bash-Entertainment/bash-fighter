@@ -28,7 +28,7 @@ test('names the local player and shows their fighter colour', () => {
 });
 
 test('says so when the fight was already running', () => {
-  assert.match(intro, /joinedLate\s*\n?\s*\?\s*'The fight is already going\./);
+  assert.match(intro, /joinedLate\s*\n?\s*\?\s*['`]The fight is already going\./);
 });
 
 test('never swallows a player input', () => {

@@ -1015,6 +1015,20 @@ html, body {
   max-width: 70vw;
 }
 
+/* Sideways phones: that spot is on the stage, so use the gap below it. */
+@media (max-height: 500px) {
+  .controls-hint.touch.urgent {
+    bottom: 48px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-width: 19rem;
+    padding: 8px 12px;
+    font-size: 14px;
+    text-align: center;
+  }
+}
+
 .btn-secondary:hover {
   background: transparent;
   border-color: var(--ink-dim);
@@ -2531,7 +2545,7 @@ body.end-screen-open #net-mode-line {
   position: absolute;
   left: 0;
   right: 0;
-  top: 22%;
+  top: 32%;
   display: flex;
   justify-content: center;
   pointer-events: none;
@@ -2550,6 +2564,9 @@ body.end-screen-open #net-mode-line {
   max-width: 26rem;
   animation: match-intro-fade 2.6s ease-out forwards;
 }
+
+/* The goal is the line a newcomer must read, so it gets full ink. */
+.match-intro-card.with-goal .match-intro-hint { color: var(--ink); }
 
 .match-intro-who {
   margin: 0;
@@ -2571,6 +2588,15 @@ body.end-screen-open #net-mode-line {
   margin: 6px 0 0;
   font-size: 0.95rem;
   color: var(--ink-dim);
+}
+
+/* A phone held sideways has no free height above the stage: the card goes
+   below it, between the stick and the buttons. */
+@media (max-height: 500px) {
+  .match-intro { top: auto; bottom: 48px; }
+  .match-intro-card { max-width: 19rem; padding: 6px 12px; }
+  .match-intro-who { font-size: 1rem; }
+  .match-intro-hint { margin-top: 2px; font-size: 0.85rem; }
 }
 
 @keyframes match-intro-fade {
@@ -2806,6 +2832,13 @@ body.end-screen-open #net-mode-line {
 @media (max-width: 700px) {
   .item-pickup-caption {
     bottom: calc(232px + env(safe-area-inset-bottom));
+  }
+}
+/* Sideways phones: clear of the damage percentage, like the opening card. */
+@media (max-height: 500px) {
+  .item-pickup-caption {
+    bottom: 48px;
+    max-width: 19rem;
   }
 }
 .touch-btn.hinted {
