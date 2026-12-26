@@ -47,6 +47,8 @@ export interface Pose {
   limbAngle: number;
   /** 0..1+, how far the limb is extended along its swing. */
   limbExtend: number;
+  /** Optional vertical-reach multiplier for the limb (defaults to each shape's resting scale). */
+  limbVerticalScale?: number;
 }
 
 export const NEUTRAL_POSE: Pose = {
@@ -153,10 +155,6 @@ function deadPose(ticks: number): Pose {
 // `UAIR`), and positive angles aim downward for `DAIR`.
 function swingAngleForMove(moveId: MoveIdValue, anim: AnimationParams): number {
   switch (moveId) {
-    case MoveId.UAIR:
-      return -(anim.swing + 0.8);
-    case MoveId.DAIR:
-      return Math.min(anim.swing, 0.9);
     case MoveId.JAB:
     case MoveId.FTILT:
     default:
@@ -179,6 +177,9 @@ function attackPose(
   const { window, frameInWindow } = found;
   const frac = window.duration > 1 ? frameInWindow / (window.duration - 1) : 1;
   if (moveId === MoveId.SPECIAL) return specialPose(window.kind, frac, facing, anim);
+  if (moveId === MoveId.UAIR || moveId === MoveId.DAIR) {
+    return aerialPose(moveId, window.kind, frac, facing, anim);
+  }
 
   const swingAngle = swingAngleForMove(moveId as MoveIdValue, anim);
 
@@ -256,5 +257,53 @@ function specialPose(kind: FrameWindowKind, frac: number, facing: 1 | -1, anim: 
     limbExtend: slump,
     bodyScaleY: 1 - 0.1 * slump,
     bodyBob: -1.5 * slump,
+  };
+}
+
+// Up air and down air hit directly above and below the fighter rather than
+// out to the side, so keep the torso nearly upright and sweep the limb
+// vertically with full Y scale across the entire active window so it overlaps
+// the overhead or underfoot hitbox on frame 0 as well as follow-through.
+function aerialPose(
+  moveId: typeof MoveId.UAIR | typeof MoveId.DAIR,
+  kind: FrameWindowKind,
+  frac: number,
+  facing: 1 | -1,
+  anim: AnimationParams,
+): Pose {
+  const isUp = moveId === MoveId.UAIR;
+  if (kind === 'startup') {
+    const depth = anim.windup * anim.attackTimingScale * frac;
+    return {
+      ...NEUTRAL_POSE,
+      bodyLean: -facing * depth * 0.3,
+      limbAngle: (isUp ? 1 : -1) * depth,
+      limbExtend: 0.15,
+      bodyScaleX: 1 + 0.05 * frac,
+    };
+  }
+  const lean = isUp ? -facing * 0.1 : facing * 0.05;
+  const bob = isUp ? -3 : -6;
+  const endAngle = isUp ? -2.07 : 1.9;
+  const endExtend = isUp ? 1.3 : 1.8;
+  if (kind === 'active') {
+    return {
+      ...NEUTRAL_POSE,
+      bodyLean: lean,
+      bodyBob: bob,
+      limbAngle: isUp ? -(1.95 + 0.12 * frac) : 1.9,
+      limbExtend: isUp ? 1.1 + 0.2 * frac : 1.6 + 0.2 * frac,
+      limbVerticalScale: 1,
+      bodyScaleX: 0.95,
+    };
+  }
+  const recover = 1 - frac;
+  return {
+    ...NEUTRAL_POSE,
+    bodyLean: lean * recover,
+    bodyBob: bob * recover,
+    limbAngle: endAngle * recover,
+    limbExtend: endExtend * recover,
+    limbVerticalScale: 1,
   };
 }

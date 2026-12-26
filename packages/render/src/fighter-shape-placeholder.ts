@@ -32,8 +32,9 @@ export function drawPlaceholderSilhouette(g: Graphics, tint: number, facing: 1 |
   const len = restLen + pose.limbExtend * HEAD_RADIUS * 2.5;
   const ang = pose.limbAngle;
   const baseX = facing * HEAD_RADIUS * 0.6;
+  const vy = pose.limbVerticalScale ?? 0.6;
   const tipX = baseX + facing * Math.cos(ang) * len;
-  const tipY = headCy + Math.sin(ang) * len * 0.6;
+  const tipY = headCy + Math.sin(ang) * len * vy;
   g.poly([baseX, headCy - 4, tipX, tipY, baseX, headCy + 4]);
   g.fill({ color: PALETTE.fighterOutline });
 }

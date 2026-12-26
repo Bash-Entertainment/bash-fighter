@@ -50,10 +50,11 @@ export function drawReedSilhouette(g: Graphics, tint: number, facing: 1 | -1, po
   const rootX = facing * HALF_W * 0.8;
   const rootY = waistY;
   const reach = HALF_W * (5 + pose.limbExtend * 3.5);
+  const vy = pose.limbVerticalScale ?? 0.35;
   const kinkX = rootX + facing * Math.cos(pose.limbAngle) * reach * 0.55;
-  const kinkY = rootY + Math.sin(pose.limbAngle) * reach * 0.2;
+  const kinkY = rootY + Math.sin(pose.limbAngle) * reach * (vy * (0.2 / 0.35));
   const tipX = rootX + facing * Math.cos(pose.limbAngle) * reach;
-  const tipY = rootY + Math.sin(pose.limbAngle) * reach * 0.35;
+  const tipY = rootY + Math.sin(pose.limbAngle) * reach * vy;
   g.moveTo(rootX, rootY - 1.5);
   g.lineTo(kinkX, kinkY - 1.5);
   g.lineTo(tipX, tipY);
