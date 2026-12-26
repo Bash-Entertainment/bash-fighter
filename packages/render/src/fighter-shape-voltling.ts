@@ -6,7 +6,7 @@
 // it inline for a fighter whose CharacterData.name is 'Voltling'.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import { strikeTipX, type Pose } from './fighter-pose.ts';
+import { aerialTip, limbBasis, strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -72,10 +72,25 @@ export function drawVoltlingSilhouette(
   // smooth wedge or stub, so it breaks the outline unlike any other limb.
   const rootX = facing * HALF_W * 0.9;
   const len = HALF_W * (1.4 + pose.limbExtend * 2.2);
-  const tipY = midY + Math.sin(pose.limbAngle) * len * 0.5;
-  const tipX = strikeTipX(pose, facing, rootX + facing * Math.cos(pose.limbAngle) * len, tipY);
-  const midX = (rootX + tipX) / 2;
-  g.poly([rootX, midY - 1, midX, midY - 4, tipX, tipY, midX, midY + 3, rootX, midY + 3]);
+  const vy = pose.limbVerticalScale ?? 0.5;
+  const [swingX, tipY] = aerialTip(
+    pose,
+    rootX,
+    midY,
+    rootX + facing * Math.cos(pose.limbAngle) * len,
+    midY + Math.sin(pose.limbAngle) * len * vy,
+  );
+  const tipX = strikeTipX(pose, facing, swingX, tipY);
+  const midX = (rootX + tipX) * 0.5;
+  const midBoltY = pose.aerial ? (midY + tipY) * 0.5 : midY;
+  const { px, py } = limbBasis(rootX, midY, tipX, tipY);
+  g.poly([
+    rootX - px * 2, midY - py * 2,
+    midX - px * 4, midBoltY - py * 4,
+    tipX, tipY,
+    midX + px * 3, midBoltY + py * 3,
+    rootX + px * 2, midY + py * 2,
+  ]);
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
 

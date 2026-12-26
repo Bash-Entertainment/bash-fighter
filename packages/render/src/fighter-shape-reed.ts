@@ -6,7 +6,7 @@
 // CharacterData.name is 'Reed'.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import { strikeTipX, type Pose } from './fighter-pose.ts';
+import { aerialTip, limbBasis, strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -64,11 +64,27 @@ export function drawReedSilhouette(
   // the long disjointed reach the moveset actually has.
   const rootX = facing * HALF_W * 0.8;
   const reach = HALF_W * (3.6 + pose.limbExtend * 4.9);
-  const tipY = waistY + Math.sin(pose.limbAngle) * reach * 0.35;
-  const tipX = strikeTipX(pose, facing, rootX + facing * Math.cos(pose.limbAngle) * reach, tipY);
+  const vy = pose.limbVerticalScale ?? 0.35;
+  const [swingX, tipY] = aerialTip(
+    pose,
+    rootX,
+    waistY,
+    rootX + facing * Math.cos(pose.limbAngle) * reach,
+    waistY + Math.sin(pose.limbAngle) * reach * vy,
+  );
+  const tipX = strikeTipX(pose, facing, swingX, tipY);
   const kinkX = rootX + (tipX - rootX) * 0.55;
-  const kinkY = waistY + Math.sin(pose.limbAngle) * reach * 0.2;
-  g.poly([rootX, waistY - 1.5, kinkX, kinkY - 2, tipX, tipY, kinkX, kinkY + 2, rootX, waistY + 1.5]);
+  const kinkY = pose.aerial
+    ? waistY + (tipY - waistY) * 0.55
+    : waistY + Math.sin(pose.limbAngle) * reach * (vy * (0.2 / 0.35));
+  const { px, py } = limbBasis(rootX, waistY, tipX, tipY);
+  g.poly([
+    rootX - px * 1.5, waistY - py * 1.5,
+    kinkX - px * 1.5, kinkY - py * 1.5,
+    tipX, tipY,
+    kinkX + px * 1.5, kinkY + py * 1.5,
+    rootX + px * 1.5, waistY + py * 1.5,
+  ]);
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
 
