@@ -2597,6 +2597,8 @@ body.end-screen-open #net-mode-line {
   .match-intro-card { max-width: 19rem; padding: 6px 12px; }
   .match-intro-who { font-size: 1rem; }
   .match-intro-hint { margin-top: 2px; font-size: 0.85rem; }
+  /* The attack prompt uses the same spot, so it waits for the card to go. */
+  body:has(.match-intro:not(.hidden)) .controls-hint { visibility: hidden; }
 }
 
 @keyframes match-intro-fade {
