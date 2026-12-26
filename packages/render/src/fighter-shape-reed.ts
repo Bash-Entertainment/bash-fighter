@@ -6,7 +6,7 @@
 // CharacterData.name is 'Reed'.
 import { Graphics } from 'pixi.js';
 import { PALETTE } from './palette.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbBasis, type Pose } from './fighter-pose.ts';
 
 // Narrower than every existing silhouette (HALF_W below placeholder's
 // BODY_WIDTH/2=7 and Voltling's HALF_W=6) but taller than all of them
@@ -50,16 +50,26 @@ export function drawReedSilhouette(g: Graphics, tint: number, facing: 1 | -1, po
   const rootX = facing * HALF_W * 0.8;
   const rootY = waistY;
   const reach = HALF_W * (5 + pose.limbExtend * 3.5);
-  const kinkX = rootX + facing * Math.cos(pose.limbAngle) * reach * 0.55;
-  const kinkY = rootY + Math.sin(pose.limbAngle) * reach * 0.2;
-  const tipX = rootX + facing * Math.cos(pose.limbAngle) * reach;
-  const tipY = rootY + Math.sin(pose.limbAngle) * reach * 0.35;
-  g.moveTo(rootX, rootY - 1.5);
-  g.lineTo(kinkX, kinkY - 1.5);
-  g.lineTo(tipX, tipY);
-  g.lineTo(kinkX, kinkY + 1.5);
-  g.lineTo(rootX, rootY + 1.5);
-  g.closePath();
+  const vy = pose.limbVerticalScale ?? 0.35;
+  const [tipX, tipY] = aerialTip(
+    pose,
+    rootX,
+    rootY,
+    rootX + facing * Math.cos(pose.limbAngle) * reach,
+    rootY + Math.sin(pose.limbAngle) * reach * vy,
+  );
+  const kinkX = rootX + (tipX - rootX) * 0.55;
+  const kinkY = pose.aerial
+    ? rootY + (tipY - rootY) * 0.55
+    : rootY + Math.sin(pose.limbAngle) * reach * (vy * (0.2 / 0.35));
+  const { px, py } = limbBasis(rootX, rootY, tipX, tipY);
+  g.poly([
+    rootX - px * 1.5, rootY - py * 1.5,
+    kinkX - px * 1.5, kinkY - py * 1.5,
+    tipX, tipY,
+    kinkX + px * 1.5, kinkY + py * 1.5,
+    rootX + px * 1.5, rootY + py * 1.5,
+  ]);
   g.fill({ color: tint });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
 }

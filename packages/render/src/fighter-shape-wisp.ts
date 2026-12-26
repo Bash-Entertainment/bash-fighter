@@ -23,7 +23,7 @@
 // gone.
 import { Graphics } from 'pixi.js';
 import { PALETTE } from './palette.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbQuad, type Pose } from './fighter-pose.ts';
 
 const HALF_W = 7;
 const HEIGHT = 11;
@@ -59,13 +59,15 @@ export function drawWispSilhouette(g: Graphics, tint: number, facing: 1 | -1, po
   const ang = pose.limbAngle;
   const rootX = facing * HALF_W * 0.9;
   const rootY = midY;
-  const tipX = rootX + facing * Math.cos(ang) * len;
-  const tipY = rootY + Math.sin(ang) * len * 0.35;
-  g.moveTo(rootX, rootY - 1);
-  g.lineTo(tipX, tipY - 1);
-  g.lineTo(tipX, tipY + 1);
-  g.lineTo(rootX, rootY + 1);
-  g.closePath();
+  const vy = pose.limbVerticalScale ?? 0.35;
+  const [tipX, tipY] = aerialTip(
+    pose,
+    rootX,
+    rootY,
+    rootX + facing * Math.cos(ang) * len,
+    rootY + Math.sin(ang) * len * vy,
+  );
+  g.poly(limbQuad(rootX, rootY, tipX, tipY, 1));
   g.fill({ color: tint });
   g.stroke({ color: PALETTE.fighterOutline, width: 1 });
   // A tiny bright spark at the very tip -- reads as the strike point of

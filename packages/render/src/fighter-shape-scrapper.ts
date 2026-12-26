@@ -6,7 +6,7 @@
 // 'Scrapper'.
 import { Graphics } from 'pixi.js';
 import { PALETTE } from './palette.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbBasis, limbQuad, type Pose } from './fighter-pose.ts';
 
 // Wider and shorter than the placeholder's BODY_WIDTH=14/BODY_HEIGHT=26 --
 // a low centre of gravity that reads as "always closing distance". Pushed
@@ -39,17 +39,20 @@ export function drawScrapperSilhouette(g: Graphics, tint: number, facing: 1 | -1
   const ang = pose.limbAngle;
   const rootX = facing * HALF_W * 0.8;
   const rootY = topY + HEIGHT * 0.55;
-  const tipX = rootX + facing * Math.cos(ang) * len;
-  const tipY = rootY + Math.sin(ang) * len * 0.6;
-  g.moveTo(rootX, rootY - 2.5);
-  g.lineTo(tipX, tipY - 2.5);
-  g.lineTo(tipX, tipY + 2.5);
-  g.lineTo(rootX, rootY + 2.5);
-  g.closePath();
+  const vy = pose.limbVerticalScale ?? 0.6;
+  const [tipX, tipY] = aerialTip(
+    pose,
+    rootX,
+    rootY,
+    rootX + facing * Math.cos(ang) * len,
+    rootY + Math.sin(ang) * len * vy,
+  );
+  g.poly(limbQuad(rootX, rootY, tipX, tipY, 2.5));
   g.fill({ color: tint });
   g.stroke({ color: PALETTE.fighterOutline, width: 2 });
   // Fist knuckle -- a small square cap reinforcing "brawler fist" over
   // "limb/nose", distinct from every other character's limb tip shape.
-  g.rect(tipX - facing * 2 - 2, tipY - 2, 4, 4);
+  const { ux, uy } = limbBasis(rootX, rootY, tipX, tipY);
+  g.rect(tipX - ux * 2 - 2, tipY - uy * 2 - 2, 4, 4);
   g.fill({ color: PALETTE.fighterOutline, alpha: 0.5 });
 }
