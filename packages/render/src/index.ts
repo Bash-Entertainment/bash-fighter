@@ -18,6 +18,7 @@ import {
 } from './camera.ts';
 import { drawStage, type StageBounds } from './stage.ts';
 import { isCameraReducedMotion } from './camera.ts';
+import { isInPlay, LocalFollow } from './in-play.ts';
 import { FighterSprite } from './fighter-sprite.ts';
 import { BODY_WIDTH, BODY_HEIGHT, HEAD_RADIUS } from './fighter-shape-placeholder.ts';
 import { ItemSprite } from './item-sprite.ts';
@@ -295,6 +296,7 @@ export class Renderer {
   // Dark plate behind the YOU badge, so it reads over any fighter colour.
   private readonly localBadgePlate = new Graphics();
   private readonly crownMarker = new Graphics();
+  private readonly localFollow = new LocalFollow();
   private crownSlot: number | null = null;
   // Fixed screen-space corner readout of the local player's own damage --
   // see computeLocalDamageReadout in badge-layout.ts for why this exists
@@ -1030,11 +1032,9 @@ export class Renderer {
         }
       : this.stageBounds;
 
-    const fighterPositions = liveFighters.map((f) => ({ x: f.x, y: f.y }));
+    const fighterPositions = liveFighters.filter(isInPlay).map((f) => ({ x: f.x, y: f.y }));
     const localCandidate =
       frame.localPlayerIndex !== undefined ? frame.fighters[frame.localPlayerIndex] : undefined;
-    const localLivingFighter =
-      localCandidate && !localCandidate.eliminated ? localCandidate : undefined;
     // Matches camera.ts's own fSpanX padding exactly, so the framing
     // floor's aspect-ratio step (framing.ts) trims to the same effective
     // width computeRawCamera will end up using -- see
@@ -1061,7 +1061,7 @@ export class Renderer {
         // (camera.ts) has to give up on framing everyone -- undefined while
         // spectating or once this client is eliminated, which makes the
         // floor centre on the living centroid instead.
-        localLivingFighter ? { x: localLivingFighter.x, y: localLivingFighter.y } : null,
+        this.localFollow.target(localCandidate),
       );
     // Dev/QA hook: the camera is computed here and nowhere else, and it is
     // the one piece of framing state that cannot be inferred from the
@@ -1152,7 +1152,7 @@ export class Renderer {
       this.effects.update(dtMs);
       for (let i = 0; i < frame.fighters.length; i++) {
         const f = frame.fighters[i] as RenderFighterState;
-        if (f.eliminated) this.effects.resetTrail(i);
+        if (!isInPlay(f)) this.effects.resetTrail(i);
         else this.effects.syncTrailPos(i, f.x, f.y);
       }
       return;
@@ -1182,7 +1182,7 @@ export class Renderer {
     for (let i = 0; i < frame.fighters.length; i++) {
       const f = frame.fighters[i] as RenderFighterState;
       const sprite = this.sprites[i] as FighterSprite;
-      if (f.eliminated) {
+      if (!isInPlay(f)) {
         sprite.root.visible = false;
         this.effects.resetTrail(i);
         continue;
@@ -1251,8 +1251,8 @@ export class Renderer {
         bottom: screen.y,
       });
     }
-    if (localLivingFighter && localLivingFighter.state !== FighterStateId.DEAD) {
-      this.playerTrail.update(localLivingFighter.x, localLivingFighter.y + BODY_HEIGHT / 2, dtMs, cam, vw, vh);
+    if (localCandidate && isInPlay(localCandidate)) {
+      this.playerTrail.update(localCandidate.x, localCandidate.y + BODY_HEIGHT / 2, dtMs, cam, vw, vh);
     } else {
       this.playerTrail.clear();
     }
