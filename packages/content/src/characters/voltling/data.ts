@@ -37,9 +37,9 @@ const jab: MoveDef = {
       hitboxes: [
         {
           id: 0,
-          offsetX: fromFloat(8),
+          offsetX: fromFloat(10.5),
           offsetY: fromFloat(3),
-          width: fromFloat(8),
+          width: fromFloat(13),
           height: fromFloat(8),
           angleIdx: 80,
           damage: fromInt(2),
@@ -64,9 +64,9 @@ const forwardTilt: MoveDef = {
       hitboxes: [
         {
           id: 0,
-          offsetX: fromFloat(11),
+          offsetX: fromFloat(13),
           offsetY: fromFloat(2),
-          width: fromFloat(10),
+          width: fromFloat(14),
           height: fromFloat(9),
           angleIdx: 100,
           damage: fromInt(5),
