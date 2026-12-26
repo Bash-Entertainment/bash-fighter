@@ -1215,6 +1215,10 @@ html, body {
   letter-spacing: 0.1em;
 }
 
+.hud-list.dense .hud-card.is-you .stocks[data-player-tag]::after {
+  content: attr(data-player-tag);
+}
+
 .hud-card {
   background: rgba(20, 23, 27, 0.85);
   border-left: 3px solid var(--ink-dim);
@@ -1563,6 +1567,10 @@ html, body {
   font-size: 9px;
   letter-spacing: 0.1em;
   color: var(--ink);
+}
+
+.hud-card.is-you[data-player-tag]::before {
+  content: attr(data-player-tag);
 }
 
 .spectator-banner {
