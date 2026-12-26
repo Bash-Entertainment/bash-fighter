@@ -272,6 +272,12 @@ const RING_HARD_MARGIN_DECAY_START_DEN = 4;
 /** Small constant inward nudge applied to velocity while taking ring damage -- what makes the
  * ring push fighters together rather than just hurt them in place. */
 const RING_INWARD_PUSH = fx.fromFloat(0.35);
+/** Least distance per tick that a rookie-boosted seat is carried back from
+ * past the outer edge: new players often don't steer back and would die. */
+export const ROOKIE_GLIDE_STEP = fx.fromInt(12);
+/** How far inside the ring's side edges a stocks respawn must land. */
+const RESPAWN_RING_INSET = fx.fromInt(20);
+const PASS_THROUGH_PENALTY = 2 ** 32;
 
 /** Max jumps allowed per airborne phase: one grounded jump + one aerial
  * ("double") jump, matching standard platform-fighter convention. */
@@ -525,6 +531,43 @@ export class Sim {
     return points[bestIdx] as { x: Fixed; y: Fixed };
   }
 
+  /** The seat's spawn point while it is well inside the current ring,
+   * otherwise the nearest solid ground that is: late in a match the ring
+   * can leave every spawn point outside, where a respawn dies instantly. */
+  private ringSafeSpawnPoint(index: number): { x: Fixed; y: Fixed } {
+    const usual = this.spawnPoint(index);
+    const minX = fx.add(this.blastMinX, RESPAWN_RING_INSET);
+    const maxX = fx.sub(this.blastMaxX, RESPAWN_RING_INSET);
+    if (usual.x >= minX && usual.x <= maxX && usual.y >= this.blastMinY && usual.y <= this.blastMaxY) return usual;
+
+    let best = usual;
+    let bestShift = Number.POSITIVE_INFINITY;
+    for (const p of this.arena.platforms) {
+      if (p.y < this.blastMinY || p.y > this.blastMaxY) continue;
+      // The platform's edge wins over the inset when the ring barely reaches it.
+      const x = fx.min(fx.max(fx.min(fx.max(usual.x, minX), maxX), p.minX), p.maxX);
+      if (x < this.blastMinX || x > this.blastMaxX) continue;
+      // Any solid ground beats a pass-through ledge, however far.
+      const shift = Math.abs(x - usual.x) + (p.kind === 'pass-through' ? PASS_THROUGH_PENALTY : 0);
+      if (shift < bestShift) {
+        bestShift = shift;
+        best = { x, y: p.y };
+      }
+    }
+    return { x: this.clearOfWalls(best.x, best.y, index), y: best.y };
+  }
+
+  /** Moves a respawn x that would sit inside a wall to its stage-side face. */
+  private clearOfWalls(x: Fixed, y: Fixed, index: number): Fixed {
+    const character = this.characters[index] as CharacterData;
+    const halfWidth = fx.div(character.hurtboxWidth, fx.fromInt(2));
+    for (const w of this.arena.walls ?? []) {
+      if (y < w.minY || y > w.maxY || Math.abs(x - w.x) >= halfWidth) continue;
+      return w.x > 0 ? fx.sub(w.x, halfWidth) : fx.add(w.x, halfWidth);
+    }
+    return x;
+  }
+
   /** Full reset for match start: stocks, KO/death counts, placement, and
    * elimination state all cleared. Distinct from `respawnFighter`, which
    * is a mid-match life reset that preserves match-level stats. */
@@ -582,12 +625,9 @@ export class Sim {
     const base = index * FighterField.FIELD_COUNT;
     const d = this.data;
     // 'timedKO' uses the scrum-avoiding spawn choice (see
-    // respawnSpawnPoint's comment); 'stocks' keeps the original
-    // round-robin spawnPoint unchanged -- it predates this task, is
-    // golden-hash-fixed (replay-hashes.json uses 'stocks'), and changing
-    // its respawn spot choice is a real behaviour change with no bug
-    // report behind it, not something to bundle into this task silently.
-    const sp = this.settings.winCondition === 'timedKO' ? this.respawnSpawnPoint(index) : this.spawnPoint(index);
+    // respawnSpawnPoint's comment); 'stocks' keeps the seat's own point
+    // unless the closing ring has passed it.
+    const sp = this.settings.winCondition === 'timedKO' ? this.respawnSpawnPoint(index) : this.ringSafeSpawnPoint(index);
     d[base + FighterField.POS_X] = sp.x as number;
     d[base + FighterField.POS_Y] = sp.y as number;
     d[base + FighterField.VEL_X] = 0;
@@ -775,6 +815,22 @@ export class Sim {
       // field -- it cannot affect determinism or the replay-hash goldens.
       inRingDanger: (d[base + FighterField.RING_DAMAGE_TICK] as number) === this.tick - 1,
     };
+  }
+
+  /** Fuse ticks left on the armed bomb `owner` set down in `slot`, or -1 if
+   * the slot holds none of theirs. Bots ask this for every slot every tick
+   * (#316), so unlike getItem it allocates nothing. */
+  getArmedFuse(slot: number, owner: number): number {
+    const base = slot * ItemField.FIELD_COUNT;
+    const d = this.itemsData;
+    if (d[base + ItemField.ACTIVE] === 0 || d[base + ItemField.STATE] !== ItemState.ARMED) return -1;
+    if (d[base + ItemField.OWNER] !== owner) return -1;
+    return d[base + ItemField.FUSE] as number;
+  }
+
+  /** Tuning of an item type in this match's item set. */
+  getItemType(typeId: number): ItemTypeDef | undefined {
+    return findItemType(this.itemSet, typeId);
   }
 
   /** Read-only view of item slot `slot` for tests/tools — not used in the
@@ -1264,7 +1320,7 @@ export class Sim {
       posX = fx.add(posX, velX);
       const wallHalfWidth = fx.div(character.hurtboxWidth, fx.fromInt(2));
       posX = this.clampToWalls(prevX, posX, posY, wallHalfWidth);
-      posX = this.clampToStageExtent(posX);
+      posX = this.clampToStageExtent(index, prevX, posX);
       posY = fx.add(posY, velY);
       const dropThroughTimer = d[base + FighterField.DROP_THROUGH_TIMER] as number;
       const landing = this.findLandingPlatform(posX, prevY, posY, dropThroughTimer > 0);
@@ -1384,7 +1440,7 @@ export class Sim {
     posX = fx.add(posX, velX);
     const wallHalfWidth = fx.div(character.hurtboxWidth, fx.fromInt(2));
     posX = this.clampToWalls(prevX, posX, posY, wallHalfWidth);
-    posX = this.clampToStageExtent(posX);
+    posX = this.clampToStageExtent(index, prevX, posX);
     posY = fx.add(posY, velY);
 
     const ignorePassThrough = droppingThrough || dropThroughTimer > 0;
@@ -1409,19 +1465,25 @@ export class Sim {
     this.writeBack(base, { posX, posY, velX, velY, grounded, facing, moveId: -1, moveFrame: 0, hitstun, shieldStun });
   }
 
-  /** Clamp posX to the stage's outer extent (leftmost minX to rightmost
-   * maxX over all platforms), so voluntary movement cannot walk off the
-   * stage's outer edges (only knockback can, matching the original
-   * 2-fighter behavior). Gaps *between* platforms are deliberately not
-   * clamped: a fighter can walk or drift into them and fall. */
-  private clampToStageExtent(posX: Fixed): Fixed {
-    let lo = posX;
-    let hi = posX;
-    this.arena.platforms.forEach((p, i) => {
-      lo = i === 0 ? p.minX : fx.min(lo, p.minX);
-      hi = i === 0 ? p.maxX : fx.max(hi, p.maxX);
-    });
-    return fx.clamp(posX, lo, hi);
+  /** Clamp a voluntary move to the stage's outer extent (leftmost minX to
+   * rightmost maxX over all platforms), so only knockback takes a fighter
+   * past the outer edges. One already past an edge is left where they are:
+   * they can come back, but not go further out. A seat with the rookie
+   * boost is also carried back (see ROOKIE_GLIDE_STEP). Gaps *between*
+   * platforms are deliberately not clamped: a fighter can walk or drift
+   * into them and fall. */
+  private clampToStageExtent(index: number, prevX: Fixed, candidateX: Fixed): Fixed {
+    let left = (this.arena.platforms[0] as Platform).minX;
+    let right = (this.arena.platforms[0] as Platform).maxX;
+    for (const p of this.arena.platforms) {
+      left = fx.min(left, p.minX);
+      right = fx.max(right, p.maxX);
+    }
+    const x = fx.clamp(candidateX, fx.min(prevX, left), fx.max(prevX, right));
+    if (this.rookieScaleFixed[index] === 1 << 16) return x;
+    if (prevX < left) return fx.max(x, fx.min(fx.add(prevX, ROOKIE_GLIDE_STEP), left));
+    if (prevX > right) return fx.min(x, fx.max(fx.sub(prevX, ROOKIE_GLIDE_STEP), right));
+    return x;
   }
 
   /** Short hop: releasing jump inside the window after a grounded takeoff

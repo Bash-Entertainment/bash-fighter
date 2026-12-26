@@ -6,6 +6,7 @@ import { PLACEHOLDER_CHARACTER, resolveCharacterId, ALL_CHARACTERS } from '@bash
 import { type ArenaBounds } from '@bash-fighter/render';
 import { pauseLobbyMusic, resumeLobbyMusic } from './lobby-music.ts';
 import { hudClockInfo } from './hud-status.ts';
+import { localHumanLabels } from '../ui/hud-text.ts';
 import { localMatchParams } from './url-params.ts';
 import { LOCAL_SLOT, type MatchContext } from './match-context.ts';
 
@@ -59,6 +60,7 @@ export class LocalMatchFlow {
     const localCharacters = params.crowd20
       ? Array.from({ length: 20 }, (_, i) => (ALL_CHARACTERS[i % ALL_CHARACTERS.length] as (typeof ALL_CHARACTERS)[number]).character)
       : [resolveCharacterId(this.ctx.titleScreen.startScreen.selectedCharacterId), PLACEHOLDER_CHARACTER];
+    const localLabels = localHumanLabels(LOCAL_HUMAN_SLOT_COUNT);
     const localMatch: Match = new Match(canvasRoot, localCharacters, params.seed, {
       onItemPickup: (fighterIndex, slot, itemTypeId) => itemPickupCaption.pickup(fighterIndex, slot, itemTypeId, LOCAL_SLOT),
       onItemRelease: (fighterIndex, slot) => itemPickupCaption.release(fighterIndex, slot),
@@ -93,7 +95,7 @@ export class LocalMatchFlow {
         }
 
         if (!currentSpectator.isActive) {
-          return { ...frame, fighters, localPlayerIndex: LOCAL_SLOT };
+          return { ...frame, fighters, localPlayerIndex: LOCAL_SLOT, localPlayerLabels: localLabels };
         }
 
         const now = performance.now();
@@ -110,7 +112,7 @@ export class LocalMatchFlow {
           dtSeconds,
         });
 
-        return { ...frame, fighters, liveArenaBounds: arena, cameraOverride, localPlayerIndex: LOCAL_SLOT };
+        return { ...frame, fighters, liveArenaBounds: arena, cameraOverride, localPlayerIndex: LOCAL_SLOT, localPlayerLabels: localLabels };
       },
       ...this.ctx.rendererFailure.events,
     }, undefined, audio, LOCAL_HUMAN_SLOT_COUNT, params.arenaOverride, params.settingsOverride);
@@ -152,7 +154,7 @@ export class LocalMatchFlow {
           return { eliminated: status.eliminated, placement: status.placement };
         });
         const clock = hudClockInfo(localMatch.getMatchSettings(), localMatch.currentTick);
-        hud.update(match.currentSnapshots(), extras, 0, localMatch.displayNames(), clock.timedBrawl, clock.matchInfo);
+        hud.update(match.currentSnapshots(), extras, 0, localMatch.displayNames(), clock.timedBrawl, clock.matchInfo, localLabels);
       }
       requestAnimationFrame(hudTick);
     };

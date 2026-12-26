@@ -83,13 +83,14 @@ test('attack startup window: pose progression grows in magnitude across the wind
   assert.ok(Math.abs(p0.limbAngle) < 1e-9);
   assert.ok(Math.abs(p1.limbAngle) > Math.abs(p0.limbAngle));
   assert.ok(Math.abs(p2.limbAngle) > Math.abs(p1.limbAngle));
-  // Windup leans/swings *away* from facing (negative for facing=1).
-  assert.ok(p2.limbAngle < 0);
+  // Windup leans away from facing while limb cocks opposite its active swing.
   const expectedDepth = anim.windup * anim.attackTimingScale * 1; // frac=1 at last startup frame
-  assert.ok(Math.abs(p2.limbAngle - -expectedDepth) < 1e-9);
+  assert.ok(p2.bodyLean < 0);
+  assert.ok(Math.abs(p2.bodyLean - -expectedDepth) < 1e-9);
+  assert.ok(Math.abs(p2.limbAngle - expectedDepth) < 1e-9);
 });
 
-test('attack active window: limb reaches full extension and sweeps toward facing', () => {
+test('attack active window: limb reaches full extension and counters forward lean', () => {
   // Jab: startup=3 (frames 0-2), active=2 (frames 3-4).
   const pStart = computePose(baseInput({ state: FighterStateId.ATTACK, moveId: MoveId.JAB, moveFrame: 3 }));
   const pEnd = computePose(baseInput({ state: FighterStateId.ATTACK, moveId: MoveId.JAB, moveFrame: 4 }));
@@ -97,7 +98,8 @@ test('attack active window: limb reaches full extension and sweeps toward facing
   assert.equal(pEnd.limbExtend, 1);
   // reach = 0.3 + 0.7*frac; frac goes 0 -> 1 across the 2-frame active window.
   assert.ok(Math.abs(pStart.limbAngle) < Math.abs(pEnd.limbAngle));
-  assert.ok(pEnd.limbAngle > 0); // swings toward facing (positive for facing=1)
+  assert.ok(pEnd.bodyLean > 0);
+  assert.ok(pEnd.limbAngle < 0);
 });
 
 test('attack endlag window: pose recovers back toward neutral as frac advances', () => {
@@ -111,12 +113,35 @@ test('attack endlag window: pose recovers back toward neutral as frac advances',
   assert.ok(Math.abs(pEnd.limbAngle) < Math.abs(pStart.limbAngle) * 0.2);
 });
 
-test('attack pose facing flips the sign of lean/limb angle', () => {
-  const right = computePose(baseInput({ state: FighterStateId.ATTACK, moveId: MoveId.JAB, moveFrame: 4, facing: 1 }));
-  const left = computePose(baseInput({ state: FighterStateId.ATTACK, moveId: MoveId.JAB, moveFrame: 4, facing: -1 }));
-  assert.ok(right.limbAngle > 0);
-  assert.ok(left.limbAngle < 0);
-  assert.equal(right.limbAngle, -left.limbAngle);
+test('every attack is a mirror image left and right with matching vertical direction', () => {
+  for (const move of character.moves) {
+    let cursor = 0;
+    for (const win of move.windows) {
+      const sampleFrames = win.duration > 1 ? [cursor, cursor + win.duration - 1] : [cursor];
+      for (const moveFrame of sampleFrames) {
+        const right = computePose(baseInput({ state: FighterStateId.ATTACK, moveId: move.id, moveFrame, facing: 1 }));
+        const left = computePose(baseInput({ state: FighterStateId.ATTACK, moveId: move.id, moveFrame, facing: -1 }));
+        assert.equal(right.bodyLean, -left.bodyLean, `${move.name} frame ${moveFrame} bodyLean mirrors`);
+        assert.equal(right.limbAngle, left.limbAngle, `${move.name} frame ${moveFrame} limbAngle stays identical`);
+        assert.equal(right.limbExtend, left.limbExtend, `${move.name} frame ${moveFrame} limbExtend matches`);
+        assert.equal(right.bodyBob, left.bodyBob, `${move.name} frame ${moveFrame} bodyBob matches`);
+        assert.equal(right.bodyScaleX, left.bodyScaleX, `${move.name} frame ${moveFrame} bodyScaleX matches`);
+        assert.equal(right.bodyScaleY, left.bodyScaleY, `${move.name} frame ${moveFrame} bodyScaleY matches`);
+      }
+      if (win.kind === 'active') {
+        const lastActive = cursor + win.duration - 1;
+        for (const facing of [1, -1] as const) {
+          const pose = computePose(baseInput({ state: FighterStateId.ATTACK, moveId: move.id, moveFrame: lastActive, facing }));
+          if (move.id === MoveId.UAIR) {
+            assert.ok(pose.limbAngle < 0, `UAIR points upward when facing=${facing}`);
+          } else if (move.id === MoveId.DAIR) {
+            assert.ok(pose.limbAngle > 0, `DAIR points downward when facing=${facing}`);
+          }
+        }
+      }
+      cursor += win.duration;
+    }
+  }
 });
 
 test('special pose reads heavier than a tilt: deeper charge, longer lunge, slumped recovery', () => {
