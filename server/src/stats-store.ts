@@ -61,6 +61,7 @@ export interface StoredSessionEndRecord {
   /** See session-telemetry.ts logSessionEnd's matching fields for how
    *  these are computed (added 2026-09-27). */
   attackPresses: number | null;
+  specialPresses: number | null;
   hitsLanded: number | null;
   damageDealt: number | null;
   touchActive: boolean | null;
@@ -75,6 +76,8 @@ export interface StoredSessionEndRecord {
   /** Visitor had been shown the one-tap feedback prompt (see exit-intent.ts). */
   feedbackPrompted?: boolean | null;
   attackHintShown?: boolean | null;
+  /** Finished online matches when this one started; null when not reported. */
+  finishedMatches?: number | null;
   /** Self-declared QA hint for this seat (see Seat.qa / ClientSessionProfile.qa).
    *  Always present (true or false) on records written by this code;
    *  absent from records written before this field existed, which the
@@ -159,6 +162,12 @@ export interface StoredSessionEndRecord {
   predictionCorrectionCount: number | null;
   predictionCorrectionMaxUnits: number | null;
   inputAckRttMedianMs: number | null;
+  /** Render-resolution and WebGL context robustness telemetry from
+   *  SessionReportMessage. Null when not reported. */
+  contextLostCount: number | null;
+  renderStalled: boolean | null;
+  renderResolution: number | null;
+  resolutionDowngrades: number | null;
 }
 
 export type StatsRecord = StoredMatchEndRecord | StoredSessionEndRecord;
@@ -365,6 +374,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
         ? 'matchEnded'
         : 'disconnected';
     const derived = computeDerivedPlayMetrics(conn, match);
+    const endedAtMs = conn.leftAtMs ?? now();
     const record: StoredSessionEndRecord = {
       type: 'sessionEnd',
       ts: new Date(now()).toISOString(),
@@ -373,10 +383,11 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       weaponDrop: match.weaponDrop,
       eliminated: seat.eliminated,
       endReason,
-      sessionDurationSec: Number(((now() - seat.joinedAt) / 1000).toFixed(1)),
+      sessionDurationSec: Number(((endedAtMs - seat.joinedAt) / 1000).toFixed(1)),
       koCount: match.sim ? match.sim.getFighter(conn.slot).koCount : null,
       deathCount: match.sim ? match.sim.getFighter(conn.slot).deathCount : null,
       attackPresses: seat.attackPresses ?? null,
+      specialPresses: seat.specialPresses ?? null,
       hitsLanded: seat.hitsLanded ?? null,
       damageDealt: seat.damageDealt == null ? null : Math.round(seat.damageDealt / 65536),
       touchActive: profile?.touchActive ?? null,
@@ -389,6 +400,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       autoContinued: report?.autoContinued ?? null,
       feedbackPrompted: report?.feedbackPrompted ?? null,
       attackHintShown: report?.attackHintShown ?? null,
+      finishedMatches: report?.finishedMatches ?? null,
       source: profile?.source ?? null,
       matchIndex: profile?.matchIndex ?? null,
       qa: seat.qa,
@@ -427,6 +439,10 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       predictionCorrectionCount: report?.predictionCorrectionCount ?? null,
       predictionCorrectionMaxUnits: report?.predictionCorrectionMaxUnits ?? null,
       inputAckRttMedianMs: report?.inputAckRttMedianMs ?? null,
+      contextLostCount: report?.contextLostCount ?? null,
+      renderStalled: report?.renderStalled ?? null,
+      renderResolution: report?.renderResolution ?? null,
+      resolutionDowngrades: report?.resolutionDowngrades ?? null,
       trace: seat.trace.entries,
     };
     appendStatsLine(logPath, record);

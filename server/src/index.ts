@@ -20,7 +20,7 @@ import {
   type ClientSessionProfile,
   type SessionReportMessage,
 } from '@bash-fighter/net/src/protocol.ts';
-import { logSessionEnd } from './session-telemetry.ts';
+import { logSessionEnd, type SessionEndConnLike } from './session-telemetry.ts';
 import { createStatsRecorder } from './stats-store.ts';
 import { RoomManager, DEFAULT_CAPACITY, DEFAULT_MINIMUM } from './rooms.ts';
 import { tickMetricsSnapshot } from './tick-metrics.ts';
@@ -77,16 +77,7 @@ function seatKey(matchId: string, slot: number): string {
 /** Writes the one-and-only [sessionEnd] log line + durable stats record
  *  for a seat's whole stay, or does nothing if one has already been
  *  written for this matchId+slot. */
-function emitSessionEndOnce(
-  connLike: {
-    slot: number;
-    profile: ClientSessionProfile | null;
-    lastReport: SessionReportMessage | null;
-    reconnectCount: number;
-    requeuedAtJoin: boolean;
-  },
-  match: Match,
-): void {
+function emitSessionEndOnce(connLike: SessionEndConnLike, match: Match): void {
   const key = seatKey(match.id, connLike.slot);
   if (emittedSessionEnds.has(key)) return;
   rememberSessionEnd(emittedSessionEnds, key, EMITTED_SESSION_END_KEYS_MAX);

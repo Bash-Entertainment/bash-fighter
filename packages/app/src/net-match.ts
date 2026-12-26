@@ -39,6 +39,8 @@ import { reconcilePrediction } from './prediction-replay.ts';
 import { PredictionSmoother, lifeChanged, type FighterLife } from './prediction-smoothing.ts';
 import { PredictionCorrectionTracker, InputAckRttTracker } from './prediction-telemetry.ts';
 import { getMatchesPlayed, recordMatchPlayed } from './matches-played.ts';
+import { safeLocalStorage } from './personal-best.ts';
+import { readFinished } from './trail-unlocks.ts';
 import { loadResumeToken, saveResumeToken } from './net/resume-token.ts';
 import { lerp, snapshotToRenderFighter } from './net/snapshot-to-render.ts';
 
@@ -67,7 +69,7 @@ import { detectFighterEvents, detectItemEvents } from './effects-events.ts';
 import { countdownLabel, GO_LABEL } from './start-countdown.ts';
 import { isEnemyInRange, type AttackHintSample } from './attack-hint.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
-import type { PendingHitEffect, PendingEliminationEffect } from '@bash-fighter/render';
+import type { PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect } from '@bash-fighter/render';
 import { PendingEffectQueue } from './pending-effects.ts';
 
 // Placeholder used only until the real match arena is known (see
@@ -269,6 +271,7 @@ export class NetMatch {
   // was never observed here in the first place.
   private pendingHitEffects = new PendingEffectQueue<PendingHitEffect>();
   private pendingEliminationEffects = new PendingEffectQueue<PendingEliminationEffect>();
+  private pendingExplosionEffects = new PendingEffectQueue<PendingExplosionEffect>();
 
   private readonly url: string;
   private readonly events: NetMatchEvents;
@@ -305,11 +308,20 @@ export class NetMatch {
   // resumed/second match starts a fresh reading rather than carrying over
   // the previous one.
   private inputActivity = new InputActivityTracker();
+  // Unlike inputActivity, survives a resume into the same match.
+  private gaveInput = false;
+  private inputMatchKey = '';
+  private finishedAtStart: number | null = null;
 
   /** Ticks of non-neutral local input this match; 0 means the player never touched a control. */
   /** True while this client is a live, not-yet-eliminated player in a running match. */
   isPlayingLive(): boolean {
     return this.matchStarted && !this.spectating && this.mySlot >= 0 && !this.over;
+  }
+
+  /** True once the player has touched a control in this match, reconnects included. */
+  hasGivenInput(): boolean {
+    return this.gaveInput;
   }
 
   localInputTicks(): number {
@@ -467,6 +479,7 @@ export class NetMatch {
       autoContinued: this.autoContinued,
       feedbackPrompted: wasFeedbackPrompted(),
       attackHintShown: this.attackHintShown,
+      finishedMatches: this.finishedAtStart,
       contextLostCount: this.contextLostCount,
       renderStalled: this.renderStalled,
       frameHistogram: this.frameTimeTracker.getHistogram(),
@@ -878,6 +891,11 @@ export class NetMatch {
     // still learns something useful even if the tab is closed abruptly
     // and no final report gets out.
     this.inputActivity = new InputActivityTracker();
+    if (this.inputMatchKey !== `${matchId}:${seed}`) {
+      this.inputMatchKey = `${matchId}:${seed}`;
+      this.gaveInput = false;
+    }
+    this.finishedAtStart = readFinished(safeLocalStorage());
     this.inputUsage = new InputUsageTracker();
     this.unboundInput = new UnboundInputTracker();
     this.frameTimeTracker = new FrameTimeTracker();
@@ -952,6 +970,7 @@ export class NetMatch {
         window.dispatchEvent(new Event(LOCAL_ATTACK_EVENT));
       }
       this.inputActivity.recordTick(hadInput, performance.now() - this.matchStartAtMs);
+      this.gaveInput ||= hadInput;
       // Same tick's real source (see InputManager.lastSourceForSlot) --
       // observed usage, not capability. this.mySlot indexes the same
       // InputManager slot local was just polled from above.
@@ -1042,12 +1061,13 @@ export class NetMatch {
 
         const fighterEvents = detectFighterEvents(prevF, currF, this.numFighters);
         const itemEvents = detectItemEvents(prevItems, currItems, MAX_ITEMS);
-        const { hitEffects, eliminationEffects } = this.effectsBridge.consume(
+        const { hitEffects, eliminationEffects, explosionEffects } = this.effectsBridge.consume(
           [...fighterEvents, ...itemEvents],
           currF,
         );
         this.pendingHitEffects.push(hitEffects, this.snapshotBaseline.atMs);
         this.pendingEliminationEffects.push(eliminationEffects, this.snapshotBaseline.atMs);
+        this.pendingExplosionEffects.push(explosionEffects, this.snapshotBaseline.atMs);
         // Slow-frame attribution (2026-09-15, see docs/MEASUREMENT.md):
         // remember when a match-transition effect was last queued, so a
         // slow frame shortly after can be flagged as possibly caused by
@@ -1373,6 +1393,7 @@ export class NetMatch {
       hash: this.currSnapHash,
       hitEffects: this.pendingHitEffects.flush(nowMs),
       eliminationEffects: this.pendingEliminationEffects.flush(nowMs),
+      explosionEffects: this.pendingExplosionEffects.flush(nowMs),
       localPlayerIndex: !this.spectating && this.mySlot >= 0 ? this.mySlot : undefined,
       names: this.names,
       crownSlot: this.renderSim.getCrownHolder(),

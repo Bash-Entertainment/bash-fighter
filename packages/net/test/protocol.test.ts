@@ -328,6 +328,21 @@ describe('sanitiseName', () => {
   test('rejects a lone all-whitespace name including unicode spaces', () => {
     assert.equal(sanitiseName('\u00a0\u2003\t\n'), '');
   });
+
+  test('strips zero-width and bidi controls and rejects invisible-only names', () => {
+    assert.equal(sanitiseName('\u200B\u2060'), '');
+    assert.equal(sanitiseName('\u200E\u200F\u202E\uFEFF'), '');
+    assert.equal(sanitiseName('\u200D'), '');
+    assert.equal(sanitiseName(' \u200C \u200D '), '');
+    assert.equal(sanitiseName('\u202ERook\u200B'), 'Rook');
+    assert.equal(sanitiseName('\u200B\u200BAlice\u2066'), 'Alice');
+  });
+
+  test('preserves ZWJ/ZWNJ in visible names such as family emoji', () => {
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    assert.equal(sanitiseName(family), family);
+    assert.equal(sanitiseName('a\u200Cb'), 'a\u200Cb');
+  });
 });
 
 describe('dedupeName', () => {
@@ -604,6 +619,18 @@ test('sessionReport: attackHintShown is kept only when a strict boolean', () => 
   assert.equal((kept as { attackHintShown?: boolean })?.attackHintShown, true);
   const dropped = parseClientControl(sessionReportWith({ attackHintShown: 1 }));
   assert.equal((dropped as { attackHintShown?: boolean })?.attackHintShown, undefined);
+});
+
+test('sessionReport: finishedMatches is kept only as a bounded non-negative integer', () => {
+  const parse = (finishedMatches: unknown) =>
+    parseClientControl(
+      JSON.stringify({ t: 'sessionReport', firstInputMs: 100, inputTicks: 10, frameMedianMs: 16, frameP95Ms: 20, finishedMatches }),
+    ) as { finishedMatches?: number } | null;
+  assert.equal(parse(0)?.finishedMatches, 0);
+  assert.equal(parse(12)?.finishedMatches, 12);
+  for (const bad of [-1, 1.5, '3', null, 1e9]) {
+    assert.equal(parse(bad)?.finishedMatches, undefined, `finishedMatches ${String(bad)} must be dropped`);
+  }
 });
 
 test('sessionReport: requeued is kept only when a strict boolean', () => {

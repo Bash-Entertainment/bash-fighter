@@ -30,6 +30,9 @@ export class TouchSource {
   private stickX = 0;
   private stickY = 0;
   private buttons = 0;
+  // Buttons pressed since the last poll, so a tap shorter than a frame still
+  // reaches one input sample (same rule as KeyboardSource).
+  private pressedSincePoll = 0;
   private activePointers = 0;
 
   /** Raw stick vector in [-1, 1] on both axes (already clamped/deadzoned
@@ -45,6 +48,7 @@ export class TouchSource {
   setButton(name: TouchButton, held: boolean): void {
     const bit = BUTTON_BY_NAME[name];
     this.buttons = held ? (this.buttons | bit) : (this.buttons & ~bit);
+    if (held) this.pressedSincePoll |= bit;
   }
 
   /** The UI calls this whenever the count of fingers currently down on
@@ -54,16 +58,19 @@ export class TouchSource {
     this.activePointers = count;
   }
 
-  /** True while at least one finger is on a control. Used by
+  /** True while at least one finger is on a control, or a tap has not been
+   * sampled yet. Used by
    * InputManager to decide whether touch should override keyboard/
    * gamepad for this slot this frame -- see the module comment on
    * index.ts for why this is a per-frame decision, not a mode switch. */
   isActive(): boolean {
-    return this.activePointers > 0;
+    return this.activePointers > 0 || this.pressedSincePoll !== 0;
   }
 
   poll(): InputFrame {
-    return makeInputFrame(this.buttons, this.stickX, this.stickY);
+    const buttons = this.buttons | this.pressedSincePoll;
+    this.pressedSincePoll = 0;
+    return makeInputFrame(buttons, this.stickX, this.stickY);
   }
 
   /** Release everything -- used on visibility change / pointer cancel so
@@ -72,6 +79,7 @@ export class TouchSource {
     this.stickX = 0;
     this.stickY = 0;
     this.buttons = 0;
+    this.pressedSincePoll = 0;
     this.activePointers = 0;
   }
 }

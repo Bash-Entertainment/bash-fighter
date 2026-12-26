@@ -1,0 +1,177 @@
+// Regression test for #292: resuming a disconnected seat while the match is
+// still in the lobby must broadcast the lobby instead of sending a false
+// matchStart, and must preserve `joinCode` on `welcome` for private lobbies.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { WebSocket } from 'ws';
+import { SnapshotStreamEncoder, type ServerControlMessage } from '@bash-fighter/net/src/protocol.ts';
+import type { ClientConn, PendingSessionEnd } from '../src/client-conn.ts';
+import { handleResume } from '../src/handlers/resume.ts';
+import type { HandlerDeps } from '../src/handlers/deps.ts';
+import { RoomManager } from '../src/rooms.ts';
+import type { Match, MatchEvents } from '../src/match.ts';
+
+function fakeSocket(): WebSocket {
+  return {
+    readyState: WebSocket.OPEN,
+    removeAllListeners() {
+      return this;
+    },
+    terminate() {},
+    send() {},
+    close() {},
+  } as unknown as WebSocket;
+}
+
+function makeConn(id: string): ClientConn {
+  return {
+    id,
+    ws: fakeSocket(),
+    match: null,
+    slot: -1,
+    spectating: false,
+    helloed: true,
+    superseded: false,
+    snapshotEncoder: new SnapshotStreamEncoder(),
+    profile: null,
+    lastReport: null,
+    connectedAt: Date.now(),
+    reconnectCount: 0,
+    requeuedAtJoin: false,
+  };
+}
+
+function setupHarness() {
+  const pendingSessionEnds = new Map<string, PendingSessionEnd>();
+  const watchers = new Map<string, Set<string>>();
+  const sent: Array<{ connId: string; msg: ServerControlMessage }> = [];
+  const lobbyBroadcasts: Match[] = [];
+
+  const seatKey = (matchId: string, slot: number) => `${matchId}:${slot}`;
+  const watcherSet = (matchId: string) => {
+    let set = watchers.get(matchId);
+    if (!set) {
+      set = new Set();
+      watchers.set(matchId, set);
+    }
+    return set;
+  };
+  const syncWatcherCount = (match: { id: string; setWatcherCount: (n: number) => void }) => {
+    match.setWatcherCount(watcherSet(match.id).size);
+  };
+
+  const noopMatchEvents = (): MatchEvents => ({
+    onStart() {},
+    onLobbyUpdate() {},
+    onSnapshot() {},
+    onEliminated() {},
+    onMatchSummary() {},
+    onMatchEnd() {},
+    onSeatGraceExpired() {},
+  });
+
+  const manager = new RoomManager(noopMatchEvents, 4, 4);
+
+  const deps: HandlerDeps = {
+    manager,
+    pendingSessionEnds,
+    send(conn, msg) {
+      sent.push({ connId: conn.id, msg });
+    },
+    closeWithError(_c, code, message) {
+      throw new Error(`unexpected error frame ${code}: ${message}`);
+    },
+    logConn() {},
+    watcherSet,
+    syncWatcherCount,
+    broadcastLobby(match) {
+      lobbyBroadcasts.push(match);
+    },
+    findIncumbentConn() {
+      return undefined;
+    },
+    retireConn() {},
+    seatKey,
+  };
+
+  return { manager, deps, sent, lobbyBroadcasts };
+}
+
+test('resuming a disconnected seat in a coded lobby sends welcome with joinCode, broadcasts lobby, and sends no matchStart (#292)', () => {
+  const h = setupHarness();
+  const join = h.manager.joinLobby('Host', undefined, false, undefined, false, 'ABCD');
+  const match = join.match;
+  try {
+    const token = match.seats[join.slot]!.resumeToken!;
+    assert.equal(match.phase, 'lobby');
+    assert.equal(match.joinCode, 'ABCD');
+
+    match.markDisconnected(join.slot);
+
+    const resumedConn = makeConn('conn-reloaded');
+    handleResume(h.deps, resumedConn, token);
+
+    const messages = h.sent.filter((s) => s.connId === 'conn-reloaded').map((s) => s.msg);
+    const welcome = messages.find((m) => m.t === 'welcome');
+    assert.ok(welcome && welcome.t === 'welcome');
+    assert.equal(welcome.resumed, true);
+    assert.equal(welcome.joinCode, 'ABCD');
+    assert.equal(messages.some((m) => m.t === 'matchStart'), false, 'must not send matchStart while match is in lobby');
+    assert.deepEqual(h.lobbyBroadcasts, [match]);
+  } finally {
+    h.manager.startNow(match);
+    match.stop();
+  }
+});
+
+test('resuming a disconnected seat in a public lobby omits joinCode, broadcasts lobby, and sends no matchStart (#292)', () => {
+  const h = setupHarness();
+  const join = h.manager.joinLobby('Player');
+  const match = join.match;
+  try {
+    const token = match.seats[join.slot]!.resumeToken!;
+    assert.equal(match.phase, 'lobby');
+    assert.equal(match.joinCode, undefined);
+
+    match.markDisconnected(join.slot);
+
+    const resumedConn = makeConn('conn-reloaded-public');
+    handleResume(h.deps, resumedConn, token);
+
+    const messages = h.sent.filter((s) => s.connId === 'conn-reloaded-public').map((s) => s.msg);
+    const welcome = messages.find((m) => m.t === 'welcome');
+    assert.ok(welcome && welcome.t === 'welcome');
+    assert.equal(welcome.resumed, true);
+    assert.equal('joinCode' in welcome, false);
+    assert.equal(messages.some((m) => m.t === 'matchStart'), false);
+    assert.deepEqual(h.lobbyBroadcasts, [match]);
+  } finally {
+    h.manager.startNow(match);
+    match.stop();
+  }
+});
+
+test('resuming a disconnected seat in a started match still sends matchStart and does not broadcast lobby (#292)', () => {
+  const h = setupHarness();
+  const join = h.manager.joinLobby('Alice');
+  h.manager.joinLobby('Bob');
+  const match = join.match;
+  try {
+    h.manager.startNow(match);
+    match.stop();
+    assert.equal(match.phase, 'playing');
+
+    const token = match.seats[join.slot]!.resumeToken!;
+    match.markDisconnected(join.slot);
+
+    const resumedConn = makeConn('conn-midmatch');
+    handleResume(h.deps, resumedConn, token);
+
+    const messages = h.sent.filter((s) => s.connId === 'conn-midmatch').map((s) => s.msg);
+    assert.ok(messages.some((m) => m.t === 'welcome'));
+    assert.ok(messages.some((m) => m.t === 'matchStart'));
+    assert.equal(h.lobbyBroadcasts.length, 0);
+  } finally {
+    match.stop();
+  }
+});
