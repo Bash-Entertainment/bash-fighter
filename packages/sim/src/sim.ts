@@ -1123,8 +1123,32 @@ export class Sim {
     this.trySpawnItem();
     this.refillWeapons();
     this.trySpawnHazard();
+    let eliminatedThisTick = 0;
     for (let i = 0; i < this.numFighters; i++) {
-      this.checkBlastZone(i);
+      if (this.checkBlastZone(i)) {
+        eliminatedThisTick++;
+      }
+    }
+    if (eliminatedThisTick > 0) {
+      const remainingAfter = this.numFighters - (this.eliminatedCount + eliminatedThisTick);
+      const isFinalDraw = remainingAfter === 0 && eliminatedThisTick > 1;
+      if (isFinalDraw) {
+        this.eliminatedCount = (this.eliminatedCount + eliminatedThisTick) | 0;
+      }
+      for (let i = 0; i < this.numFighters; i++) {
+        const base = i * FighterField.FIELD_COUNT;
+        if (
+          (this.data[base + FighterField.ELIMINATED] as number) !== 0 &&
+          (this.data[base + FighterField.ELIMINATED_TICK] as number) === this.tick
+        ) {
+          if (isFinalDraw) {
+            this.data[base + FighterField.PLACEMENT] = 2;
+          } else {
+            this.eliminatedCount = (this.eliminatedCount + 1) | 0;
+            this.data[base + FighterField.PLACEMENT] = this.numFighters - this.eliminatedCount + 1;
+          }
+        }
+      }
     }
     // Draw one RNG value per tick so PRNG progression is itself part of the
     // deterministic, hashable state (exercises the RNG in the hot path
@@ -2219,17 +2243,17 @@ export class Sim {
     return fx.mul(RING_HARD_MARGIN, t);
   }
 
-  private checkBlastZone(index: number): void {
+  private checkBlastZone(index: number): boolean {
     const base = index * FighterField.FIELD_COUNT;
     const d = this.data;
     const state = d[base + FighterField.STATE] as number;
-    if (state === FighterStateId.DEAD || state === FighterStateId.RESPAWN) return;
+    if (state === FighterStateId.DEAD || state === FighterStateId.RESPAWN) return false;
     const posX = d[base + FighterField.POS_X] as number;
     const posY = d[base + FighterField.POS_Y] as number;
 
     const outsideSoft =
       posX < this.blastMinX || posX > this.blastMaxX || posY < this.blastMinY || posY > this.blastMaxY;
-    if (!outsideSoft) return;
+    if (!outsideSoft) return false;
 
     // Falling below the stage floor (posY < blastMinY) is categorically different from being
     // pushed out through the shrinking ring's sides/top: it is a plain fall/self-destruct/walk-
@@ -2283,7 +2307,7 @@ export class Sim {
         // A gap in the platforms, not the ring: no ring chip damage, no RING_DAMAGE_TICK, no
         // inward nudge. Let them keep falling under ordinary physics; if nobody hit them
         // recently this resolves as a plain 'fall' once they cross the hard margin below.
-        return;
+        return false;
       }
       // Soft boundary: damaging pressure, not a kill. Accumulating percent both threatens the
       // hard backstop on its own over time and makes this fighter far easier for anyone else to
@@ -2303,7 +2327,7 @@ export class Sim {
       if (posX < this.blastMinX) d[base + FighterField.VEL_X] = fx.add(d[base + FighterField.VEL_X] as number, RING_INWARD_PUSH);
       else if (posX > this.blastMaxX) d[base + FighterField.VEL_X] = fx.sub(d[base + FighterField.VEL_X] as number, RING_INWARD_PUSH);
       if (posY > this.blastMaxY) d[base + FighterField.VEL_Y] = fx.sub(d[base + FighterField.VEL_Y] as number, RING_INWARD_PUSH);
-      return;
+      return false;
     }
 
     d[base + FighterField.DEATH_COUNT] = (d[base + FighterField.DEATH_COUNT] as number) + 1;
@@ -2364,12 +2388,10 @@ export class Sim {
     if (!respawns && stocksAfter <= 0) {
       d[base + FighterField.ELIMINATED] = 1;
       d[base + FighterField.ELIMINATED_TICK] = this.tick;
-      this.eliminatedCount = (this.eliminatedCount + 1) | 0;
-      d[base + FighterField.PLACEMENT] = this.numFighters - this.eliminatedCount + 1;
       d[base + FighterField.POS_X] = 0;
       d[base + FighterField.POS_Y] = LIMBO_Y;
       this.setState(base, FighterStateId.DEAD);
-      return;
+      return true;
     }
 
     d[base + FighterField.RESPAWN_TIMER] = this.settings.respawnDelayTicks;
@@ -2381,5 +2403,6 @@ export class Sim {
     d[base + FighterField.PERCENT] = 0;
     d[base + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
     this.setState(base, FighterStateId.RESPAWN);
+    return false;
   }
 }
