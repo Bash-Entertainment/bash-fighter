@@ -29,7 +29,7 @@ export function followInviteLink(search: string, online: OnlineMatchFlow, netSta
   if (rawJoin !== null) {
     const sanitised = sanitiseJoinCode(rawJoin);
     if (!sanitised) {
-      netStatus.set('connecting', "That link's code wasn't valid — joining the next public match");
+      netStatus.set('connecting', "That link's code wasn't valid. Joining the next public match");
     }
     clearStoredResumeToken();
     void online.begin(false, sanitised);
