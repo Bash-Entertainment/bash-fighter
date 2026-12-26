@@ -33,9 +33,9 @@ export function createEndScreens(
   const visit = new EndScreenVisit();
   window.addEventListener('pagehide', () => visit.finish('left'));
   const onRematch = (autoContinued?: boolean): void => {
-    visit.finish(autoContinued ? 'auto' : 'button');
     if (session.lastMatchWasOnline) {
       rematch.online(autoContinued === true);
+      visit.finish(autoContinued ? 'auto' : 'button');
     } else {
       rematch.local();
     }
