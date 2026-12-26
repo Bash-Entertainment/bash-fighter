@@ -110,6 +110,10 @@ export interface RenderFrame {
    * while spectating). Draws a persistent above-head marker so the local
    * player stays findable in a 20-fighter crowd. Presentation-only. */
   localPlayerIndex?: number;
+  /** Per-slot labels for local human-controlled fighters (e.g. `{ 0: 'P1',
+   * 1: 'P2' }` in a 2-player local match). When omitted, `localPlayerIndex`
+   * falls back to `'YOU'`. Presentation-only. */
+  localPlayerLabels?: Readonly<Record<number, string>>;
   /** Per-slot display names, index-aligned with `fighters`, for the
    * above-head badge. Presentation-only, sourced from the server's
    * per-connection metadata -- never simulation state, never hashed.
