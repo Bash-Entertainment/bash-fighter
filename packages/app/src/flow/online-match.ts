@@ -392,6 +392,7 @@ export class OnlineMatchFlow {
     // An idle tab must not chain matches forever: auto-continue only
     // after a match where the player actually pressed something.
     const playerWasActive = (netMatch?.localInputTicks() ?? 1) > 0;
+    endScreens.visit.shown(playerWasActive, this.ctx.isTouchActive(), isQaSession(location.search));
     if (isTimedBrawl(settings) && leaderboard) {
       // Timed Brawl never eliminates (fighters respawn -- see
       // eliminatedThisOnlineMatch above, which this mode never sets),

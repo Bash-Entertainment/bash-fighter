@@ -1,5 +1,6 @@
 import { WinScreen } from '../ui/win-screen.ts';
 import { TimedBrawlEndScreen } from '../ui/timed-brawl-end-screen.ts';
+import { EndScreenVisit } from '../end-screen-beacon.ts';
 import type { FeedbackPanel } from '../ui/feedback-panel.ts';
 import type { MatchSession } from './match-session.ts';
 import type { NetStatus } from './net-status.ts';
@@ -9,6 +10,8 @@ export interface EndScreens {
   /** Timed Brawl's own end screen (score standings, not "N of 20"
    * placement language) -- see timed-brawl-end-screen.ts. */
   timedBrawlEndScreen: TimedBrawlEndScreen;
+  /** Records how each online end screen finished. */
+  visit: EndScreenVisit;
 }
 
 export interface Rematch {
@@ -27,7 +30,10 @@ export function createEndScreens(
   feedback: { feedbackPanel: FeedbackPanel; netStatus: NetStatus },
   rematch: Rematch,
 ): EndScreens {
+  const visit = new EndScreenVisit();
+  window.addEventListener('pagehide', () => visit.finish('left'));
   const onRematch = (autoContinued?: boolean): void => {
+    visit.finish(autoContinued ? 'auto' : 'button');
     if (session.lastMatchWasOnline) {
       rematch.online(autoContinued === true);
     } else {
@@ -42,5 +48,6 @@ export function createEndScreens(
   return {
     winScreen: new WinScreen(parent, onRematch, onOpenFeedback),
     timedBrawlEndScreen: new TimedBrawlEndScreen(parent, onRematch, onOpenFeedback),
+    visit,
   };
 }
