@@ -58,6 +58,8 @@ const HAZARD_MARKER_HALF_WIDTH = 11;
 export const STAGE_BOUNDS: StageBounds = arenaDataToStageBounds(DEFAULT_ARENA);
 
 export interface MatchEvents {
+  onItemPickup?(fighterIndex: number, slot: number, itemTypeId: number): void;
+  onItemRelease?(fighterIndex: number, slot: number, itemTypeId: number): void;
   onStockLost?(fighterIndex: number, stocksRemaining: number): void;
   /** leaderboard is slots best-to-worst (Sim.getLeaderboard()) and
    * settings is this match's resolved MatchSettings -- both needed by
@@ -292,6 +294,10 @@ export class Match {
     const fighterEvents = detectFighterEvents(this.prevSnapshots, this.currSnapshots, this.numFighters);
     const itemEvents = detectItemEvents(this.prevItemSnapshots, this.currItemSnapshots, MAX_ITEMS);
     this.pendingEvents.push(...fighterEvents, ...itemEvents);
+    for (const event of itemEvents) {
+      if (event.type === 'itemPickup') this.events.onItemPickup?.(event.fighterIndex, event.slot, event.itemTypeId);
+      else if (event.type === 'itemRelease') this.events.onItemRelease?.(event.fighterIndex, event.slot, event.itemTypeId);
+    }
 
     for (let i = 0; i < this.numFighters; i++) {
       const stocks = (this.currSnapshots[i] as FighterSnapshot).stocks;

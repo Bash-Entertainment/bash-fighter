@@ -2789,12 +2789,24 @@ body.end-screen-open #net-mode-line {
   pointer-events: none;
   animation: attack-hint-in 0.25s ease-out;
 }
+.item-pickup-caption {
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
+}
 .attack-hint.hidden,
 .touch-attack-hint-label.hidden { display: none; }
 .attack-hint.reduced { animation: none; }
 @keyframes attack-hint-in {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+@media (max-width: 700px) {
+  .item-pickup-caption {
+    bottom: calc(232px + env(safe-area-inset-bottom));
+  }
 }
 .touch-btn.hinted {
   border-color: var(--accent);

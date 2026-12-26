@@ -19,7 +19,8 @@ export type EffectEvent =
   | { type: 'block'; fighterIndex: number }
   | { type: 'eliminated'; fighterIndex: number }
   | { type: 'knockout'; fighterIndex: number }
-  | { type: 'itemPickup'; fighterIndex: number }
+  | { type: 'itemPickup'; fighterIndex: number; slot: number; itemTypeId: number }
+  | { type: 'itemRelease'; fighterIndex: number; slot: number; itemTypeId: number }
   | { type: 'itemUse'; slot: number; fighterIndex: number; worldX: number; worldY: number }
   | { type: 'jump'; fighterIndex: number }
   | { type: 'finalTwo' }
@@ -187,7 +188,10 @@ export function detectItemEvents(
     const c = curr[i];
     if (!p || !c) continue;
     if (c.state === HELD && p.state !== HELD && c.holder >= 0) {
-      events.push({ type: 'itemPickup', fighterIndex: c.holder });
+      events.push({ type: 'itemPickup', fighterIndex: c.holder, slot: i, itemTypeId: c.typeId });
+    }
+    if (p.state === HELD && (!c.active || c.state !== HELD || c.holder !== p.holder)) {
+      events.push({ type: 'itemRelease', fighterIndex: p.holder, slot: i, itemTypeId: p.typeId });
     }
     // An emptied slot keeps its old state, so `active` has to be checked too.
     // A fuse still running means the bomb left the arena without exploding.

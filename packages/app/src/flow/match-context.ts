@@ -4,6 +4,7 @@ import type { MatchOverlay } from '../ui/match-overlay.ts';
 import type { SpectatorBanner } from '../ui/spectator-banner.ts';
 import type { TouchControls } from '../ui/touch-controls.ts';
 import type { ControlsHint } from '../ui/controls-hint.ts';
+import type { ItemPickupCaption } from '../item-pickup-caption.ts';
 import type { EndScreens } from './end-screens.ts';
 import type { MatchSession } from './match-session.ts';
 import type { PlayerPreferences } from './preferences.ts';
@@ -32,6 +33,7 @@ export interface MatchContext {
   inMatchButtons: InMatchButtons;
   touchControls: TouchControls;
   controlsHint: ControlsHint;
+  itemPickupCaption: ItemPickupCaption;
   /** Read live: a touchscreen laptop switches to touch on its first touch. */
   isTouchActive: () => boolean;
   preferences: PlayerPreferences;

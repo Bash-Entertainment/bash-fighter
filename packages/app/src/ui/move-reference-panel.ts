@@ -81,7 +81,7 @@ export class MoveReferencePanel {
     this.selectedIndex = index;
     const entry = ALL_CHARACTERS[index];
     if (!entry) return;
-    this.titleEl.textContent = `Move reference — ${entry.character.name}`;
+    this.titleEl.textContent = `Move reference: ${entry.character.name}`;
     Array.from(this.tabsEl.children).forEach((el, i) => el.classList.toggle('active', i === index));
     const moves = moveReferenceFor(entry.character);
     this.listEl.innerHTML = '';
