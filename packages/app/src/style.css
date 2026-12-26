@@ -2834,6 +2834,13 @@ body.end-screen-open #net-mode-line {
     bottom: calc(232px + env(safe-area-inset-bottom));
   }
 }
+/* Sideways phones: clear of the damage percentage, like the opening card. */
+@media (max-height: 500px) {
+  .item-pickup-caption {
+    bottom: 48px;
+    max-width: 19rem;
+  }
+}
 .touch-btn.hinted {
   border-color: var(--accent);
   background: rgba(232, 178, 60, 0.22);
