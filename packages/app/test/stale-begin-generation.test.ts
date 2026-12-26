@@ -88,6 +88,7 @@ function fakeContext(session: MatchSession, overlayShows: unknown[] = []): Onlin
     inMatchButtons: noopWidget(),
     touchControls: noopWidget(),
     controlsHint: noopWidget(),
+    itemPickupCaption: noopWidget(),
     isTouchActive: () => false,
     preferences: noopWidget(),
     rendererFailure: createRendererFailureHandling(matchOverlay),
