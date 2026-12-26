@@ -17,8 +17,8 @@ const FADE_MS = 600;
 
 const KEYBOARD_TEXT = 'A/D move · Space jump · F attack · G special · Shift shield';
 const TOUCH_TEXT = 'Drag the stick to move · tap Jump and Attack';
-const KEYBOARD_URGENT = 'You are in the match — A/D to move, Space to jump, F to attack';
-const TOUCH_URGENT = 'You are in the match — drag the stick to move, tap Attack';
+const KEYBOARD_URGENT = 'You are in the match. A/D to move, Space to jump, F to attack';
+const TOUCH_URGENT = 'You are in the match. Drag the stick to move, tap Attack';
 // Real newcomers moved around for 25-30s and never pressed attack once: the
 // hint used to vanish on the first key of any kind, taking "F attack" with
 // it. Moving now swaps it for the one thing still missing; only an actual

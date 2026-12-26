@@ -284,13 +284,13 @@ export class OnlineMatchFlow {
     // didn't ask for.
     this.spectateFallbackNotice =
       this.requestedSpectate && this.requestedJoinCode && joinCode !== this.requestedJoinCode
-        ? "That link's match wasn't found — spectating the current match instead"
+        ? "That link's match wasn't found. Spectating the current match instead"
         : undefined;
   }
 
   private onLobby(players: number, capacity: number, countdownTicks: number, modeName: string | undefined): void {
     const { netStatus, waitingScreen } = this.ctx;
-    const countdown = countdownTicks >= 0 ? ` — starting in ${Math.ceil(countdownTicks / 60)}s` : '';
+    const countdown = countdownTicks >= 0 ? `, starting in ${Math.ceil(countdownTicks / 60)}s` : '';
     netStatus.set('waiting', `${players}/${capacity} players${countdown}`);
     netStatus.showMode(modeName);
     waitingScreen.setMode(modeName);
