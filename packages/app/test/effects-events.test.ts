@@ -145,7 +145,21 @@ test('detectItemEvents: pickup fires when an item transitions into held state', 
   const prev = [baseItem({ state: 0, holder: -1 })];
   const curr = [baseItem({ state: 1, holder: 2 })];
   const events = detectItemEvents(prev, curr, 1);
-  assert.deepEqual(events, [{ type: 'itemPickup', fighterIndex: 2 }]);
+  assert.deepEqual(events, [{ type: 'itemPickup', fighterIndex: 2, slot: 0, itemTypeId: 0 }]);
+});
+
+test('detectItemEvents: releasing a held item reports its former holder and slot', () => {
+  const prev = [baseItem({ state: 1, holder: 2, typeId: 1 })];
+  const curr = [baseItem({ state: 2, holder: -1, typeId: 1 })];
+  const events = detectItemEvents(prev, curr, 1);
+  assert.deepEqual(events, [{ type: 'itemRelease', fighterIndex: 2, slot: 0, itemTypeId: 1 }]);
+});
+
+test('detectItemEvents: consuming a held item reports release even if state remains held', () => {
+  const prev = [baseItem({ active: true, state: 1, holder: 0, typeId: 3 })];
+  const curr = [baseItem({ active: false, state: 1, holder: 0, typeId: 3 })];
+  const events = detectItemEvents(prev, curr, 1);
+  assert.deepEqual(events, [{ type: 'itemRelease', fighterIndex: 0, slot: 0, itemTypeId: 3 }]);
 });
 
 test('detectItemEvents: use fires when an armed item stops being armed', () => {

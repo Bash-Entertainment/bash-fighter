@@ -125,7 +125,7 @@ export class CharacterSelect {
   private renderPreview(id: string): void {
     const entry = ALL_CHARACTERS.find((e) => e.id === id);
     if (!entry) return;
-    this.previewTitleEl.textContent = `${entry.character.name} — moves`;
+    this.previewTitleEl.textContent = `${entry.character.name} moves`;
     const moves = moveReferenceFor(entry.character);
     this.previewListEl.innerHTML = '';
     for (const move of moves) {

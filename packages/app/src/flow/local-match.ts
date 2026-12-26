@@ -29,7 +29,8 @@ export class LocalMatchFlow {
   constructor(private readonly ctx: MatchContext) {}
 
   async begin(): Promise<void> {
-    const { session, canvasRoot, audio, hud, endScreens, inMatchButtons, touchControls } = this.ctx;
+    const { session, canvasRoot, audio, hud, endScreens, inMatchButtons, touchControls, itemPickupCaption } = this.ctx;
+    itemPickupCaption.clear();
     session.lastMatchWasOnline = false;
     endScreens.winScreen.hide();
     endScreens.timedBrawlEndScreen.hide();
@@ -61,7 +62,10 @@ export class LocalMatchFlow {
       : [resolveCharacterId(this.ctx.titleScreen.startScreen.selectedCharacterId), PLACEHOLDER_CHARACTER];
     const localLabels = localHumanLabels(LOCAL_HUMAN_SLOT_COUNT);
     const localMatch: Match = new Match(canvasRoot, localCharacters, params.seed, {
+      onItemPickup: (fighterIndex, slot, itemTypeId) => itemPickupCaption.pickup(fighterIndex, slot, itemTypeId, LOCAL_SLOT),
+      onItemRelease: (fighterIndex, slot) => itemPickupCaption.release(fighterIndex, slot),
       onMatchOver: (winnerIndex, leaderboard, settings) => {
+        itemPickupCaption.clear();
         hud.hide();
         inMatchButtons.hideAll();
         touchControls.hide();
@@ -144,6 +148,7 @@ export class LocalMatchFlow {
       const match = session.match;
       const adapter = session.adapter;
       if (match && adapter && !match.isOver()) {
+        itemPickupCaption.update();
         const extras = Array.from({ length: adapter.fighterCount }, (_, i) => {
           const status = adapter.status(i);
           return { eliminated: status.eliminated, placement: status.placement };

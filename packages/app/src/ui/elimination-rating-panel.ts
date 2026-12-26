@@ -12,6 +12,10 @@ export class EliminationRatingPanel {
   private readonly parent: HTMLElement;
   private readonly isTouchActive: () => boolean;
 
+  get isVisible(): boolean {
+    return this.root !== null;
+  }
+
   constructor(parent: HTMLElement, isTouchActive: () => boolean) {
     this.parent = parent;
     this.isTouchActive = isTouchActive;
