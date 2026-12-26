@@ -6,7 +6,7 @@
 // it inline for a fighter whose CharacterData.name is 'Voltling'.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import type { Pose } from './fighter-pose.ts';
+import { strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -71,10 +71,10 @@ export function drawVoltlingSilhouette(
   // Jagged lightning-bolt limb on the facing side: a zig-zag rather than a
   // smooth wedge or stub, so it breaks the outline unlike any other limb.
   const rootX = facing * HALF_W * 0.9;
-  const len = HALF_W * (2.2 + pose.limbExtend * 1.4);
-  const tipX = rootX + facing * Math.cos(pose.limbAngle) * len;
+  const len = HALF_W * (1.4 + pose.limbExtend * 2.2);
   const tipY = midY + Math.sin(pose.limbAngle) * len * 0.5;
-  const midX = rootX + facing * Math.cos(pose.limbAngle) * len * 0.5;
+  const tipX = strikeTipX(pose, facing, rootX + facing * Math.cos(pose.limbAngle) * len, tipY);
+  const midX = (rootX + tipX) / 2;
   g.poly([rootX, midY - 1, midX, midY - 4, tipX, tipY, midX, midY + 3, rootX, midY + 3]);
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });

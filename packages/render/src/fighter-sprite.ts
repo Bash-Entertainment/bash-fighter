@@ -170,7 +170,11 @@ export class FighterSprite {
     // Everything the shape depends on. An idle, falling or shielding
     // fighter keeps the same one for many frames, and rebuilding geometry
     // is the expensive part of drawing a fighter.
-    const shape = `${state.characterName}|${tint}|${state.facing}|${expression}|${pose.limbAngle}|${pose.limbExtend}`;
+    // A strike's limb length also depends on how the body is leaned and scaled.
+    const strike = pose.strike
+      ? `${pose.strike.reach}|${pose.strike.hold}|${pose.bodyLean}|${pose.bodyScaleX}|${pose.bodyScaleY}`
+      : '';
+    const shape = `${state.characterName}|${tint}|${state.facing}|${expression}|${pose.limbAngle}|${pose.limbExtend}|${strike}`;
     if (shape !== this.drawnShape) {
       this.drawnShape = shape;
       this.body.clear();

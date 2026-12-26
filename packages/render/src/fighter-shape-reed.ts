@@ -6,7 +6,7 @@
 // CharacterData.name is 'Reed'.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import type { Pose } from './fighter-pose.ts';
+import { strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -63,11 +63,11 @@ export function drawReedSilhouette(
   // from the body than any other character's limb, visually promising
   // the long disjointed reach the moveset actually has.
   const rootX = facing * HALF_W * 0.8;
-  const reach = HALF_W * (5 + pose.limbExtend * 3.5);
-  const kinkX = rootX + facing * Math.cos(pose.limbAngle) * reach * 0.55;
-  const kinkY = waistY + Math.sin(pose.limbAngle) * reach * 0.2;
-  const tipX = rootX + facing * Math.cos(pose.limbAngle) * reach;
+  const reach = HALF_W * (3.6 + pose.limbExtend * 4.9);
   const tipY = waistY + Math.sin(pose.limbAngle) * reach * 0.35;
+  const tipX = strikeTipX(pose, facing, rootX + facing * Math.cos(pose.limbAngle) * reach, tipY);
+  const kinkX = rootX + (tipX - rootX) * 0.55;
+  const kinkY = waistY + Math.sin(pose.limbAngle) * reach * 0.2;
   g.poly([rootX, waistY - 1.5, kinkX, kinkY - 2, tipX, tipY, kinkX, kinkY + 2, rootX, waistY + 1.5]);
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });

@@ -6,7 +6,7 @@
 // 'Scrapper'.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import type { Pose } from './fighter-pose.ts';
+import { strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -52,11 +52,11 @@ export function drawScrapperSilhouette(
 
   // Short, blunt forward fist on the facing side -- the shortest limb
   // reach of any character, matching its shortest-range moveset.
-  const len = HALF_W * 0.5 + pose.limbExtend * HALF_W * 0.6;
+  const len = HALF_W * 0.3 + pose.limbExtend * HALF_W * 0.8;
   const rootX = facing * HALF_W * 0.8;
   const rootY = topY + HEIGHT * 0.55;
-  const tipX = rootX + facing * Math.cos(pose.limbAngle) * len;
   const tipY = rootY + Math.sin(pose.limbAngle) * len * 0.6;
+  const tipX = strikeTipX(pose, facing, rootX + facing * Math.cos(pose.limbAngle) * len, tipY - 2.5);
   g.poly([rootX, rootY - 2.5, tipX, tipY - 2.5, tipX, tipY + 2.5, rootX, rootY + 2.5]);
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 2 });

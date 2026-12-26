@@ -4,7 +4,7 @@
 // same signature as the other fighter-shape-* files.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import type { Pose } from './fighter-pose.ts';
+import { strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { tonesOf } from './fighter-shading.ts';
 
@@ -44,11 +44,11 @@ export function drawAnchorSilhouette(
   // One massive slab arm on the facing side -- much thicker than any
   // other character's limb, standing in for a crushing grapple-style
   // hold rather than a strike.
-  const len = HALF_W * 0.75 + pose.limbExtend * HALF_W * 0.9;
+  const len = HALF_W * 0.45 + pose.limbExtend * HALF_W * 1.2;
   const rootX = facing * HALF_W * 0.95;
   const rootY = topY + HEIGHT * 0.45;
-  const tipX = rootX + facing * Math.cos(pose.limbAngle) * len;
   const tipY = rootY + Math.sin(pose.limbAngle) * len * 0.6;
+  const tipX = strikeTipX(pose, facing, rootX + facing * Math.cos(pose.limbAngle) * len, tipY - 6);
   g.poly([rootX, rootY - 6, tipX, tipY - 6, tipX, tipY + 6, rootX, rootY + 6]);
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 2.5 });
