@@ -20,6 +20,7 @@ import {
   type CharacterData,
   type FrameWindowKind,
   type FighterStateValue,
+  type MoveIdValue,
 } from '@bash-fighter/sim';
 import type { AnimationParams } from '@bash-fighter/content';
 
@@ -144,6 +145,25 @@ function deadPose(ticks: number): Pose {
   };
 }
 
+// Shape drawers already multiply horizontal limb offset by `facing`, while
+// vertical offset uses `Math.sin(limbAngle)` directly in screen coords (+Y is
+// down). `limbAngle` must therefore be facing-independent so left and right
+// attacks mirror cleanly: negative angles lift the limb upward (countering
+// positive forward `bodyLean` on horizontal strikes or reaching above for
+// `UAIR`), and positive angles aim downward for `DAIR`.
+function swingAngleForMove(moveId: MoveIdValue, anim: AnimationParams): number {
+  switch (moveId) {
+    case MoveId.UAIR:
+      return -(anim.swing + 0.8);
+    case MoveId.DAIR:
+      return Math.min(anim.swing, 0.9);
+    case MoveId.JAB:
+    case MoveId.FTILT:
+    default:
+      return -anim.swing;
+  }
+}
+
 function attackPose(
   moveId: number,
   moveFrame: number,
@@ -160,15 +180,18 @@ function attackPose(
   const frac = window.duration > 1 ? frameInWindow / (window.duration - 1) : 1;
   if (moveId === MoveId.SPECIAL) return specialPose(window.kind, frac, facing, anim);
 
+  const swingAngle = swingAngleForMove(moveId as MoveIdValue, anim);
+
   if (window.kind === 'startup') {
     // Anticipation: cock back away from the swing direction, growing
     // with frac. `attackTimingScale` makes this deeper (not longer --
     // duration is the sim's frame count) for heavier characters.
     const depth = anim.windup * anim.attackTimingScale * frac;
+    const windupSign = swingAngle < 0 ? 1 : -1;
     return {
       ...NEUTRAL_POSE,
       bodyLean: -facing * depth,
-      limbAngle: -facing * depth,
+      limbAngle: windupSign * depth,
       limbExtend: 0.15,
       bodyScaleX: 1 + 0.05 * frac,
     };
@@ -181,7 +204,7 @@ function attackPose(
     return {
       ...NEUTRAL_POSE,
       bodyLean: facing * anim.swing * reach,
-      limbAngle: facing * anim.swing * reach,
+      limbAngle: swingAngle * reach,
       limbExtend: 1,
       bodyScaleX: 0.95,
     };
@@ -191,7 +214,7 @@ function attackPose(
   return {
     ...NEUTRAL_POSE,
     bodyLean: facing * anim.swing * recover * 0.5,
-    limbAngle: facing * anim.swing * recover * 0.5,
+    limbAngle: swingAngle * recover * 0.5,
     limbExtend: recover,
   };
 }
@@ -207,7 +230,7 @@ function specialPose(kind: FrameWindowKind, frac: number, facing: 1 | -1, anim: 
     return {
       ...NEUTRAL_POSE,
       bodyLean: -facing * depth,
-      limbAngle: -facing * depth * 1.2,
+      limbAngle: depth * 1.2,
       limbExtend: 0.1,
       bodyScaleY: 1 - 0.18 * frac,
       bodyScaleX: 1 + 0.14 * frac,
@@ -219,7 +242,7 @@ function specialPose(kind: FrameWindowKind, frac: number, facing: 1 | -1, anim: 
     return {
       ...NEUTRAL_POSE,
       bodyLean: facing * anim.swing * 1.3 * reach,
-      limbAngle: facing * anim.swing * 1.3 * reach,
+      limbAngle: -anim.swing * 1.3 * reach,
       limbExtend: 1.4,
       bodyScaleY: 0.92,
       bodyScaleX: 1.12,
@@ -229,7 +252,7 @@ function specialPose(kind: FrameWindowKind, frac: number, facing: 1 | -1, anim: 
   return {
     ...NEUTRAL_POSE,
     bodyLean: facing * anim.swing * 0.7 * slump,
-    limbAngle: facing * anim.swing * 0.7 * slump,
+    limbAngle: -anim.swing * 0.7 * slump,
     limbExtend: slump,
     bodyScaleY: 1 - 0.1 * slump,
     bodyBob: -1.5 * slump,
