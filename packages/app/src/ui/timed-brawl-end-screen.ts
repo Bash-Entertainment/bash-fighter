@@ -42,6 +42,7 @@ export class TimedBrawlEndScreen {
       <div class="tb-new-best hidden" id="tb-new-best">New best</div>
       <div class="subtitle" id="tb-next"></div>
       <div class="tb-standings" id="tb-standings"></div>
+      <div class="trail-line" role="status"></div>
       <button class="btn btn-primary" id="tb-rematch-btn">Play again</button>
       <div class="match-rating-slot"></div>
       <div class="feedback-end-screen-block">
@@ -74,6 +75,7 @@ export class TimedBrawlEndScreen {
    *   single source of truth for placement (see buildStandings).
    * @param scores every fighter's final koCount/deathCount.
    * @param localSlot the slot this client played, when known.
+   * @param trailLine cosmetic trail progress (trail-unlocks.ts), '' for none.
    */
   show(
     winnerSlot: number | null,
@@ -81,7 +83,9 @@ export class TimedBrawlEndScreen {
     scores: readonly TimedBrawlScore[],
     localSlot?: number,
     nameFor?: (slot: number) => string,
+    trailLine = '',
   ): void {
+    (this.root.querySelector('.trail-line') as HTMLDivElement).textContent = trailLine;
     const standings = buildStandings(leaderboard, scores);
     const won = localSlot !== undefined && localSlot !== null && localSlot >= 0 && localSlot === winnerSlot;
     // Deliberately no per-fighter colour on the headline itself -- keep

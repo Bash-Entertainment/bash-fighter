@@ -522,6 +522,8 @@ export function buildSessionReportMessage(input: {
   /** See SessionReportMessage.renderStalled. Same "absent means not
    *  tracked" convention as contextLostCount above. */
   renderStalled?: boolean;
+  /** See SessionReportMessage.finishedMatches. Null when storage is unavailable. */
+  finishedMatches?: number | null;
   /** See SessionReportMessage.frameHistogram. Same convention. */
   frameHistogram?: number[];
   /** See SessionReportMessage.hiddenFrames. Same convention. */
@@ -581,6 +583,7 @@ export function buildSessionReportMessage(input: {
   }
   if (typeof input.feedbackPrompted === 'boolean') msg.feedbackPrompted = input.feedbackPrompted;
   if (typeof input.attackHintShown === 'boolean') msg.attackHintShown = input.attackHintShown;
+  if (typeof input.finishedMatches === 'number') msg.finishedMatches = input.finishedMatches;
   if (typeof input.requeued === 'boolean') {
     msg.requeued = input.requeued;
   }

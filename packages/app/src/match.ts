@@ -18,7 +18,8 @@ import {
   type MatchSettings,
   DEFAULT_ARENA,
 } from '@bash-fighter/sim';
-import { buildLocalBots, buildTickInputs, type BotController } from './local-crowd-bots.ts';
+import { buildLocalBots, buildTickInputs, hasHumanAttackPress, type BotController } from './local-crowd-bots.ts';
+import { LOCAL_ATTACK_EVENT } from './ui/controls-hint.ts';
 import { PLACEHOLDER_CHARACTER, createMatchSim, pickArenaId } from '@bash-fighter/content';
 import { InputManager } from '@bash-fighter/input';
 import {
@@ -105,6 +106,7 @@ export class Match {
   private currHazardSnapshots: HazardSnapshot[];
   private lastStocks: number[];
   private over = false;
+  private attackAnnounced = false;
   private pendingEvents: import('./effects-events.ts').EffectEvent[] = [];
   // Debounce for the boundary-danger sound: only fires on the falling->
   // rising crossing of the threshold, never continuously while inside the
@@ -274,6 +276,10 @@ export class Match {
     if (this.over) return;
     const polled: InputFrame[] = this.input.poll();
     const inputs: InputFrame[] = buildTickInputs(this.sim, polled, this.bots, this.numFighters);
+    if (!this.attackAnnounced && hasHumanAttackPress(inputs, this.bots)) {
+      this.attackAnnounced = true;
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(LOCAL_ATTACK_EVENT));
+    }
     this.sim.advance(inputs);
 
     this.prevSnapshots = this.currSnapshots;
@@ -373,7 +379,10 @@ export class Match {
       hazards.push({ active: true, x, y, halfWidth: HAZARD_MARKER_HALF_WIDTH });
     }
 
-    const { hitEffects, eliminationEffects } = this.effectsBridge.consume(this.pendingEvents, this.currSnapshots);
+    const { hitEffects, eliminationEffects, explosionEffects } = this.effectsBridge.consume(
+      this.pendingEvents,
+      this.currSnapshots,
+    );
     this.pendingEvents = [];
 
     // Hazard/boundary danger cue for the local player only (index 0 in
@@ -424,6 +433,7 @@ export class Match {
       hash: this.currentHash(),
       hitEffects,
       eliminationEffects,
+      explosionEffects,
       crownSlot: this.sim.getCrownHolder(),
       liveArenaBounds: currentArenaBounds(blastRect),
       previewArenaBounds: previewArenaBounds(

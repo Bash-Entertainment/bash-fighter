@@ -61,6 +61,7 @@ export interface StoredSessionEndRecord {
   /** See session-telemetry.ts logSessionEnd's matching fields for how
    *  these are computed (added 2026-09-27). */
   attackPresses: number | null;
+  specialPresses: number | null;
   hitsLanded: number | null;
   damageDealt: number | null;
   touchActive: boolean | null;
@@ -75,6 +76,8 @@ export interface StoredSessionEndRecord {
   /** Visitor had been shown the one-tap feedback prompt (see exit-intent.ts). */
   feedbackPrompted?: boolean | null;
   attackHintShown?: boolean | null;
+  /** Finished online matches when this one started; null when not reported. */
+  finishedMatches?: number | null;
   /** Self-declared QA hint for this seat (see Seat.qa / ClientSessionProfile.qa).
    *  Always present (true or false) on records written by this code;
    *  absent from records written before this field existed, which the
@@ -384,6 +387,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       koCount: match.sim ? match.sim.getFighter(conn.slot).koCount : null,
       deathCount: match.sim ? match.sim.getFighter(conn.slot).deathCount : null,
       attackPresses: seat.attackPresses ?? null,
+      specialPresses: seat.specialPresses ?? null,
       hitsLanded: seat.hitsLanded ?? null,
       damageDealt: seat.damageDealt == null ? null : Math.round(seat.damageDealt / 65536),
       touchActive: profile?.touchActive ?? null,
@@ -396,6 +400,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       autoContinued: report?.autoContinued ?? null,
       feedbackPrompted: report?.feedbackPrompted ?? null,
       attackHintShown: report?.attackHintShown ?? null,
+      finishedMatches: report?.finishedMatches ?? null,
       source: profile?.source ?? null,
       matchIndex: profile?.matchIndex ?? null,
       qa: seat.qa,

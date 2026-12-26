@@ -621,6 +621,18 @@ test('sessionReport: attackHintShown is kept only when a strict boolean', () => 
   assert.equal((dropped as { attackHintShown?: boolean })?.attackHintShown, undefined);
 });
 
+test('sessionReport: finishedMatches is kept only as a bounded non-negative integer', () => {
+  const parse = (finishedMatches: unknown) =>
+    parseClientControl(
+      JSON.stringify({ t: 'sessionReport', firstInputMs: 100, inputTicks: 10, frameMedianMs: 16, frameP95Ms: 20, finishedMatches }),
+    ) as { finishedMatches?: number } | null;
+  assert.equal(parse(0)?.finishedMatches, 0);
+  assert.equal(parse(12)?.finishedMatches, 12);
+  for (const bad of [-1, 1.5, '3', null, 1e9]) {
+    assert.equal(parse(bad)?.finishedMatches, undefined, `finishedMatches ${String(bad)} must be dropped`);
+  }
+});
+
 test('sessionReport: requeued is kept only when a strict boolean', () => {
   const sessionReportWith = (extra: Record<string, unknown>) =>
     JSON.stringify({ t: 'sessionReport', firstInputMs: 100, inputTicks: 10, frameMedianMs: 16, frameP95Ms: 20, ...extra });

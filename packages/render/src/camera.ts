@@ -63,6 +63,45 @@ export interface CameraConfig {
    * prevents the frame from wandering past where a fighter could
    * actually be, never forces it toward empty headroom. */
   clampBounds?: ArenaBounds;
+  /** Outer ends and lowest floor of the stage's platforms. A local fighter
+   * beyond them is kept in view even past `clampBounds`. */
+  stageExtent?: { minX: number; maxX: number; minY: number };
+}
+
+type Point = { x: number; y: number };
+
+/** Fastest the camera pans while holding an off-stage local fighter. A launch
+ * may outrun it, but the hold itself never reads as a camera jerk. */
+const HOLD_MAX_PAN_PX_S = 900;
+const LOCAL_FIGHTER_HALF_HEIGHT = FIGHTER_WORLD_HEIGHT / 2;
+
+function isOffStage(cfg: CameraConfig, p: Point): boolean {
+  const e = cfg.stageExtent;
+  return !!e && (p.x < e.minX || p.x > e.maxX || p.y < e.minY);
+}
+
+/** `view` panned just enough to hold the whole body of the fighter at `p`;
+ * `view` itself when it already does. */
+function holding(view: CameraView, cfg: CameraConfig, p: Point): CameraView {
+  const slackX = Math.max(0, cfg.viewWidth / 2 / view.scale - LOCAL_FIGHTER_HALF_WIDTH);
+  const slackY = Math.max(0, cfg.viewHeight / 2 / view.scale - LOCAL_FIGHTER_HALF_HEIGHT);
+  const dx = p.x - view.centerX;
+  const dy = p.y + LOCAL_FIGHTER_HALF_HEIGHT - view.centerY;
+  const overX = Math.sign(dx) * Math.max(0, Math.abs(dx) - slackX);
+  const overY = Math.sign(dy) * Math.max(0, Math.abs(dy) - slackY);
+  if (overX === 0 && overY === 0) return view;
+  return { ...view, centerX: view.centerX + overX, centerY: view.centerY + overY };
+}
+
+/** `next`, moved no further from `prev` than HOLD_MAX_PAN_PX_S allows. */
+function limitPan(prev: CameraView, next: CameraView, dtMs: number): { view: CameraView; limited: boolean } {
+  const dx = next.centerX - prev.centerX;
+  const dy = next.centerY - prev.centerY;
+  const max = (HOLD_MAX_PAN_PX_S * dtMs) / 1000 / next.scale;
+  const distance = Math.hypot(dx, dy);
+  if (distance <= max) return { view: next, limited: false };
+  const k = max / distance;
+  return { view: { ...next, centerX: prev.centerX + dx * k, centerY: prev.centerY + dy * k }, limited: true };
 }
 
 // Reduced-motion camera damping (issue #24). The existing "Reduce screen
@@ -82,6 +121,9 @@ export interface CameraConfig {
 let cameraReducedMotion = false;
 let smoothedView: CameraView | null = null;
 let smoothedScaleFloor: number | null = null;
+/** True from the frame the camera starts holding an off-stage local fighter
+ * until it is back to its normal framing without panning fast. */
+let holdingLocal = false;
 /** The widest zoom the camera may use is derived every frame from how many
  * fighters are alive and how far apart they stand, so it jumps whenever
  * someone is knocked out, respawns or gets launched. In production that
@@ -136,6 +178,7 @@ const LOCAL_FOLLOW_TAU_MS = 100;
  * target instead of gliding in from a stale position. Call this whenever
  * the thing being watched changes discontinuously. */
 export function resetCameraSmoothing(): void {
+  holdingLocal = false;
   smoothedView = null;
   smoothedScaleFloor = null;
 }
@@ -145,6 +188,7 @@ export function setCameraReducedMotion(reduced: boolean): void {
   // Drop any in-progress smoothing state so re-enabling later starts
   // fresh from wherever the camera actually is, rather than blending
   // from a stale, possibly far-away point.
+  holdingLocal = false;
   smoothedView = null;
   smoothedScaleFloor = null;
 }
@@ -163,7 +207,14 @@ export function computeCamera(
   dtMs = 1000 / 60,
   localPlayerPos?: { x: number; y: number } | null,
 ): CameraView {
-  const raw = computeRawCamera(positions, cfg, localPlayerPos);
+  let raw = computeRawCamera(positions, cfg, localPlayerPos);
+  const offStage = localPlayerPos && isOffStage(cfg, localPlayerPos) ? localPlayerPos : null;
+  let hold = false;
+  if (offStage) {
+    const held = holding(raw, cfg, offStage);
+    hold = held !== raw;
+    raw = held;
+  }
   if (smoothedView === null) {
     smoothedView = raw;
     return raw;
@@ -190,6 +241,7 @@ export function computeCamera(
     smoothedScaleFloor = null;
     return raw;
   }
+  const previous = smoothedView;
   smoothedView = containFighters(
     {
       centerX: lerp(smoothedView.centerX, raw.centerX, t),
@@ -201,6 +253,16 @@ export function computeCamera(
     raw.minSizeFollow ? (cfg.minFighterPx ?? MIN_FIGHTER_PX) / FIGHTER_WORLD_HEIGHT : undefined,
     dt,
   );
+  if (offStage) {
+    const held = holding(smoothedView, cfg, offStage);
+    hold ||= held !== smoothedView;
+    smoothedView = held;
+  }
+  if (hold || holdingLocal) {
+    const { view, limited } = limitPan(previous, smoothedView, dt);
+    smoothedView = view;
+    holdingLocal = hold || limited;
+  }
   return raw.minSizeFollow ? { ...smoothedView, minSizeFollow: true } : smoothedView;
 }
 
@@ -616,9 +678,9 @@ export function worldToScreen(
   cam: CameraView,
   viewWidth: number,
   viewHeight: number,
+  out: { x: number; y: number } = { x: 0, y: 0 },
 ): { x: number; y: number } {
-  return {
-    x: viewWidth / 2 + (x - cam.centerX) * cam.scale,
-    y: viewHeight / 2 - (y - cam.centerY) * cam.scale,
-  };
+  out.x = viewWidth / 2 + (x - cam.centerX) * cam.scale;
+  out.y = viewHeight / 2 - (y - cam.centerY) * cam.scale;
+  return out;
 }
