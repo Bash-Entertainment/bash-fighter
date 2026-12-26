@@ -38,7 +38,7 @@ export class NetStatus {
 
   set(state: ConnectionState, detail?: string): void {
     this.statusLine.classList.remove('hidden');
-    this.statusLine.textContent = detail ? `${STATE_LABEL[state]} — ${detail}` : STATE_LABEL[state];
+    this.statusLine.textContent = detail ? `${STATE_LABEL[state]}: ${detail}` : STATE_LABEL[state];
     this.statusLine.dataset.state = state;
   }
 

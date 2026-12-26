@@ -18,11 +18,11 @@ const nameFor = (slot: number) => ['Fuzz', 'Grit', 'Wisp', 'Sweeper'][slot] as s
 test('a tied headline never claims first place for a player who did not tie', () => {
   const headline = tiedHeadline(standings, 3, nameFor);
   assert.ok(!headline.includes('you'), headline);
-  assert.equal(headline, 'Time out — Fuzz and Grit tied');
+  assert.equal(headline, 'Time out: Fuzz and Grit tied');
 });
 
 test('a tied headline says "you" when the player is one of the leaders', () => {
-  assert.equal(tiedHeadline(standings, 0, nameFor), 'Time out — you tied for first');
+  assert.equal(tiedHeadline(standings, 0, nameFor), 'Time out: you tied for first');
 });
 
 test('three or more tied leaders collapse to a count', () => {
@@ -31,11 +31,11 @@ test('three or more tied leaders collapse to a count', () => {
     { slot: 1, koCount: 3, deathCount: 1 },
     { slot: 2, koCount: 3, deathCount: 1 },
   ]);
-  assert.equal(tiedHeadline(many, 5, nameFor), 'Time out — Fuzz and 2 others tied');
+  assert.equal(tiedHeadline(many, 5, nameFor), 'Time out: Fuzz and 2 others tied');
 });
 
 test('a spectator with no slot still gets a truthful headline', () => {
-  assert.equal(tiedHeadline(standings, undefined, nameFor), 'Time out — Fuzz and Grit tied');
+  assert.equal(tiedHeadline(standings, undefined, nameFor), 'Time out: Fuzz and Grit tied');
 });
 
 const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
