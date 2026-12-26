@@ -26,6 +26,7 @@ import {
 import { ALL_ARENAS, type ArenaEntry } from '@bash-fighter/content';
 import { arenaDataToStageBounds } from './arena-adapter.ts';
 import { computeCamera, resetCameraSmoothing, type CameraView } from './camera.ts';
+import { isInPlay, LocalFollow } from './in-play.ts';
 import { matchCameraConfig } from './framing.ts';
 
 const N = 20;
@@ -85,6 +86,7 @@ function runStage(
   const bots = Array.from({ length: N }, (_, i) => new BotController(i, BotDifficulty.EASY, deriveBotSeed(seed, i)));
   const stage = arenaDataToStageBounds(entry.arena);
   resetCameraSmoothing();
+  const follow = new LocalFollow();
   let prev: CameraView | null = null;
   const pans: number[] = [];
   const zooms: number[] = [];
@@ -94,20 +96,21 @@ function runStage(
     const pos: { x: number; y: number; grounded: boolean }[] = [];
     for (let i = 0; i < N; i++) {
       const f = sim.getFighter(i);
-      const y = fx.toFloat(f.posY);
-      if (f.eliminated || y < -10000) continue;
-      pos.push({ x: fx.toFloat(f.posX), y, grounded: f.grounded });
+      if (!isInPlay(f)) continue;
+      pos.push({ x: fx.toFloat(f.posX), y: fx.toFloat(f.posY), grounded: f.grounded });
     }
+    const me = sim.getFighter(0);
+    const mePos = { x: fx.toFloat(me.posX), y: fx.toFloat(me.posY) };
+    const local = follow.target({ ...mePos, eliminated: me.eliminated, state: me.state });
     if (pos.length === 0) continue;
     const span = Math.max(...pos.map((p) => p.x)) - Math.min(...pos.map((p) => p.x)) + 40;
-    const cfg = matchCameraConfig(stage, VW, VH, pos.length, span);
-    const cam = computeCamera(pos, cfg, DT, pos[0]);
+    const cfg = matchCameraConfig(stage, VW, VH, N, span);
+    const cam = computeCamera(pos, cfg, DT, local);
     const off = (p: { x: number; y: number }) =>
       Math.abs(p.x - cam.centerX) * cam.scale > VW / 2 || Math.abs(p.y - cam.centerY) * cam.scale > VH / 2;
     frames++;
     if (pos.some((p) => p.grounded && off(p))) groundedOff++;
-    const me = sim.getFighter(0);
-    if (!me.eliminated && fx.toFloat(me.posY) > -10000 && off({ x: fx.toFloat(me.posX), y: fx.toFloat(me.posY) })) localOff++;
+    if (isInPlay(me) && off(mePos)) localOff++;
     if (prev) {
       const pan = Math.hypot(cam.centerX - prev.centerX, cam.centerY - prev.centerY) * cam.scale * 60;
       pans.push(pan);

@@ -34,6 +34,10 @@ export class ControlsHint {
   private readonly onInput = (): void => this.noteMovement();
   private readonly onAttack = (): void => this.acknowledge();
 
+  get isVisible(): boolean {
+    return !this.el.classList.contains('hidden');
+  }
+
   constructor(parent: HTMLElement) {
     this.el = document.createElement('div');
     this.el.id = 'controls-hint';

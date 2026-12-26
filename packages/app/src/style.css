@@ -275,6 +275,10 @@ html, body {
   color: var(--ink-dim);
 }
 
+.how-to-play a {
+  color: inherit;
+}
+
 .how-to-play p {
   margin: 0 0 8px;
   text-wrap: pretty;
@@ -1225,6 +1229,10 @@ html, body {
   letter-spacing: 0.1em;
 }
 
+.hud-list.dense .hud-card.is-you .stocks[data-player-tag]::after {
+  content: attr(data-player-tag);
+}
+
 .hud-card {
   background: rgba(20, 23, 27, 0.85);
   border-left: 3px solid var(--ink-dim);
@@ -1573,6 +1581,10 @@ html, body {
   font-size: 9px;
   letter-spacing: 0.1em;
   color: var(--ink);
+}
+
+.hud-card.is-you[data-player-tag]::before {
+  content: attr(data-player-tag);
 }
 
 .spectator-banner {
@@ -2803,12 +2815,24 @@ body.end-screen-open #net-mode-line {
   pointer-events: none;
   animation: attack-hint-in 0.25s ease-out;
 }
+.item-pickup-caption {
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
+}
 .attack-hint.hidden,
 .touch-attack-hint-label.hidden { display: none; }
 .attack-hint.reduced { animation: none; }
 @keyframes attack-hint-in {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+@media (max-width: 700px) {
+  .item-pickup-caption {
+    bottom: calc(232px + env(safe-area-inset-bottom));
+  }
 }
 .touch-btn.hinted {
   border-color: var(--accent);

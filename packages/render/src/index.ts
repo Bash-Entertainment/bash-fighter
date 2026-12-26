@@ -18,12 +18,13 @@ import {
 } from './camera.ts';
 import { drawStage, type StageBounds } from './stage.ts';
 import { isCameraReducedMotion } from './camera.ts';
+import { isInPlay, LocalFollow } from './in-play.ts';
 import { FighterSprite } from './fighter-sprite.ts';
 import { BODY_WIDTH, BODY_HEIGHT, HEAD_RADIUS } from './fighter-shape-placeholder.ts';
 import { ItemSprite } from './item-sprite.ts';
 import { HazardSprite } from './hazard-sprite.ts';
 import { drawDebugBoxes, makeDebugText, formatDebugText, type DebugFighterInput } from './debug-overlay.ts';
-import { EffectsLayer } from './effects.ts';
+import { EffectsLayer, EXPLOSION_HALF_WORLD } from './effects.ts';
 import { PlayerTrail } from './player-trail.ts';
 import { resolveAnimation } from '@bash-fighter/content';
 import {
@@ -71,7 +72,7 @@ export { PALETTE, FONT_FAMILY, UI_FONT_FAMILY } from './palette.ts';
 export { clampRenderResolution } from './resolution.ts';
 export { AdaptiveResolutionGovernor } from './adaptive-resolution.ts';
 export { renderCharacterIcon } from './character-icon.ts';
-export type { RenderFighterState, RenderItemState, RenderHazardState, PendingHitEffect, PendingEliminationEffect, RenderFrame } from './types.ts';
+export type { RenderFighterState, RenderItemState, RenderHazardState, PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect, RenderFrame } from './types.ts';
 
 // Camera framing-floor geometry lives in framing.ts (extracted so it can be
 // unit-tested without pulling in Pixi/DOM -- see test/framing.test.ts). The
@@ -295,6 +296,7 @@ export class Renderer {
   // Dark plate behind the YOU badge, so it reads over any fighter colour.
   private readonly localBadgePlate = new Graphics();
   private readonly crownMarker = new Graphics();
+  private readonly localFollow = new LocalFollow();
   private crownSlot: number | null = null;
   // Fixed screen-space corner readout of the local player's own damage --
   // see computeLocalDamageReadout in badge-layout.ts for why this exists
@@ -749,7 +751,7 @@ export class Renderer {
   private layoutBadges(candidates: BadgeCandidate[], bodyBoxes: BodyBox[]): void {
     this.ensureBadgePool(candidates.length);
     this.badgeFrameCounter += 1;
-    const slotsKey = candidates.map((c) => c.slot).join(',');
+    const slotsKey = candidates.map((c) => `${c.slot}:${c.localLabel ?? (c.isLocalPlayer ? 'L' : '')}`).join(',');
     const structureChanged = slotsKey !== this.lastBadgeCandidateSlotsKey;
     const dueForRecompute = this.badgeFrameCounter % Renderer.BADGE_LAYOUT_INTERVAL === 0;
     if (structureChanged || dueForRecompute || this.cachedBadgePlacements.length === 0) {
@@ -1030,11 +1032,9 @@ export class Renderer {
         }
       : this.stageBounds;
 
-    const fighterPositions = liveFighters.map((f) => ({ x: f.x, y: f.y }));
+    const fighterPositions = liveFighters.filter(isInPlay).map((f) => ({ x: f.x, y: f.y }));
     const localCandidate =
       frame.localPlayerIndex !== undefined ? frame.fighters[frame.localPlayerIndex] : undefined;
-    const localLivingFighter =
-      localCandidate && !localCandidate.eliminated ? localCandidate : undefined;
     // Matches camera.ts's own fSpanX padding exactly, so the framing
     // floor's aspect-ratio step (framing.ts) trims to the same effective
     // width computeRawCamera will end up using -- see
@@ -1061,7 +1061,7 @@ export class Renderer {
         // (camera.ts) has to give up on framing everyone -- undefined while
         // spectating or once this client is eliminated, which makes the
         // floor centre on the living centroid instead.
-        localLivingFighter ? { x: localLivingFighter.x, y: localLivingFighter.y } : null,
+        this.localFollow.target(localCandidate),
       );
     // Dev/QA hook: the camera is computed here and nowhere else, and it is
     // the one piece of framing state that cannot be inferred from the
@@ -1130,6 +1130,17 @@ export class Renderer {
       const screen = worldToScreen(elim.worldX, elim.worldY, cam, vw, vh);
       this.effects.spawnElimination(screen.x, screen.y, shakeAttenuationFor(elim.worldX, elim.worldY));
     }
+    for (const boom of frame.explosionEffects ?? []) {
+      const screen = worldToScreen(boom.worldX, boom.worldY, cam, vw, vh);
+      // Half-extent in screen px from this frame's camera scale, so the
+      // burst covers the blast's real 40x40 world units at any zoom.
+      this.effects.spawnExplosion(
+        screen.x,
+        screen.y,
+        EXPLOSION_HALF_WORLD * cam.scale,
+        shakeAttenuationFor(boom.worldX, boom.worldY),
+      );
+    }
 
     // Freeze-frame: hold the last drawn picture for a few milliseconds on
     // a strong hit. This never touches the sim -- it just skips this
@@ -1141,7 +1152,7 @@ export class Renderer {
       this.effects.update(dtMs);
       for (let i = 0; i < frame.fighters.length; i++) {
         const f = frame.fighters[i] as RenderFighterState;
-        if (f.eliminated) this.effects.resetTrail(i);
+        if (!isInPlay(f)) this.effects.resetTrail(i);
         else this.effects.syncTrailPos(i, f.x, f.y);
       }
       return;
@@ -1171,7 +1182,7 @@ export class Renderer {
     for (let i = 0; i < frame.fighters.length; i++) {
       const f = frame.fighters[i] as RenderFighterState;
       const sprite = this.sprites[i] as FighterSprite;
-      if (f.eliminated) {
+      if (!isInPlay(f)) {
         sprite.root.visible = false;
         this.effects.resetTrail(i);
         continue;
@@ -1184,8 +1195,10 @@ export class Renderer {
       sprite.root.scale.set(cam.scale); // silhouette is drawn in world units
       this.effects.trailFighter(i, f.x, f.y, f.hitstun > 0, dtMs, trailView);
       const char = frame.characters[i] as CharacterData | undefined;
+      const localLabel = frame.localPlayerLabels?.[i];
       const isLocalPlayer = frame.localPlayerIndex === i;
-      if (isLocalPlayer) this.drawSpotlight(now, screen.x, screen.y, cam.scale);
+      const isLocalBadge = localLabel !== undefined || isLocalPlayer;
+      if (isLocalBadge) this.drawSpotlight(now, screen.x, screen.y, cam.scale);
       // Intro emphasis: dim everyone except the local fighter for the
       // first INTRO_EMPHASIS_MS after announceLocalPlayer() was called,
       // easing back to full opacity. See the field doc above.
@@ -1214,9 +1227,10 @@ export class Renderer {
       const headY = screen.y - clampHeadOffsetPx(FighterSprite.HEAD_TOP_OFFSET_WORLD * cam.scale);
       badgeCandidates.push({
         slot: i,
-        isLocalPlayer,
+        isLocalPlayer: isLocalBadge,
+        localLabel,
         headX: screen.x,
-        headY: isLocalPlayer ? Math.min(headY, sprite.silhouetteTopY() - LOCAL_BADGE_HEAD_GAP_PX) : headY,
+        headY: isLocalBadge ? Math.min(headY, sprite.silhouetteTopY() - LOCAL_BADGE_HEAD_GAP_PX) : headY,
         // Presentation only: percent already lives on the RenderFighterState
         // snapshot the sim handed this frame -- nothing here reads or
         // derives sim state, it only decides whether/how to draw a number
@@ -1237,8 +1251,8 @@ export class Renderer {
         bottom: screen.y,
       });
     }
-    if (localLivingFighter && localLivingFighter.state !== FighterStateId.DEAD) {
-      this.playerTrail.update(localLivingFighter.x, localLivingFighter.y + BODY_HEIGHT / 2, dtMs, cam, vw, vh);
+    if (localCandidate && isInPlay(localCandidate)) {
+      this.playerTrail.update(localCandidate.x, localCandidate.y + BODY_HEIGHT / 2, dtMs, cam, vw, vh);
     } else {
       this.playerTrail.clear();
     }

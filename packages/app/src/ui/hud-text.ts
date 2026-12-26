@@ -195,3 +195,27 @@ export function battleRoyaleRank(fighters: readonly { eliminated: boolean; stock
 
 /** The objective paragraph is read once; after this it fades out. */
 export const OBJECTIVE_LINE_VISIBLE_MS = 8000;
+
+/** Per-slot tag labels for a local match (`{ 0: 'P1', 1: 'P2' }` when two
+ * human players share one keyboard), or `undefined` when there is only one
+ * local player (which keeps the single `'YOU'` tag). */
+export function localHumanLabels(humanCount: number): Readonly<Record<number, string>> | undefined {
+  if (humanCount <= 1) return undefined;
+  const labels: Record<number, string> = {};
+  for (let i = 0; i < humanCount; i++) {
+    labels[i] = `P${i + 1}`;
+  }
+  return labels;
+}
+
+/** Tag text for a HUD card (`'P1'` / `'P2'` in multi-player local, `'YOU'` for
+ * the single local player online or 1P, or `''` for other fighters). */
+export function hudCardTag(
+  slot: number,
+  localIndex: number,
+  localLabels?: Readonly<Record<number, string>>,
+): string {
+  const explicit = localLabels?.[slot];
+  if (explicit) return explicit;
+  return slot === localIndex ? 'YOU' : '';
+}

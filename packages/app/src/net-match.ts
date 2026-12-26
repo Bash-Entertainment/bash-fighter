@@ -69,7 +69,7 @@ import { detectFighterEvents, detectItemEvents } from './effects-events.ts';
 import { countdownLabel, GO_LABEL } from './start-countdown.ts';
 import { isEnemyInRange, type AttackHintSample } from './attack-hint.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
-import type { PendingHitEffect, PendingEliminationEffect } from '@bash-fighter/render';
+import type { PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect } from '@bash-fighter/render';
 import { PendingEffectQueue } from './pending-effects.ts';
 
 // Placeholder used only until the real match arena is known (see
@@ -89,6 +89,8 @@ export type ConnectionState =
   | 'outdated';
 
 export interface NetMatchEvents {
+  onItemPickup?(fighterIndex: number, slot: number, itemTypeId: number): void;
+  onItemRelease?(fighterIndex: number, slot: number, itemTypeId: number): void;
   onStateChange?(state: ConnectionState, detail?: string): void;
   onLobby?(players: number, capacity: number, countdownTicks: number, modeName?: string): void;
   /** Fired once, the moment a 'welcome' arrives -- carries the coded
@@ -271,6 +273,7 @@ export class NetMatch {
   // was never observed here in the first place.
   private pendingHitEffects = new PendingEffectQueue<PendingHitEffect>();
   private pendingEliminationEffects = new PendingEffectQueue<PendingEliminationEffect>();
+  private pendingExplosionEffects = new PendingEffectQueue<PendingExplosionEffect>();
 
   private readonly url: string;
   private readonly events: NetMatchEvents;
@@ -1060,12 +1063,17 @@ export class NetMatch {
 
         const fighterEvents = detectFighterEvents(prevF, currF, this.numFighters);
         const itemEvents = detectItemEvents(prevItems, currItems, MAX_ITEMS);
-        const { hitEffects, eliminationEffects } = this.effectsBridge.consume(
+        for (const event of itemEvents) {
+          if (event.type === 'itemPickup') this.events.onItemPickup?.(event.fighterIndex, event.slot, event.itemTypeId);
+          else if (event.type === 'itemRelease') this.events.onItemRelease?.(event.fighterIndex, event.slot, event.itemTypeId);
+        }
+        const { hitEffects, eliminationEffects, explosionEffects } = this.effectsBridge.consume(
           [...fighterEvents, ...itemEvents],
           currF,
         );
         this.pendingHitEffects.push(hitEffects, this.snapshotBaseline.atMs);
         this.pendingEliminationEffects.push(eliminationEffects, this.snapshotBaseline.atMs);
+        this.pendingExplosionEffects.push(explosionEffects, this.snapshotBaseline.atMs);
         // Slow-frame attribution (2026-09-15, see docs/MEASUREMENT.md):
         // remember when a match-transition effect was last queued, so a
         // slow frame shortly after can be flagged as possibly caused by
@@ -1391,6 +1399,7 @@ export class NetMatch {
       hash: this.currSnapHash,
       hitEffects: this.pendingHitEffects.flush(nowMs),
       eliminationEffects: this.pendingEliminationEffects.flush(nowMs),
+      explosionEffects: this.pendingExplosionEffects.flush(nowMs),
       localPlayerIndex: !this.spectating && this.mySlot >= 0 ? this.mySlot : undefined,
       names: this.names,
       crownSlot: this.renderSim.getCrownHolder(),
