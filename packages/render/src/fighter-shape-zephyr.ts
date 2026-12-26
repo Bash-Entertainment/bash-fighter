@@ -4,7 +4,7 @@
 // fighter-shape-* files.
 import { Graphics } from 'pixi.js';
 import { PALETTE } from './palette.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbBasis, limbQuad, type Pose } from './fighter-pose.ts';
 
 // Shorter than every other character (matches its 13x24 hurtbox, the
 // shortest in the cast) and, unlike Voltling's narrow pointed diamond,
@@ -41,12 +41,18 @@ export function drawZephyrSilhouette(g: Graphics, tint: number, facing: 1 | -1, 
   const swing = Math.sin(pose.limbAngle) * len * tailVy;
   const rootX = trail * HALF_W * 0.5;
   const rootY = botY - HEIGHT * 0.15;
-  const tipX = rootX + trail * Math.cos(pose.limbAngle) * len;
-  const tipY = rootY + swing - len * 0.2;
-  g.moveTo(rootX, rootY);
-  g.quadraticCurveTo(rootX + trail * len * 0.4, rootY - len * 0.1, tipX, tipY);
-  g.lineTo(tipX + trail * 2, tipY + 3);
-  g.quadraticCurveTo(rootX + trail * len * 0.3, rootY + 4, rootX, rootY + 3);
+  const [tipX, tipY] = aerialTip(
+    pose,
+    rootX,
+    rootY,
+    rootX + trail * Math.cos(pose.limbAngle) * len,
+    rootY + swing - len * 0.2,
+  );
+  const { px: tpx, py: tpy } = limbBasis(rootX, rootY, tipX, tipY);
+  g.moveTo(rootX - tpx * 1.5, rootY - tpy * 1.5);
+  g.quadraticCurveTo(rootX + (tipX - rootX) * 0.4, rootY + (tipY - rootY) * 0.3, tipX - tpx * 1.5, tipY - tpy * 1.5);
+  g.lineTo(tipX + tpx * 1.5, tipY + tpy * 1.5);
+  g.quadraticCurveTo(rootX + (tipX - rootX) * 0.3 + tpx * 3, rootY + (tipY - rootY) * 0.3 + tpy * 3, rootX + tpx * 1.5, rootY + tpy * 1.5);
   g.closePath();
   g.fill({ color: tint, alpha: 0.9 });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
@@ -55,14 +61,16 @@ export function drawZephyrSilhouette(g: Graphics, tint: number, facing: 1 | -1, 
   // attacks still read as coming from the front.
   const flen = HALF_W * (1.0 + pose.limbExtend * 0.8);
   const fx2 = facing * HALF_W * 0.7;
+  const fRootY = topY + HEIGHT * 0.5;
   const vy = pose.limbVerticalScale ?? 0.5;
-  const ftipX = fx2 + facing * Math.cos(pose.limbAngle) * flen;
-  const ftipY = topY + HEIGHT * 0.5 + Math.sin(pose.limbAngle) * flen * vy;
-  g.moveTo(fx2, topY + HEIGHT * 0.5 - 2);
-  g.lineTo(ftipX, ftipY - 2);
-  g.lineTo(ftipX, ftipY + 2);
-  g.lineTo(fx2, topY + HEIGHT * 0.5 + 2);
-  g.closePath();
+  const [ftipX, ftipY] = aerialTip(
+    pose,
+    fx2,
+    fRootY,
+    fx2 + facing * Math.cos(pose.limbAngle) * flen,
+    fRootY + Math.sin(pose.limbAngle) * flen * vy,
+  );
+  g.poly(limbQuad(fx2, fRootY, ftipX, ftipY, 2));
   g.fill({ color: tint });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
 }

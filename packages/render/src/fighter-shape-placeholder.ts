@@ -5,7 +5,7 @@
 // FighterSprite without those two files importing each other.
 import { Graphics } from 'pixi.js';
 import { PALETTE } from './palette.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbQuad, type Pose } from './fighter-pose.ts';
 
 // World units, not pixels -- also re-exported for anything (e.g. the
 // local-player marker) that needs to know the baseline body size.
@@ -33,8 +33,13 @@ export function drawPlaceholderSilhouette(g: Graphics, tint: number, facing: 1 |
   const ang = pose.limbAngle;
   const baseX = facing * HEAD_RADIUS * 0.6;
   const vy = pose.limbVerticalScale ?? 0.6;
-  const tipX = baseX + facing * Math.cos(ang) * len;
-  const tipY = headCy + Math.sin(ang) * len * vy;
-  g.poly([baseX, headCy - 4, tipX, tipY, baseX, headCy + 4]);
+  const [tipX, tipY] = aerialTip(
+    pose,
+    baseX,
+    headCy,
+    baseX + facing * Math.cos(ang) * len,
+    headCy + Math.sin(ang) * len * vy,
+  );
+  g.poly(limbQuad(baseX, headCy, tipX, tipY, 4, 0));
   g.fill({ color: PALETTE.fighterOutline });
 }

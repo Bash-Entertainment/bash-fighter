@@ -4,7 +4,7 @@
 // same signature as the other fighter-shape-* files.
 import { Graphics } from 'pixi.js';
 import { PALETTE } from './palette.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbBasis, limbQuad, type Pose } from './fighter-pose.ts';
 
 // Bigger than Ballast's RADIUS=15 circle in every dimension -- the
 // largest, heaviest-reading body in the cast.
@@ -34,19 +34,23 @@ export function drawAnchorSilhouette(g: Graphics, tint: number, facing: 1 | -1, 
   const rootX = facing * HALF_W * 0.95;
   const rootY = topY + HEIGHT * 0.45;
   const vy = pose.limbVerticalScale ?? 0.6;
-  const tipX = rootX + facing * Math.cos(ang) * len;
-  const tipY = rootY + Math.sin(ang) * len * vy;
-  g.moveTo(rootX, rootY - 6);
-  g.lineTo(tipX, tipY - 6);
-  g.lineTo(tipX, tipY + 6);
-  g.lineTo(rootX, rootY + 6);
-  g.closePath();
+  const [tipX, tipY] = aerialTip(
+    pose,
+    rootX,
+    rootY,
+    rootX + facing * Math.cos(ang) * len,
+    rootY + Math.sin(ang) * len * vy,
+  );
+  g.poly(limbQuad(rootX, rootY, tipX, tipY, 6));
   g.fill({ color: tint });
   g.stroke({ color: PALETTE.fighterOutline, width: 2.5 });
 
   // Blunt claw-like tip texture: two short notches, reading as a
   // clamping grip rather than a fist or blade.
-  g.rect(tipX - facing * 3, tipY - 6, 2.5, 5);
-  g.rect(tipX - facing * 3, tipY + 1, 2.5, 5);
+  const { ux, uy, px, py } = limbBasis(rootX, rootY, tipX, tipY);
+  const nx = tipX - ux * 2;
+  const ny = tipY - uy * 2;
+  g.circle(nx - px * 3.5, ny - py * 3.5, 1.5);
+  g.circle(nx + px * 3.5, ny + py * 3.5, 1.5);
   g.fill({ color: PALETTE.fighterOutline, alpha: 0.6 });
 }

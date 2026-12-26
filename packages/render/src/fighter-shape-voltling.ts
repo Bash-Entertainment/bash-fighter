@@ -6,7 +6,7 @@
 // it inline for a fighter whose CharacterData.name is 'Voltling'.
 import { Graphics } from 'pixi.js';
 import { PALETTE } from './palette.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbBasis, type Pose } from './fighter-pose.ts';
 
 // Smaller and narrower than the placeholder's BODY_WIDTH=14/BODY_HEIGHT=26
 // and much smaller than Ballast's RADIUS=15 circle -- a light, fast
@@ -57,16 +57,23 @@ export function drawVoltlingSilhouette(g: Graphics, tint: number, facing: 1 | -1
   const rootY = midY;
   const len = HALF_W * (2.2 + pose.limbExtend * 1.4);
   const vy = pose.limbVerticalScale ?? 0.5;
-  const swingY = Math.sin(pose.limbAngle) * len * vy;
-  const tipX = rootX + facing * Math.cos(pose.limbAngle) * len;
-  const tipY = rootY + swingY;
-  const midX = rootX + facing * Math.cos(pose.limbAngle) * len * 0.5;
-  g.moveTo(rootX, rootY - 2);
-  g.lineTo(midX, midY - 4);
-  g.lineTo(tipX, tipY);
-  g.lineTo(midX, midY + 3);
-  g.lineTo(rootX, rootY + 2);
-  g.closePath();
+  const [tipX, tipY] = aerialTip(
+    pose,
+    rootX,
+    rootY,
+    rootX + facing * Math.cos(pose.limbAngle) * len,
+    rootY + Math.sin(pose.limbAngle) * len * vy,
+  );
+  const midX = (rootX + tipX) * 0.5;
+  const midBoltY = pose.aerial ? (rootY + tipY) * 0.5 : midY;
+  const { px, py } = limbBasis(rootX, rootY, tipX, tipY);
+  g.poly([
+    rootX - px * 2, rootY - py * 2,
+    midX - px * 4, midBoltY - py * 4,
+    tipX, tipY,
+    midX + px * 3, midBoltY + py * 3,
+    rootX + px * 2, rootY + py * 2,
+  ]);
   g.fill({ color: tint });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
 }

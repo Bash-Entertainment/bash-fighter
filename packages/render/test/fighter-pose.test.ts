@@ -4,9 +4,11 @@
 // (Placeholder), matching the style of palette.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computePose, NEUTRAL_POSE, type PoseInput } from '../src/fighter-pose.ts';
-import { FighterStateId, MoveId } from '@bash-fighter/sim';
-import { PLACEHOLDER_ANIMATION, PLACEHOLDER_CHARACTER } from '@bash-fighter/content';
+import type { Graphics } from 'pixi.js';
+import { computePose, limbQuad, NEUTRAL_POSE, type PoseInput } from '../src/fighter-pose.ts';
+import { drawSilhouetteForCharacter } from '../src/silhouette-dispatch.ts';
+import { FighterStateId, MoveId, findMove, fixed as fx } from '@bash-fighter/sim';
+import { ALL_CHARACTERS, PLACEHOLDER_ANIMATION, PLACEHOLDER_CHARACTER, resolveAnimation } from '@bash-fighter/content';
 
 const anim = PLACEHOLDER_ANIMATION;
 const character = PLACEHOLDER_CHARACTER;
@@ -242,4 +244,96 @@ test('airborne/jump tuck settles monotonically back to the neutral pose', () => 
   assert.ok(Math.abs(settled.bodyScaleY - NEUTRAL_POSE.bodyScaleY) < 1e-9);
   assert.ok(Math.abs(settled.bodyBob - NEUTRAL_POSE.bodyBob) < 1e-9);
   assert.ok(Math.abs(settled.bodyLean - NEUTRAL_POSE.bodyLean) < 1e-9);
+});
+
+test('limbQuad offsets width perpendicular to horizontal and vertical limbs', () => {
+  const horiz = limbQuad(0, 0, 20, 0, 4);
+  assert.deepEqual(horiz, [0, -4, 20, -4, 20, 4, 0, 4]);
+
+  const vert = limbQuad(5, 0, 5, -20, 4);
+  const xs = [vert[0]!, vert[2]!, vert[4]!, vert[6]!];
+  assert.ok(Math.max(...xs) - Math.min(...xs) >= 8 - 1e-9);
+});
+
+test('every roster fighter UAIR and DAIR limb hits its hitbox and ends near its far edge', () => {
+  for (const { character: fighter } of ALL_CHARACTERS) {
+    const animation = resolveAnimation(fighter.name);
+    for (const moveId of [MoveId.UAIR, MoveId.DAIR]) {
+      const move = findMove(fighter, moveId)!;
+      let frame = 0;
+      for (const win of move.windows) {
+        if (win.kind === 'active') break;
+        frame += win.duration;
+      }
+      const activeWin = move.windows.find((w) => w.kind === 'active')!;
+      const sampleFrames = activeWin.duration > 1 ? [frame, frame + activeWin.duration - 1] : [frame];
+
+      for (const facing of [1, -1] as const) {
+        const boxes = activeWin.hitboxes.map((h) => ({
+          minX: facing * fx.toFloat(h.offsetX) - fx.toFloat(h.width) / 2,
+          maxX: facing * fx.toFloat(h.offsetX) + fx.toFloat(h.width) / 2,
+          minY: -fx.toFloat(h.offsetY) - fx.toFloat(h.height) / 2,
+          maxY: -fx.toFloat(h.offsetY) + fx.toFloat(h.height) / 2,
+        }));
+        const farY =
+          moveId === MoveId.UAIR
+            ? Math.min(...boxes.map((b) => b.minY))
+            : Math.max(...boxes.map((b) => b.maxY));
+
+        for (const moveFrame of sampleFrames) {
+          const pose = computePose({
+            state: FighterStateId.ATTACK,
+            stateTicks: 0,
+            moveId,
+            moveFrame,
+            hitstun: 0,
+            facing,
+            character: fighter,
+            anim: animation,
+          });
+          const polys: Array<Array<[number, number]>> = [];
+          let cur: Array<[number, number]> | null = null;
+          const recorder = {
+            roundRect() { return this; },
+            rect() { return this; },
+            circle() { return this; },
+            ellipse() { return this; },
+            fill() { return this; },
+            stroke() { return this; },
+            poly(pts: number[]) {
+              const pairs: Array<[number, number]> = [];
+              for (let i = 0; i < pts.length; i += 2) pairs.push([pts[i]!, pts[i + 1]!]);
+              polys.push(pairs);
+              return this;
+            },
+            moveTo(x: number, y: number) { cur = [[x, y]]; return this; },
+            lineTo(x: number, y: number) { if (cur) cur.push([x, y]); return this; },
+            quadraticCurveTo(_cx: number, _cy: number, x: number, y: number) { if (cur) cur.push([x, y]); return this; },
+            closePath() { if (cur) polys.push(cur); cur = null; return this; },
+          };
+          drawSilhouetteForCharacter(recorder as unknown as Graphics, 0xffffff, facing, pose, fighter.name);
+          const limb = polys[polys.length - 1]!;
+          const worldPts = limb.map(([x, y]) => [
+            x * pose.bodyScaleX * Math.cos(pose.bodyLean) - y * pose.bodyScaleY * Math.sin(pose.bodyLean),
+            -pose.bodyBob + x * pose.bodyScaleX * Math.sin(pose.bodyLean) + y * pose.bodyScaleY * Math.cos(pose.bodyLean),
+          ] as const);
+          const minX = Math.min(...worldPts.map((p) => p[0]));
+          const maxX = Math.max(...worldPts.map((p) => p[0]));
+          const minY = Math.min(...worldPts.map((p) => p[1]));
+          const maxY = Math.max(...worldPts.map((p) => p[1]));
+          const tipY = moveId === MoveId.UAIR ? minY : maxY;
+
+          assert.ok(maxX - minX >= 2, `${fighter.name} ${move.name} limb retains perpendicular width`);
+          assert.ok(
+            boxes.some((b) => maxX >= b.minX && minX <= b.maxX && maxY >= b.minY && minY <= b.maxY),
+            `${fighter.name} ${move.name} frame ${moveFrame} facing=${facing} limb overlaps hitbox`,
+          );
+          assert.ok(
+            Math.abs(Math.abs(tipY) - Math.abs(farY)) <= 8,
+            `${fighter.name} ${move.name} tipY=${tipY.toFixed(1)} within 8u of farY=${farY.toFixed(1)}`,
+          );
+        }
+      }
+    }
+  }
 });

@@ -6,7 +6,7 @@
 // needing to import or duplicate FighterSprite's flash/tint logic.
 import { Graphics } from 'pixi.js';
 import { PALETTE } from './palette.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbQuad, type Pose } from './fighter-pose.ts';
 
 // Bigger and rounder than the placeholder's BODY_WIDTH=14/BODY_HEIGHT=26 --
 // a heavier fighter should read as physically larger at a glance.
@@ -34,13 +34,14 @@ export function drawBallastSilhouette(g: Graphics, tint: number, facing: 1 | -1,
   const ang = pose.limbAngle;
   const rootX = facing * RADIUS * 0.9;
   const vy = pose.limbVerticalScale ?? 0.7;
-  const tipX = rootX + facing * Math.cos(ang) * len;
-  const tipY = CENTER_Y + Math.sin(ang) * len * vy;
-  g.moveTo(rootX, CENTER_Y - 3);
-  g.lineTo(tipX, tipY - 3);
-  g.lineTo(tipX, tipY + 3);
-  g.lineTo(rootX, CENTER_Y + 3);
-  g.closePath();
+  const [tipX, tipY] = aerialTip(
+    pose,
+    rootX,
+    CENTER_Y,
+    rootX + facing * Math.cos(ang) * len,
+    CENTER_Y + Math.sin(ang) * len * vy,
+  );
+  g.poly(limbQuad(rootX, CENTER_Y, tipX, tipY, 3));
   g.fill({ color: tint });
   g.stroke({ color: PALETTE.fighterOutline, width: 2 });
 }
