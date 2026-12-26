@@ -4,9 +4,11 @@
 // ownership note in fighter-sprite.ts. A plain drawing function, same
 // pattern/signature as drawBallastSilhouette, so FighterSprite can call
 // it inline for a fighter whose CharacterData.name is 'Voltling'.
-import { Graphics } from 'pixi.js';
-import { PALETTE } from './palette.ts';
+import type { Graphics } from 'pixi.js';
+import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
 import type { Pose } from './fighter-pose.ts';
+import { PALETTE } from './palette.ts';
+import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
 // Smaller and narrower than the placeholder's BODY_WIDTH=14/BODY_HEIGHT=26
 // and much smaller than Ballast's RADIUS=15 circle -- a light, fast
@@ -15,57 +17,67 @@ import type { Pose } from './fighter-pose.ts';
 // pointed shape in the cast, clear of Zephyr's squat-but-wider silhouette
 // even with all colour and internal detail removed.
 const HALF_W = 6;
-const HEIGHT = 15;
+const HEIGHT = 18;
+const FACE_RADIUS = 5.2;
+
+// Jumpy: eyes too big for the body, with pinprick pupils.
+const EYES: EyeStyle = { rx: 2.2, ry: 2.8, gap: 2.4, pupil: 0.95 };
 
 // 2026-09-09 spike pass: with colour stripped, Voltling's smooth convex
 // diamond read too close to Wisp's smooth convex lens. Fixed by making
 // the body itself jagged -- concave notches down each side -- instead of
 // a plain diamond, so Voltling reads as a spiky bolt and Wisp stays a
 // smooth floating lens; the two shape families no longer overlap.
-export function drawVoltlingSilhouette(g: Graphics, tint: number, facing: 1 | -1, pose: Pose): void {
+export function drawVoltlingSilhouette(
+  g: Graphics,
+  tint: number,
+  facing: 1 | -1,
+  pose: Pose,
+  expression: Expression = 'normal',
+): void {
+  const tones = tonesOf(tint);
   const topY = -HEIGHT;
-  const botY = 0;
   const midY = topY + HEIGHT * 0.55;
-  g.poly([
+  const outline = [
     0, topY,
     HALF_W * 0.55, topY + HEIGHT * 0.22,
-    HALF_W * 0.2, topY + HEIGHT * 0.3,
-    HALF_W, topY + HEIGHT * 0.55,
-    HALF_W * 0.25, topY + HEIGHT * 0.66,
-    HALF_W * 0.6, botY,
-    0, topY + HEIGHT * 0.8,
-    -HALF_W * 0.6, botY,
-    -HALF_W * 0.25, topY + HEIGHT * 0.66,
-    -HALF_W, topY + HEIGHT * 0.55,
-    -HALF_W * 0.2, topY + HEIGHT * 0.3,
+    HALF_W * 0.35, topY + HEIGHT * 0.3,
+    HALF_W, midY,
+    HALF_W * 0.35, topY + HEIGHT * 0.7,
+    HALF_W * 0.8, 0,
+    0, topY + HEIGHT * 0.82,
+    -HALF_W * 0.8, 0,
+    -HALF_W * 0.35, topY + HEIGHT * 0.7,
+    -HALF_W, midY,
+    -HALF_W * 0.35, topY + HEIGHT * 0.3,
     -HALF_W * 0.55, topY + HEIGHT * 0.22,
-  ]);
+  ];
+  g.poly(outline);
   g.fill({ color: tint });
-  g.stroke({ color: PALETTE.fighterOutline, width: 2 });
+  // Everything right of the ridge falls away from the light.
+  g.poly([0.6, topY, ...outline.slice(2, 14), 0.6, midY]);
+  g.fill({ color: tones.shade });
+  g.poly(outline);
+  g.stroke({ color: PALETTE.fighterOutline, width: 1.2 });
 
-  // Small bright core near the top, standing in for a head -- reads as an
-  // energy source rather than a face, keeping the silhouette abstract.
-  g.circle(0, topY + HALF_W * 0.9, HALF_W * 0.55);
-  g.fill({ color: PALETTE.hud, alpha: 0.9 });
-  g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
+  // A round face over the spikes: features on the notched body itself break
+  // up into noise at match zoom.
+  const faceY = midY - 1.2;
+  g.circle(0, faceY, FACE_RADIUS);
+  g.fill({ color: tint });
+  g.stroke({ color: PALETTE.fighterOutline, width: 1.2 });
+  shadeEllipse(g, tones, 0, faceY, FACE_RADIUS - 0.6, FACE_RADIUS - 0.6);
 
-  // Jagged lightning-bolt limb on the facing side, standing in for a nose
-  // -- drawn as a zig-zag rather than a smooth wedge/stub, so it reads as
-  // a distinct texture up close and a distinct silhouette break at a
-  // distance from both other characters' limbs.
+  // Jagged lightning-bolt limb on the facing side: a zig-zag rather than a
+  // smooth wedge or stub, so it breaks the outline unlike any other limb.
   const rootX = facing * HALF_W * 0.9;
-  const rootY = midY;
   const len = HALF_W * (2.2 + pose.limbExtend * 1.4);
-  const swingY = Math.sin(pose.limbAngle) * len * 0.5;
   const tipX = rootX + facing * Math.cos(pose.limbAngle) * len;
-  const tipY = rootY + swingY;
+  const tipY = midY + Math.sin(pose.limbAngle) * len * 0.5;
   const midX = rootX + facing * Math.cos(pose.limbAngle) * len * 0.5;
-  g.moveTo(rootX, rootY - 2);
-  g.lineTo(midX, midY - 4);
-  g.lineTo(tipX, tipY);
-  g.lineTo(midX, midY + 3);
-  g.lineTo(rootX, rootY + 2);
-  g.closePath();
-  g.fill({ color: tint });
+  g.poly([rootX, midY - 1, midX, midY - 4, tipX, tipY, midX, midY + 3, rootX, midY + 3]);
+  g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
+
+  drawEyes(g, facing * 0.7, faceY, facing, expression, EYES, tones.base);
 }
