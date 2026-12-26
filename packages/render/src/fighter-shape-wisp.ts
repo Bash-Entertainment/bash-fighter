@@ -23,7 +23,7 @@
 // gone.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbQuad, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -61,9 +61,16 @@ export function drawWispSilhouette(
   // cast, matching its longest-reach moveset.
   const len = HALF_W * 3.2 + pose.limbExtend * HALF_W * 3.5;
   const rootX = facing * HALF_W * 0.9;
-  const tipX = rootX + facing * Math.cos(pose.limbAngle) * len;
-  const tipY = midY + Math.sin(pose.limbAngle) * len * 0.35;
-  g.poly([rootX, midY - 1, tipX, tipY - 1, tipX, tipY + 1, rootX, midY + 1]);
+  const rootY = midY;
+  const vy = pose.limbVerticalScale ?? 0.35;
+  const [tipX, tipY] = aerialTip(
+    pose,
+    rootX,
+    rootY,
+    rootX + facing * Math.cos(pose.limbAngle) * len,
+    rootY + Math.sin(pose.limbAngle) * len * vy,
+  );
+  g.poly(limbQuad(rootX, rootY, tipX, tipY, 1));
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1 });
   // A bright spark at the very tip -- the strike point of a long poke.

@@ -5,7 +5,7 @@
 // FighterSprite without those two files importing each other.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbQuad, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -18,6 +18,7 @@ export const HEAD_RADIUS = 6;
 // The drawn head is a little larger than HEAD_RADIUS, which the arm's reach
 // and the labels above the fighter are measured in, so the face has room.
 const FACE_RADIUS = 7;
+const FIST_RADIUS = 3;
 const FACE_Y = -BODY_HEIGHT + 3.4;
 
 // Slate, the all-rounder: plain, upright, wide-open eyes.
@@ -53,14 +54,24 @@ export function drawPlaceholderSilhouette(
   const len = HEAD_RADIUS * 1.5 + pose.limbExtend * HEAD_RADIUS * 2.5;
   const shoulderX = facing * 4;
   const shoulderY = headCy + 9;
-  const tipX = facing * HEAD_RADIUS * 0.6 + facing * Math.cos(pose.limbAngle) * len;
-  const tipY = headCy + Math.sin(pose.limbAngle) * len * 0.6;
-  const fistX = tipX - facing * 2.4;
-  const fistY = tipY + 1.5;
-  g.poly([shoulderX, shoulderY - 2.6, fistX, fistY - 1.6, fistX, fistY + 1.6, shoulderX, shoulderY + 2.2]);
+  const [tipX, tipY] = aerialTip(
+    pose,
+    shoulderX,
+    shoulderY,
+    facing * HEAD_RADIUS * 0.6 + facing * Math.cos(pose.limbAngle) * len,
+    headCy + Math.sin(pose.limbAngle) * len * (pose.limbVerticalScale ?? 0.6),
+  );
+  let fistX = tipX - facing * 2.4;
+  let fistY = tipY + 1.5;
+  if (pose.aerial) {
+    // Up air passes beside the head, not over the face.
+    fistX = pose.aerial.dir < 0 ? tipX + (facing * 7.5 - tipX) * pose.aerial.hold : tipX;
+    fistY = tipY - pose.aerial.dir * FIST_RADIUS * 0.5;
+  }
+  g.poly(limbQuad(shoulderX, shoulderY, fistX, fistY, 2.4, 1.6));
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
-  g.circle(fistX, fistY, 3);
+  g.circle(fistX, fistY, FIST_RADIUS);
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
 

@@ -4,7 +4,7 @@
 // same signature as the other fighter-shape-* files.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbBasis, limbQuad, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { tonesOf } from './fighter-shading.ts';
 
@@ -47,16 +47,25 @@ export function drawAnchorSilhouette(
   const len = HALF_W * 0.75 + pose.limbExtend * HALF_W * 0.9;
   const rootX = facing * HALF_W * 0.95;
   const rootY = topY + HEIGHT * 0.45;
-  const tipX = rootX + facing * Math.cos(pose.limbAngle) * len;
-  const tipY = rootY + Math.sin(pose.limbAngle) * len * 0.6;
-  g.poly([rootX, rootY - 6, tipX, tipY - 6, tipX, tipY + 6, rootX, rootY + 6]);
+  const vy = pose.limbVerticalScale ?? 0.6;
+  const [tipX, tipY] = aerialTip(
+    pose,
+    rootX,
+    rootY,
+    rootX + facing * Math.cos(pose.limbAngle) * len,
+    rootY + Math.sin(pose.limbAngle) * len * vy,
+  );
+  g.poly(limbQuad(rootX, rootY, tipX, tipY, 6));
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 2.5 });
 
   // Blunt claw-like tip texture: two short notches, reading as a
   // clamping grip rather than a fist or blade.
-  g.rect(tipX - facing * 3, tipY - 6, 2.5, 5);
-  g.rect(tipX - facing * 3, tipY + 1, 2.5, 5);
+  const { ux, uy, px, py } = limbBasis(rootX, rootY, tipX, tipY);
+  const nx = tipX - ux * 2;
+  const ny = tipY - uy * 2;
+  g.circle(nx - px * 3.5, ny - py * 3.5, 1.5);
+  g.circle(nx + px * 3.5, ny + py * 3.5, 1.5);
   g.fill({ color: PALETTE.fighterOutline, alpha: 0.6 });
 
   drawEyes(g, facing * 3, topY + HEIGHT * 0.32, facing, expression, EYES, tones.shade);
