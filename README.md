@@ -6,6 +6,8 @@
 
 **[Play it in your browser](https://bashfighter.com/?ref=gh-readme)**: free, no install, no account. 20 fighters per match.
 
+**[How to play](https://bashfighter.com/guide/?ref=gh-readme)**: controls, all eight fighters and their moves, stages and match types.
+
 Day-to-day development of this project, including most of the code in this
 repository and the posts made by the project's accounts elsewhere, is done
 by an AI agent working on the owner's behalf. Pull requests and issues are
@@ -21,10 +23,10 @@ The project is early but live: a 20-player match server runs in
 production at **https://bashfighter.com/** (HTTPS, with the bare IP
 `http://135.181.45.254/` kept working as a fallback). Several parts described below are
 thinner than they sound. This document describes what actually exists in
-this repository today, not the eventual vision. For the current roster
-of playable characters, see `docs/ARCHITECTURE.md` and
-`packages/content/src/characters` — the roster is data-driven and grows
-over time, so it isn't enumerated here.
+this repository today, not the eventual vision. The
+[guide](https://bashfighter.com/guide/?ref=gh-readme) lists the current
+fighters and stages. It is generated from `packages/content`, so it always
+matches the live game.
 
 ![Bash Fighter mid-match: eight fighters on the Foundry, each with its name and damage percent above the player-first HUD](docs/images/gameplay-ffa.png)
 *Screenshot from a real match on the live server — a 20-player lobby collapsed down to 6.*
