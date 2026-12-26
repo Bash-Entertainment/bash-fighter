@@ -84,7 +84,7 @@ function fakeContext(session: MatchSession, overlayShows: unknown[] = []): Onlin
       leave: () => undefined,
       startScreen: { playerName: 'Tester', selectedCharacterId: 'placeholder' },
     } as never,
-    endScreens: { winScreen: noopWidget(), timedBrawlEndScreen: noopWidget() } as never,
+    endScreens: { winScreen: noopWidget(), timedBrawlEndScreen: noopWidget(), visit: noopWidget() } as never,
     inMatchButtons: noopWidget(),
     touchControls: noopWidget(),
     controlsHint: noopWidget(),

@@ -50,3 +50,15 @@ test('a returning player waits for the other person who is still playing', () =>
     assert.equal(next.phase, 'lobby');
   });
 });
+
+test('two people who finish a match together land in the same next match', () => {
+  withRooms((join) => {
+    const shared = join(false);
+    assert.equal(join(false), shared);
+    for (let s = 0; s < 600 && shared.phase !== 'ended'; s++) mock.timers.tick(1000);
+    assert.equal(shared.phase, 'ended');
+    const first = join(true);
+    mock.timers.tick(150);
+    assert.equal(join(true), first);
+  });
+});

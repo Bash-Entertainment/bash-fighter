@@ -372,11 +372,12 @@ export class RoomManager {
     return BOT_FILL_SECONDS;
   }
 
-  /** True when a person is connected to any other unfinished match, so they
-   *  could plausibly join this lobby soon. */
+  /** True when a person is connected to any other match, so they could
+   *  plausibly join this lobby soon. Ended matches count: the people on a
+   *  results screen are the likeliest to press Play again. */
   private otherHumansPlaying(match: Match): boolean {
     for (const other of this.matches.values()) {
-      if (other === match || other.phase === 'ended') continue;
+      if (other === match) continue;
       if (other.seats.some((seat) => !seat.isBot && seat.connected)) return true;
     }
     return false;

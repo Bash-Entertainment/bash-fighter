@@ -132,6 +132,7 @@ export class OnlineMatchFlow {
   // button -- feeds the requeued session-report field (see net-match.ts).
   async begin(requeued = false, joinCode?: string, spectate = false, autoContinued = false): Promise<void> {
     const { session, canvasRoot, hud, endScreens } = this.ctx;
+    endScreens.visit.finish(autoContinued ? 'auto' : 'button');
     session.lastMatchWasOnline = true;
     this.requestedJoinCode = joinCode;
     this.requestedSpectate = spectate;

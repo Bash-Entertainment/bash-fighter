@@ -35,7 +35,6 @@ export function createEndScreens(
   const onRematch = (autoContinued?: boolean): void => {
     if (session.lastMatchWasOnline) {
       rematch.online(autoContinued === true);
-      visit.finish(autoContinued ? 'auto' : 'button');
     } else {
       rematch.local();
     }
