@@ -142,6 +142,7 @@ export class OnlineMatchFlow {
     this.ctx.spectateChip.hide();
     this.ctx.eliminationRatingOffer.reset();
     this.ctx.eliminationRatingPanel.hide();
+    this.ctx.itemPickupCaption.clear();
     this.ctx.titleScreen.leave();
     endScreens.winScreen.hide();
     endScreens.timedBrawlEndScreen.hide();
@@ -217,6 +218,8 @@ export class OnlineMatchFlow {
       onCountdown: (label) => this.ctx.startCountdown.show(label),
       onMatchBegan: (slot, name, joinedLate) => this.onMatchBegan(slot, name, joinedLate),
       onEliminated: (placement, totalFighters) => this.onEliminated(placement, totalFighters),
+      onItemPickup: (fighterIndex, slot, itemTypeId) => this.ctx.itemPickupCaption.pickup(fighterIndex, slot, itemTypeId, this.ctx.session.netMatch?.localSlot() ?? -1),
+      onItemRelease: (fighterIndex, slot) => this.ctx.itemPickupCaption.release(fighterIndex, slot),
       ...this.ctx.rendererFailure.events,
     };
   }
@@ -230,6 +233,7 @@ export class OnlineMatchFlow {
 
   private onStateChange(state: ConnectionState, detail?: string): void {
     const { matchOverlay, netStatus, waitingScreen } = this.ctx;
+    if (state !== 'in-match') this.ctx.itemPickupCaption.clear();
     netStatus.set(state, state === 'spectating' ? this.spectateFallbackNotice ?? detail : detail);
     if (state !== 'waiting') netStatus.hideMode();
     // The composed waiting screen (packages/app/src/ui/waiting-screen.ts)
@@ -315,6 +319,7 @@ export class OnlineMatchFlow {
       gaveInput: netMatch?.hasGivenInput() ?? false,
     });
     this.ctx.attackHint.dismiss();
+    this.ctx.itemPickupCaption.clear();
     this.clearSpectateStallTimer();
     // The sim has genuinely finished in every branch below (resolved
     // or an abandoned teardown) -- resume here once, rather than in
@@ -481,7 +486,7 @@ export class OnlineMatchFlow {
   // match has actually started so it never shows fighter cards over the
   // waiting-for-players screen.
   private startHudLoop(generation: number): void {
-    const { session, audio, hud, inMatchButtons, touchControls, controlsHint, attackHint } = this.ctx;
+    const { session, audio, hud, inMatchButtons, touchControls, controlsHint, attackHint, itemPickupCaption } = this.ctx;
     let announcedStart = false;
     let attackHintEligible = false;
     let trailHintEligible = false;
@@ -503,6 +508,7 @@ export class OnlineMatchFlow {
           controlsHint.dispose();
           netMatch.noteAttackHintShown();
         }
+        itemPickupCaption.update();
         hud.show();
         // A spectator (?watch=CODE, or any pure-spectate seat) holds no
         // fighter: touch controls have nothing to control either.
@@ -527,6 +533,7 @@ export class OnlineMatchFlow {
           && this.ctx.eliminationRatingOffer.claim()) {
           this.ctx.eliminationRatingPanel.show(this.ctx.netStatus.modeName || 'online', 0, 'knocked-out', 15000);
         }
+        itemPickupCaption.update();
       } else {
         hud.hide();
         inMatchButtons.hideAll();
