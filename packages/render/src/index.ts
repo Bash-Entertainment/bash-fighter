@@ -1196,8 +1196,9 @@ export class Renderer {
       this.effects.trailFighter(i, f.x, f.y, f.hitstun > 0, dtMs, trailView);
       const char = frame.characters[i] as CharacterData | undefined;
       const localLabel = frame.localPlayerLabels?.[i];
-      const isLocalPlayer = localLabel !== undefined || frame.localPlayerIndex === i;
-      if (isLocalPlayer) this.drawSpotlight(now, screen.x, screen.y, cam.scale);
+      const isLocalPlayer = frame.localPlayerIndex === i;
+      const isLocalBadge = localLabel !== undefined || isLocalPlayer;
+      if (isLocalBadge) this.drawSpotlight(now, screen.x, screen.y, cam.scale);
       // Intro emphasis: dim everyone except the local fighter for the
       // first INTRO_EMPHASIS_MS after announceLocalPlayer() was called,
       // easing back to full opacity. See the field doc above.
@@ -1226,10 +1227,10 @@ export class Renderer {
       const headY = screen.y - clampHeadOffsetPx(FighterSprite.HEAD_TOP_OFFSET_WORLD * cam.scale);
       badgeCandidates.push({
         slot: i,
-        isLocalPlayer,
+        isLocalPlayer: isLocalBadge,
         localLabel,
         headX: screen.x,
-        headY: isLocalPlayer ? Math.min(headY, sprite.silhouetteTopY() - LOCAL_BADGE_HEAD_GAP_PX) : headY,
+        headY: isLocalBadge ? Math.min(headY, sprite.silhouetteTopY() - LOCAL_BADGE_HEAD_GAP_PX) : headY,
         // Presentation only: percent already lives on the RenderFighterState
         // snapshot the sim handed this frame -- nothing here reads or
         // derives sim state, it only decides whether/how to draw a number
