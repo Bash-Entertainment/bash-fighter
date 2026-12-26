@@ -33,8 +33,9 @@ export function drawBallastSilhouette(g: Graphics, tint: number, facing: 1 | -1,
   const len = restLen + pose.limbExtend * RADIUS * 0.7;
   const ang = pose.limbAngle;
   const rootX = facing * RADIUS * 0.9;
+  const vy = pose.limbVerticalScale ?? 0.7;
   const tipX = rootX + facing * Math.cos(ang) * len;
-  const tipY = CENTER_Y + Math.sin(ang) * len * 0.7;
+  const tipY = CENTER_Y + Math.sin(ang) * len * vy;
   g.moveTo(rootX, CENTER_Y - 3);
   g.lineTo(tipX, tipY - 3);
   g.lineTo(tipX, tipY + 3);

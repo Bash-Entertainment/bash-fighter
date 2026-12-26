@@ -39,8 +39,9 @@ export function drawScrapperSilhouette(g: Graphics, tint: number, facing: 1 | -1
   const ang = pose.limbAngle;
   const rootX = facing * HALF_W * 0.8;
   const rootY = topY + HEIGHT * 0.55;
+  const vy = pose.limbVerticalScale ?? 0.6;
   const tipX = rootX + facing * Math.cos(ang) * len;
-  const tipY = rootY + Math.sin(ang) * len * 0.6;
+  const tipY = rootY + Math.sin(ang) * len * vy;
   g.moveTo(rootX, rootY - 2.5);
   g.lineTo(tipX, tipY - 2.5);
   g.lineTo(tipX, tipY + 2.5);

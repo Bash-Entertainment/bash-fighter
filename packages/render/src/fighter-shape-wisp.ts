@@ -59,8 +59,9 @@ export function drawWispSilhouette(g: Graphics, tint: number, facing: 1 | -1, po
   const ang = pose.limbAngle;
   const rootX = facing * HALF_W * 0.9;
   const rootY = midY;
+  const vy = pose.limbVerticalScale ?? 0.35;
   const tipX = rootX + facing * Math.cos(ang) * len;
-  const tipY = rootY + Math.sin(ang) * len * 0.35;
+  const tipY = rootY + Math.sin(ang) * len * vy;
   g.moveTo(rootX, rootY - 1);
   g.lineTo(tipX, tipY - 1);
   g.lineTo(tipX, tipY + 1);

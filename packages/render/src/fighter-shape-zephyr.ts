@@ -37,7 +37,8 @@ export function drawZephyrSilhouette(g: Graphics, tint: number, facing: 1 | -1, 
   // characters' limbs swing, just on the trailing side.
   const trail = -facing;
   const len = HALF_W * (1.6 + pose.limbExtend * 1.1);
-  const swing = Math.sin(pose.limbAngle) * len * 0.4;
+  const tailVy = pose.limbVerticalScale ?? 0.4;
+  const swing = Math.sin(pose.limbAngle) * len * tailVy;
   const rootX = trail * HALF_W * 0.5;
   const rootY = botY - HEIGHT * 0.15;
   const tipX = rootX + trail * Math.cos(pose.limbAngle) * len;
@@ -54,8 +55,9 @@ export function drawZephyrSilhouette(g: Graphics, tint: number, facing: 1 | -1, 
   // attacks still read as coming from the front.
   const flen = HALF_W * (1.0 + pose.limbExtend * 0.8);
   const fx2 = facing * HALF_W * 0.7;
+  const vy = pose.limbVerticalScale ?? 0.5;
   const ftipX = fx2 + facing * Math.cos(pose.limbAngle) * flen;
-  const ftipY = topY + HEIGHT * 0.5 + Math.sin(pose.limbAngle) * flen * 0.5;
+  const ftipY = topY + HEIGHT * 0.5 + Math.sin(pose.limbAngle) * flen * vy;
   g.moveTo(fx2, topY + HEIGHT * 0.5 - 2);
   g.lineTo(ftipX, ftipY - 2);
   g.lineTo(ftipX, ftipY + 2);

@@ -33,8 +33,9 @@ export function drawLancerSilhouette(g: Graphics, tint: number, facing: 1 | -1, 
   const rootX = facing * HALF_W * 0.65;
   const rootY = waistY;
   const reach = 25 + pose.limbExtend * 10;
+  const vy = pose.limbVerticalScale ?? 0.3;
   const tipX = rootX + facing * Math.cos(pose.limbAngle) * reach;
-  const tipY = rootY + Math.sin(pose.limbAngle) * reach * 0.3;
+  const tipY = rootY + Math.sin(pose.limbAngle) * reach * vy;
   const shaftEndX = tipX - facing * 7;
   const shaftEndY = tipY - Math.sin(pose.limbAngle) * 2;
   g.moveTo(rootX, rootY - 1.3);

@@ -127,15 +127,26 @@ test('every attack is a mirror image left and right with matching vertical direc
         assert.equal(right.bodyBob, left.bodyBob, `${move.name} frame ${moveFrame} bodyBob matches`);
         assert.equal(right.bodyScaleX, left.bodyScaleX, `${move.name} frame ${moveFrame} bodyScaleX matches`);
         assert.equal(right.bodyScaleY, left.bodyScaleY, `${move.name} frame ${moveFrame} bodyScaleY matches`);
+        assert.equal(
+          right.limbVerticalScale,
+          left.limbVerticalScale,
+          `${move.name} frame ${moveFrame} limbVerticalScale matches`,
+        );
       }
       if (win.kind === 'active') {
-        const lastActive = cursor + win.duration - 1;
-        for (const facing of [1, -1] as const) {
-          const pose = computePose(baseInput({ state: FighterStateId.ATTACK, moveId: move.id, moveFrame: lastActive, facing }));
-          if (move.id === MoveId.UAIR) {
-            assert.ok(pose.limbAngle < 0, `UAIR points upward when facing=${facing}`);
-          } else if (move.id === MoveId.DAIR) {
-            assert.ok(pose.limbAngle > 0, `DAIR points downward when facing=${facing}`);
+        for (const frameOffset of [0, win.duration - 1]) {
+          const moveFrame = cursor + frameOffset;
+          for (const facing of [1, -1] as const) {
+            const pose = computePose(baseInput({ state: FighterStateId.ATTACK, moveId: move.id, moveFrame, facing }));
+            if (move.id === MoveId.UAIR) {
+              assert.ok(pose.limbAngle < 0, `UAIR points upward when facing=${facing}`);
+              assert.ok(Math.sin(pose.limbAngle) < -0.85, `UAIR limb aims mostly up on frame ${moveFrame}`);
+              assert.equal(pose.limbVerticalScale, 1);
+            } else if (move.id === MoveId.DAIR) {
+              assert.ok(pose.limbAngle > 0, `DAIR points downward when facing=${facing}`);
+              assert.ok(Math.sin(pose.limbAngle) > 0.85, `DAIR limb aims mostly down on frame ${moveFrame}`);
+              assert.equal(pose.limbVerticalScale, 1);
+            }
           }
         }
       }

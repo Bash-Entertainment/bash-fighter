@@ -56,7 +56,8 @@ export function drawVoltlingSilhouette(g: Graphics, tint: number, facing: 1 | -1
   const rootX = facing * HALF_W * 0.9;
   const rootY = midY;
   const len = HALF_W * (2.2 + pose.limbExtend * 1.4);
-  const swingY = Math.sin(pose.limbAngle) * len * 0.5;
+  const vy = pose.limbVerticalScale ?? 0.5;
+  const swingY = Math.sin(pose.limbAngle) * len * vy;
   const tipX = rootX + facing * Math.cos(pose.limbAngle) * len;
   const tipY = rootY + swingY;
   const midX = rootX + facing * Math.cos(pose.limbAngle) * len * 0.5;
