@@ -4,6 +4,7 @@
 // can never show a different shape than the one a fighter actually wears
 // in a match. Adding a character means adding one branch here, once.
 import type { Graphics } from 'pixi.js';
+import type { Expression } from './fighter-face.ts';
 import type { Pose } from './fighter-pose.ts';
 import { drawBallastSilhouette } from './fighter-shape-ballast.ts';
 import { drawVoltlingSilhouette } from './fighter-shape-voltling.ts';
@@ -21,24 +22,25 @@ export function drawSilhouetteForCharacter(
   facing: 1 | -1,
   pose: Pose,
   characterName: string | undefined,
+  expression: Expression = 'normal',
 ): void {
   if (characterName === 'Ballast') {
-    drawBallastSilhouette(g, tint, facing, pose);
+    drawBallastSilhouette(g, tint, facing, pose, expression);
   } else if (characterName === 'Voltling') {
-    drawVoltlingSilhouette(g, tint, facing, pose);
+    drawVoltlingSilhouette(g, tint, facing, pose, expression);
   } else if (characterName === 'Reed') {
-    drawReedSilhouette(g, tint, facing, pose);
+    drawReedSilhouette(g, tint, facing, pose, expression);
   } else if (characterName === 'Scrapper') {
-    drawScrapperSilhouette(g, tint, facing, pose);
+    drawScrapperSilhouette(g, tint, facing, pose, expression);
   } else if (characterName === 'Anchor') {
-    drawAnchorSilhouette(g, tint, facing, pose);
+    drawAnchorSilhouette(g, tint, facing, pose, expression);
   } else if (characterName === 'Zephyr') {
-    drawZephyrSilhouette(g, tint, facing, pose);
+    drawZephyrSilhouette(g, tint, facing, pose, expression);
   } else if (characterName === 'Wisp') {
-    drawWispSilhouette(g, tint, facing, pose);
+    drawWispSilhouette(g, tint, facing, pose, expression);
   } else if (characterName === 'Lancer') {
     drawLancerSilhouette(g, tint, facing, pose);
   } else {
-    drawPlaceholderSilhouette(g, tint, facing, pose);
+    drawPlaceholderSilhouette(g, tint, facing, pose, expression);
   }
 }
