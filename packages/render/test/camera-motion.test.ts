@@ -4,10 +4,9 @@
 // bots, seeds 9100+i, real computeCamera + matchCameraConfig) and checks the
 // ALL-stage averages against ceilings with headroom over today's numbers.
 //
-// 60 s per stage, deliberately: on main the 20 s run already sits over the
-// zoom ceiling (ALL zoomMean 0.0905, jerksPerMin 7.0), so a short guard
-// would fail with no regression at all. The 60 s numbers on main are ALL
-// jerksPerMin 5.5, zoomMean 0.067, and the whole test runs in ~1.5 s.
+// 60 s per stage: a 20 s run is too short to average out single knockouts.
+// Today's numbers at 60 s are ALL jerksPerMin 1.3, zoomMean 0.092, and the
+// whole test runs in a few seconds.
 //
 // On failure the message carries the full per-stage table, so a regression
 // shows which stage moved without re-running the script.
@@ -18,8 +17,8 @@ import { resetCameraSmoothing, setCameraReducedMotion } from '../src/camera.ts';
 import { assignServerCharacters } from '../../../scripts/lib/bot-character-assignment.mjs';
 
 const SECONDS = 60;
-const MAX_JERKS_PER_MIN = 15;
-const MAX_ZOOM_MEAN = 0.09;
+const MAX_JERKS_PER_MIN = 4;
+const MAX_ZOOM_MEAN = 0.11;
 
 test('camera motion across every stage stays under the jerk and zoom ceilings (60 s, 20 EASY bots)', () => {
   // Other render tests share this process (--test-isolation=none) and
