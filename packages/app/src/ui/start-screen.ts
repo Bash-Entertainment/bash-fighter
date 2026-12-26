@@ -112,6 +112,7 @@ export class StartScreen {
           <h2 class="section-label">How to play</h2>
           <p>Knock other fighters off the arena. Your first matches are short timed brawls: you respawn, and the most knockouts wins. The in-match HUD always shows the current rules.</p>
           <p>Damage makes you fly farther, so a damaged fighter is one hit from being knocked out.</p>
+          ${outboundLinksAllowed() ? '<p><a id="guide-link" href="/guide/" target="_blank">Read the full guide: controls, fighters, moves and stages</a></p>' : ''}
         </section>
         <section class="fighter-select">
           <h2 class="section-label">Choose your fighter</h2>

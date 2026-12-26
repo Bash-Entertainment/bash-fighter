@@ -8,6 +8,9 @@
 export interface BadgeCandidate {
   slot: number;
   isLocalPlayer: boolean;
+  /** Optional explicit label for a local fighter (e.g. `'P1'` / `'P2'` in
+   * a two-player local match); falls back to `LOCAL_BADGE_LABEL` (`'YOU'`). */
+  localLabel?: string;
   headX: number;
   headY: number;
   /** Rounded damage percent (0-999), or undefined when this candidate
@@ -130,19 +133,37 @@ export function computeBadgePlacements(
     // corner readout. Placed first, so nothing it could collide with has
     // been placed yet.
     if (c.isLocalPlayer) {
-      const tier = { label: LOCAL_BADGE_LABEL, hasPercent: false };
-      const ownBox = badgeBox(c.headX, c.headY, tier, true, measureText);
+      const tier = { label: c.localLabel ?? LOCAL_BADGE_LABEL, hasPercent: false };
+      let anchorX = c.headX;
+      let anchorY = c.headY;
+      const ownBox = badgeBox(anchorX, anchorY, tier, true, measureText);
       const fitted = view ? clampBoxToView(ownBox, view) : { box: ownBox, dx: 0, dy: 0 };
-      placedBoxes.push(fitted.box);
+      let box = fitted.box;
+      anchorX += fitted.dx;
+      anchorY += fitted.dy;
+      // When two local players share a screen (P1 and P2), stagger a colliding
+      // second badge so both remain readable without dropping either label.
+      if (placedBoxes.some((p) => boxesOverlap(p, box))) {
+        for (const offset of STAGGER_OFFSETS) {
+          const staggered = badgeBox(anchorX, anchorY + offset, tier, true, measureText);
+          if (view && (staggered.top < 0 || staggered.bottom > view.height)) continue;
+          if (!placedBoxes.some((p) => boxesOverlap(p, staggered))) {
+            box = staggered;
+            anchorY += offset;
+            break;
+          }
+        }
+      }
+      placedBoxes.push(box);
       // Keep the pointer above YOU clear too: another fighter's percent
       // stacked right over it reads as the local player's own.
-      placedBoxes.push({ ...fitted.box, top: fitted.box.top - LOCAL_POINTER_CLEARANCE_PX, bottom: fitted.box.top });
+      placedBoxes.push({ ...box, top: box.top - LOCAL_POINTER_CLEARANCE_PX, bottom: box.top });
       placements.push({
         candidate: c,
         label: tier.label,
-        box: fitted.box,
-        x: c.headX + fitted.dx,
-        y: c.headY + fitted.dy,
+        box,
+        x: anchorX,
+        y: anchorY,
         isNameLabel: true,
         hasPercent: false,
       });
