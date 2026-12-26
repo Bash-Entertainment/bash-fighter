@@ -5,7 +5,7 @@
 // FighterSprite without those two files importing each other.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import type { Pose } from './fighter-pose.ts';
+import { strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -55,8 +55,8 @@ export function drawPlaceholderSilhouette(
   const shoulderY = headCy + 9;
   const tipX = facing * HEAD_RADIUS * 0.6 + facing * Math.cos(pose.limbAngle) * len;
   const tipY = headCy + Math.sin(pose.limbAngle) * len * 0.6;
-  const fistX = tipX - facing * 2.4;
   const fistY = tipY + 1.5;
+  const fistX = strikeTipX(pose, facing, tipX - facing * 2.4, fistY, 3);
   g.poly([shoulderX, shoulderY - 2.6, fistX, fistY - 1.6, fistX, fistY + 1.6, shoulderX, shoulderY + 2.2]);
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });

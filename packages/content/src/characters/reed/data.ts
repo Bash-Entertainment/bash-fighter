@@ -39,9 +39,9 @@ const jab: MoveDef = {
       hitboxes: [
         {
           id: 0,
-          offsetX: fromFloat(14), // vs placeholder jab's offsetX 8 -- a quick short jab that still out-reaches the baseline
+          offsetX: fromFloat(16.5), // vs placeholder jab's offsetX 8 -- a quick short jab that still out-reaches the baseline
           offsetY: fromFloat(3),
-          width: fromFloat(10),
+          width: fromFloat(15),
           height: fromFloat(6),
           angleIdx: 80,
           damage: fromInt(2),
@@ -68,9 +68,9 @@ const forwardTilt: MoveDef = {
       hitboxes: [
         {
           id: 0,
-          offsetX: fromFloat(22), // vs placeholder's 11 -- roughly double the reach
+          offsetX: fromFloat(24), // vs placeholder's 11 -- roughly double the reach
           offsetY: fromFloat(2),
-          width: fromFloat(16),
+          width: fromFloat(20),
           height: fromFloat(6),
           angleIdx: 100,
           damage: fromInt(5),

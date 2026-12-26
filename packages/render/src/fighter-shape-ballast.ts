@@ -6,7 +6,7 @@
 // needing to import or duplicate FighterSprite's flash/tint logic.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import type { Pose } from './fighter-pose.ts';
+import { strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -39,10 +39,10 @@ export function drawBallastSilhouette(
 
   // Single stubby limb on the facing side. It swings with the pose the
   // same way the placeholder's does, just shorter and blunter.
-  const len = RADIUS * 0.55 + pose.limbExtend * RADIUS * 0.7;
+  const len = RADIUS * 0.35 + pose.limbExtend * RADIUS * 0.9;
   const rootX = facing * RADIUS * 0.9;
-  const tipX = rootX + facing * Math.cos(pose.limbAngle) * len;
   const tipY = CENTER_Y + Math.sin(pose.limbAngle) * len * 0.7;
+  const tipX = strikeTipX(pose, facing, rootX + facing * Math.cos(pose.limbAngle) * len, tipY - 3.5);
   g.poly([rootX - facing * 3, CENTER_Y - 3.5, tipX, tipY - 3.5, tipX, tipY + 3.5, rootX - facing * 3, CENTER_Y + 3.5]);
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 2 });
