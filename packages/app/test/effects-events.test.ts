@@ -5,8 +5,10 @@
 // finalTwo, and victory.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUTTON_ATTACK, FighterStateId, Sim, fixed as fx, makeInputFrame, type FighterSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
+import { BUTTON_ATTACK, BUTTON_JUMP, BUTTON_SPECIAL, FighterStateId, Sim, fixed as fx, makeInputFrame, type FighterSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
+import type { AudioManager } from '@bash-fighter/audio';
 import { BASH_FIGHTER_ITEM_SET, PLACEHOLDER_CHARACTER } from '@bash-fighter/content';
+import { EffectsAudioBridge } from '../src/effects-audio.ts';
 import { detectFighterEvents, detectItemEvents } from '../src/effects-events.ts';
 
 function baseFighter(overrides: Partial<FighterSnapshot> = {}): FighterSnapshot {
@@ -79,13 +81,13 @@ test('detectFighterEvents: a shield-absorbed hit is a block, not a hit', () => {
   assert.equal(events[0]?.type, 'block');
 });
 
-test('detectFighterEvents: elimination fires once, on the falling edge', () => {
-  const prev = [baseFighter({ eliminated: false })];
-  const curr = [baseFighter({ eliminated: true })];
+test('detectFighterEvents: elimination fires once, on the falling edge, with previous position', () => {
+  const prev = [baseFighter({ eliminated: false, posX: fx.fromFloat(45), posY: fx.fromFloat(-30) })];
+  const curr = [baseFighter({ eliminated: true, posX: fx.fromFloat(0), posY: fx.fromFloat(-1000) })];
   const events = detectFighterEvents(prev, curr, 1);
-  assert.deepEqual(events, [{ type: 'eliminated', fighterIndex: 0 }]);
+  assert.deepEqual(events, [{ type: 'eliminated', fighterIndex: 0, worldX: 45, worldY: -30 }]);
 
-  const curr2 = [baseFighter({ eliminated: true })];
+  const curr2 = [baseFighter({ eliminated: true, posX: fx.fromFloat(0), posY: fx.fromFloat(-1000) })];
   const noRepeat = detectFighterEvents(curr, curr2, 1);
   assert.equal(noRepeat.length, 0);
 });
@@ -291,4 +293,71 @@ test('detectFighterEvents: a follow-up hit inside the ring with shorter hitstun 
   const prev = [baseFighter({ percent: fx.fromFloat(40), hitstun: 30, inRingDanger: true, lastHitTick: 100 })];
   const curr = [baseFighter({ percent: fx.fromFloat(44.12), hitstun: 10, velX: fx.fromFloat(6), inRingDanger: true, lastHitTick: 101 })];
   assert.equal(detectFighterEvents(prev, curr, 1).filter((e) => e.type === 'hit').length, 1);
+});
+
+// #341: run real simulated knockouts in all three modes (Last Fighter Standing,
+// Stocks, and Timed Brawl) and verify the burst position is the fighter's
+// last live position before LIMBO_Y and audio cues only fire once per KO.
+test('detectFighterEvents: real simulated knockouts emit pre-limbo burst position in all three modes', () => {
+  const koArena = {
+    name: 'KO Edge Test',
+    platforms: [{ minX: fx.fromInt(-50), maxX: fx.fromInt(50), y: fx.fromInt(0) }],
+    blastMinX: fx.fromInt(-70),
+    blastMaxX: fx.fromInt(70),
+    blastMinY: fx.fromInt(-50),
+    blastMaxY: fx.fromInt(120),
+    spawnPoints: [{ x: fx.fromInt(22), y: fx.fromInt(0) }, { x: fx.fromInt(36), y: fx.fromInt(0) }],
+  };
+
+  for (const [label, settings, expectEliminated] of [
+    ['Last Fighter Standing', { winCondition: 'battleRoyale', startingStocks: 1 }, true],
+    ['Stocks (non-final life)', { winCondition: 'stocks', startingStocks: 3 }, false],
+    ['Timed Brawl', { winCondition: 'timedKO', timeLimitTicks: 3600 }, false],
+  ] as const) {
+    const sim = new Sim(7, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], koArena, settings);
+    let elimPlayCount = 0;
+    let koPlayCount = 0;
+    const bridge = new EffectsAudioBridge({
+      playHit() {},
+      playBlock() {},
+      playElimination() { elimPlayCount++; },
+      playKnockout() { koPlayCount++; },
+      playItemPickup() {},
+      playItemUse() {},
+      playJump() {},
+      playFinalTwo() {},
+      playVictory() {},
+    } as unknown as AudioManager);
+    bridge.setContext([PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], 0);
+
+    const bursts: Array<{ worldX: number; worldY: number; limboY: number; eliminated: boolean }> = [];
+    for (let t = 0; t < 400 && bursts.length === 0; t++) {
+      const prev = [sim.getFighter(0), sim.getFighter(1)];
+      sim.advance([
+        makeInputFrame(t % 60 === 2 ? BUTTON_SPECIAL : 0, fx.fromInt(1), 0),
+        makeInputFrame(t === 2 ? BUTTON_JUMP : 0, fx.fromInt(1), 0),
+      ]);
+      const curr = [sim.getFighter(0), sim.getFighter(1)];
+      const events = detectFighterEvents(prev, curr, 2);
+      const { eliminationEffects } = bridge.consume(events, curr);
+      if (eliminationEffects.length > 0) {
+        assert.equal(eliminationEffects.length, 1, `${label}: expected one burst on KO tick`);
+        const elimEv = events.find((e) => e.type === 'eliminated');
+        assert.ok(elimEv && elimEv.type === 'eliminated');
+        assert.deepEqual(eliminationEffects[0], { worldX: elimEv.worldX, worldY: elimEv.worldY });
+        bursts.push({
+          worldX: elimEv.worldX,
+          worldY: elimEv.worldY,
+          limboY: fx.toFloat(curr[1]!.posY),
+          eliminated: curr[1]!.eliminated,
+        });
+      }
+    }
+    assert.equal(bursts.length, 1, `${label}: expected one elimination burst`);
+    assert.equal(bursts[0]!.eliminated, expectEliminated, `${label}: expected eliminated=${expectEliminated}`);
+    assert.ok(Math.abs(bursts[0]!.worldY) < 500, `${label}: burst worldY=${bursts[0]!.worldY} is pre-limbo`);
+    assert.ok(bursts[0]!.limboY > 1000, `${label}: current snapshot moved to LIMBO_Y (${bursts[0]!.limboY})`);
+    assert.equal(elimPlayCount, 1, `${label}: elimination sound played once`);
+    assert.equal(koPlayCount, 1, `${label}: knockout sound played once`);
+  }
 });

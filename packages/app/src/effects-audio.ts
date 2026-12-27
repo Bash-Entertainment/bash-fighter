@@ -96,8 +96,7 @@ export class EffectsAudioBridge {
           seed: ev.fighterIndex * 104729,
         });
       } else if (ev.type === 'eliminated') {
-        const f = currFighters[ev.fighterIndex];
-        if (f) eliminationEffects.push({ worldX: fx.toFloat(f.posX), worldY: fx.toFloat(f.posY) });
+        eliminationEffects.push({ worldX: ev.worldX, worldY: ev.worldY });
         this.audio.playElimination(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'knockout') {
         if (this.isOwn(ev.fighterIndex)) {
