@@ -653,13 +653,13 @@ export class NetMatch {
       // state for a connection nobody cares about any more.
       if (ws !== this.ws) return;
       this.loop?.stop();
-      if (this.stopped) return;
+      if (this.stopped || this.over) return;
       // Mid-match drop with a resume token in hand: try to get back in
       // automatically instead of dumping the player to an error screen.
       // A drop before ever reaching an in-progress match (still in lobby,
       // or never got a token) has nothing useful to resume -- surface it
       // as a plain disconnect instead of retrying forever.
-      if (this.resumeToken && this.matchStarted && !this.over) {
+      if (this.resumeToken && this.matchStarted) {
         this.scheduleReconnect();
       } else {
         this.events.onStateChange?.('disconnected');
@@ -667,7 +667,8 @@ export class NetMatch {
     });
     ws.addEventListener('error', () => {
       if (ws !== this.ws) return;
-      if (!this.resumeToken || !this.matchStarted || this.over) {
+      if (this.stopped || this.over) return;
+      if (!this.resumeToken || !this.matchStarted) {
         this.events.onStateChange?.('error', 'connection error');
       }
     });
