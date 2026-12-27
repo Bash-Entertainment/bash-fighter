@@ -153,7 +153,6 @@ export class OnlineMatchFlow {
     this.ctx.matchIntro.hide();
     this.ctx.startCountdown.show(null);
     hud.hide();
-    this.ctx.controlsHint.dispose();
     this.ctx.inMatchButtons.hideAll();
     this.ctx.touchControls.hide();
     const generation = session.nextGeneration();
@@ -441,7 +440,6 @@ export class OnlineMatchFlow {
     this.ctx.matchIntro.hide();
     this.ctx.controlsHint.dispose();
     this.eliminatedThisOnlineMatch = true;
-    this.ctx.controlsHint.dispose();
     this.ctx.touchControls.hide();
     this.lastEliminationContent = {
       title: `You finished ${placement} of ${totalFighters}`,
