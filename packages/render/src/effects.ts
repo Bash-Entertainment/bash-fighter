@@ -103,6 +103,26 @@ const MAX_POPS = 40;
 export const EXPLOSION_HALF_WORLD = 20;
 const EXPLOSION_LIFE_MS = 260; // under the ~300 ms the issue asks for
 const EXPLOSION_SPARKS = 14;
+const ELIMINATION_LIFE_MS = 380;
+const ELIMINATION_SPARKS = 12;
+export const ELIMINATION_EDGE_MARGIN_PX = 24;
+
+/** Keep a screen-space position inside the visible canvas with a small
+ * margin so off-screen blast-zone KOs still show their burst on edge. */
+export function clampToViewport(
+  x: number,
+  y: number,
+  viewWidth: number,
+  viewHeight: number,
+  margin = ELIMINATION_EDGE_MARGIN_PX,
+): { x: number; y: number } {
+  const mx = Math.min(margin, viewWidth / 2);
+  const my = Math.min(margin, viewHeight / 2);
+  return {
+    x: Math.max(mx, Math.min(viewWidth - mx, x)),
+    y: Math.max(my, Math.min(viewHeight - my, y)),
+  };
+}
 // Same reasoning as MAX_TRAIL_SEGMENTS, applied to impact sparks/pops:
 // a 20-fighter pile-up can land many simultaneous hits (spawnHit is
 // called once per hit, each pushing up to 9 spark particles plus one
@@ -329,12 +349,13 @@ export class EffectsLayer {
     this.lastTrailPos.delete(fighterIndex);
   }
 
-  /** A bigger, screen-anchored moment for an elimination: a bright ring
-   * pop at the fighter's last position and a stronger shake. Kept flat
-   * and geometric -- no glow/bloom -- per the project's visual language. */
+  /** A bigger, screen-anchored moment for a knockout / elimination: a bright
+   * ring pop and outward sparks at the fighter's last arena position (plus a
+   * stronger shake). Under reduced motion, keeps a static fading outline with
+   * no sparks and no shake, matching spawnExplosion. */
   spawnElimination(x: number, y: number, shakeAttenuation = 1): void {
     const ring = new Graphics();
-    ring.circle(0, 0, 6);
+    ring.circle(0, 0, isReducedMotion() ? 14 : 10);
     ring.stroke({ color: PALETTE.danger, width: 4 });
     ring.position.set(x, y);
     if (this.pops.length >= MAX_POPS) {
@@ -342,7 +363,34 @@ export class EffectsLayer {
       oldest?.g.destroy();
     }
     this.popLayer.addChild(ring);
-    this.pops.push({ g: ring, ageMs: 0, lifeMs: 380, baseScale: 1 });
+    if (isReducedMotion()) {
+      this.pops.push({ g: ring, ageMs: 0, lifeMs: ELIMINATION_LIFE_MS, baseScale: 1, grow: 0 });
+      return;
+    }
+    this.pops.push({ g: ring, ageMs: 0, lifeMs: ELIMINATION_LIFE_MS, baseScale: 1, grow: 2.0 });
+
+    for (let i = 0; i < ELIMINATION_SPARKS; i++) {
+      if (this.particles.length >= MAX_SPARK_PARTICLES) {
+        const oldest = this.particles.shift();
+        oldest?.g.destroy();
+      }
+      const g = new Graphics();
+      const size = 2.5 + (i % 3);
+      g.circle(0, 0, size);
+      g.fill({ color: i % 2 === 0 ? PALETTE.danger : PALETTE.accent });
+      g.position.set(x, y);
+      this.particleLayer.addChild(g);
+      const angle = (i / ELIMINATION_SPARKS) * Math.PI * 2;
+      const speed = 3 + (i % 3) * 1.2;
+      this.particles.push({
+        g,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        ageMs: 0,
+        lifeMs: ELIMINATION_LIFE_MS,
+        size,
+      });
+    }
     this.addShake(1, /* eliminationBoost */ 1.5, shakeAttenuation);
   }
 
