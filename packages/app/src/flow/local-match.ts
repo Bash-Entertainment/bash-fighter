@@ -29,7 +29,8 @@ export class LocalMatchFlow {
   constructor(private readonly ctx: MatchContext) {}
 
   async begin(): Promise<void> {
-    const { session, canvasRoot, audio, hud, endScreens, inMatchButtons, touchControls, itemPickupCaption } = this.ctx;
+    const { session, canvasRoot, audio, hud, endScreens, inMatchButtons, touchControls, controlsHint, itemPickupCaption } = this.ctx;
+    controlsHint.dispose();
     itemPickupCaption.clear();
     session.lastMatchWasOnline = false;
     endScreens.winScreen.hide();
@@ -65,6 +66,7 @@ export class LocalMatchFlow {
       onItemPickup: (fighterIndex, slot, itemTypeId) => itemPickupCaption.pickup(fighterIndex, slot, itemTypeId, LOCAL_SLOT),
       onItemRelease: (fighterIndex, slot) => itemPickupCaption.release(fighterIndex, slot),
       onMatchOver: (winnerIndex, leaderboard, settings) => {
+        controlsHint.dispose();
         itemPickupCaption.clear();
         hud.hide();
         inMatchButtons.hideAll();
