@@ -29,6 +29,7 @@ export class ControlsHint {
   private readonly el: HTMLDivElement;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private listening = false;
+  private disposed = false;
   private touch = false;
   private moved = false;
   private readonly onInput = (): void => this.noteMovement();
@@ -67,6 +68,7 @@ export class ControlsHint {
   }
 
   private show(): void {
+    this.disposed = false;
     this.clearTimers();
     this.moved = false;
     this.el.classList.remove('hidden', 'fading', 'urgent');
@@ -81,7 +83,7 @@ export class ControlsHint {
 
   /** Nothing pressed yet: say so plainly instead of listing keys quietly. */
   private escalate(): void {
-    if (this.el.classList.contains('hidden')) return;
+    if (this.disposed || this.el.classList.contains('hidden')) return;
     this.el.classList.add('urgent');
     this.el.textContent = this.touch ? TOUCH_URGENT : KEYBOARD_URGENT;
   }
@@ -89,7 +91,7 @@ export class ControlsHint {
   /** Any key or touch that was not an attack: they found movement, so point
    * at attack instead of repeating the whole list. */
   private noteMovement(): void {
-    if (this.moved) return;
+    if (this.disposed || this.moved) return;
     this.moved = true;
     this.clearTimers();
     this.el.classList.remove('fading', 'hidden');
@@ -100,6 +102,7 @@ export class ControlsHint {
 
   /** The player attacked: remember that, then get out of the way. */
   private acknowledge(): void {
+    if (this.disposed) return;
     try {
       localStorage.setItem(STORAGE_KEY, '1');
     } catch {
@@ -112,8 +115,12 @@ export class ControlsHint {
   }
 
   private fade(): void {
+    if (this.disposed) return;
     this.el.classList.add('fading');
-    this.timers.push(setTimeout(() => this.el.classList.add('hidden'), FADE_MS));
+    this.timers.push(setTimeout(() => {
+      if (this.disposed) return;
+      this.el.classList.add('hidden');
+    }, FADE_MS));
   }
 
   private stopListening(): void {
@@ -130,8 +137,10 @@ export class ControlsHint {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.stopListening();
     this.clearTimers();
+    this.el.classList.remove('fading', 'urgent');
     this.el.classList.add('hidden');
   }
 }

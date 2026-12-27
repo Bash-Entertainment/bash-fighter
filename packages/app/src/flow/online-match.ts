@@ -143,6 +143,7 @@ export class OnlineMatchFlow {
     this.ctx.spectateChip.hide();
     this.ctx.eliminationRatingOffer.reset();
     this.ctx.eliminationRatingPanel.hide();
+    this.ctx.controlsHint.dispose();
     this.ctx.itemPickupCaption.clear();
     this.ctx.titleScreen.leave();
     endScreens.winScreen.hide();
@@ -236,6 +237,9 @@ export class OnlineMatchFlow {
   private onStateChange(state: ConnectionState, detail?: string): void {
     const { matchOverlay, netStatus, waitingScreen } = this.ctx;
     if (state !== 'in-match') this.ctx.itemPickupCaption.clear();
+    if (state === 'disconnected' || state === 'error' || state === 'outdated' || state === 'waiting') {
+      this.ctx.controlsHint.dispose();
+    }
     netStatus.set(state, state === 'spectating' ? this.spectateFallbackNotice ?? detail : detail);
     if (state !== 'waiting') netStatus.hideMode();
     // The composed waiting screen (packages/app/src/ui/waiting-screen.ts)
@@ -435,6 +439,7 @@ export class OnlineMatchFlow {
   private onEliminated(placement: number, totalFighters: number): void {
     const { matchOverlay, spectateChip, eliminationRatingPanel, netStatus } = this.ctx;
     this.ctx.matchIntro.hide();
+    this.ctx.controlsHint.dispose();
     this.eliminatedThisOnlineMatch = true;
     this.ctx.controlsHint.dispose();
     this.ctx.touchControls.hide();
