@@ -37,6 +37,7 @@ import { AudioManager } from '@bash-fighter/audio';
 import { detectFighterEvents, detectItemEvents } from './effects-events.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
 import { currentArenaBounds, previewArenaBounds } from './arena-preview.ts';
+import { lerp, interpolateFighterSnapshot } from './net/snapshot-to-render.ts';
 
 // Item HELD state id (mirrors packages/sim/src/sim.ts's private ItemState
 // enum: 0=world, 1=held, 2=thrown, 3=armed). Not exported by the sim
@@ -87,10 +88,6 @@ export interface MatchEvents {
   onRenderStalled?(): void;
 }
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
 /** Runs one local match: fixed 60Hz sim + interpolated render + input
  * sampling. Fighter count comes from this.sim.numFighters, read once, not 2
  * literals scattered through this file. */
@@ -132,12 +129,15 @@ export class Match {
   // ?crowd20=1 a genuine stand-in for a crowded online match when
   // checking name-label legibility, rather than a silent no-op.
   private readonly names: string[];
+  // Plain field rather than a constructor parameter property so Node's
+  // type stripping can load this file in behavioural tests.
+  private readonly events: MatchEvents;
 
   constructor(
     parent: HTMLElement,
     characters: CharacterData[] = new Array(2).fill(PLACEHOLDER_CHARACTER),
     seed: number = 1,
-    private readonly events: MatchEvents = {},
+    events: MatchEvents = {},
     sim?: Sim,
     audio: AudioManager = new AudioManager(),
     // Local play (the 2-keyboard harness and the ?crowd20=1 debug/QA
@@ -166,6 +166,7 @@ export class Match {
     // changes nothing about ordinary local play.
     settingsOverride?: Partial<MatchSettings>,
   ) {
+    this.events = events;
     this.characters = characters;
     this.audio = audio;
     this.effectsBridge = new EffectsAudioBridge(audio);
@@ -318,20 +319,7 @@ export class Match {
     for (let i = 0; i < this.numFighters; i++) {
       const prev = this.prevSnapshots[i] as FighterSnapshot;
       const curr = this.currSnapshots[i] as FighterSnapshot;
-      fighters.push({
-        x: lerp(fx.toFloat(prev.posX), fx.toFloat(curr.posX), alpha),
-        y: lerp(fx.toFloat(prev.posY), fx.toFloat(curr.posY), alpha),
-        facing: curr.facing,
-        state: curr.state,
-        moveId: curr.moveId,
-        moveFrame: curr.moveFrame,
-        percent: curr.percent,
-        stocks: curr.stocks,
-        shieldHealth: curr.shieldHealth,
-        hitstun: curr.hitstun,
-        eliminated: curr.eliminated,
-        inRingDanger: curr.inRingDanger,
-      });
+      fighters.push(interpolateFighterSnapshot(prev, curr, alpha));
     }
     const items: RenderItemState[] = [];
     for (let i = 0; i < MAX_ITEMS; i++) {

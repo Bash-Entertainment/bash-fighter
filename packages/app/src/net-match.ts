@@ -42,7 +42,7 @@ import { getMatchesPlayed, recordMatchPlayed } from './matches-played.ts';
 import { safeLocalStorage } from './personal-best.ts';
 import { readFinished } from './trail-unlocks.ts';
 import { loadResumeToken, saveResumeToken } from './net/resume-token.ts';
-import { lerp, snapshotToRenderFighter } from './net/snapshot-to-render.ts';
+import { interpolateFighterSnapshot, snapshotToRenderFighter } from './net/snapshot-to-render.ts';
 
 // Keep the invite-link flow's existing import path stable.
 export { clearStoredResumeToken } from './net/resume-token.ts';
@@ -1320,11 +1320,7 @@ export class NetMatch {
       for (let i = 0; i < this.numFighters; i++) {
         const c = currF[i] as FighterSnapshot;
         const p = prevF[i] as FighterSnapshot;
-        fighters[i] = {
-          ...snapshotToRenderFighter(c),
-          x: lerp(fx.toFloat(p.posX), fx.toFloat(c.posX), alpha),
-          y: lerp(fx.toFloat(p.posY), fx.toFloat(c.posY), alpha),
-        };
+        fighters[i] = interpolateFighterSnapshot(p, c, alpha);
       }
     } else {
       for (let i = 0; i < this.numFighters; i++) fighters[i] = snapshotToRenderFighter(this.localSim.getFighter(i));
