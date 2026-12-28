@@ -40,5 +40,5 @@ test('the chip is cleared whenever a match starts or ends', () => {
   // while a match the player was eliminated from is still running.
   assert.ok(online.match(/spectateChip\.hide\(\)/g)!.length >= 4);
   const begin = online.slice(online.indexOf('async begin('));
-  assert.match(begin.slice(0, 600), /spectateChip\.hide\(\)/);
+  assert.match(begin.slice(0, 900), /spectateChip\.hide\(\)/);
 });

@@ -135,7 +135,10 @@ export class OnlineMatchFlow {
     const { session, canvasRoot, hud, endScreens } = this.ctx;
     endScreens.visit.finish(autoContinued ? 'auto' : 'button');
     session.lastMatchWasOnline = true;
-    this.requestedJoinCode = joinCode;
+    // Friends who came in on one link stay together for the next match. The
+    // server drops the code once nobody else from that group is around.
+    const groupCode = requeued && !this.requestedSpectate ? this.currentJoinCode ?? undefined : undefined;
+    this.requestedJoinCode = joinCode ?? groupCode;
     this.requestedSpectate = spectate;
     this.currentJoinCode = null;
     this.eliminatedThisOnlineMatch = false;
