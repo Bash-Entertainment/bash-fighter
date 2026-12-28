@@ -53,7 +53,7 @@ test('InputManager blur listener still resets held keyboard state while attached
   const target = new CountingWindowTarget();
 
   manager.attach(target as unknown as Window);
-  target.dispatch('keydown', { code: 'KeyD', target: { tagName: 'DIV', isContentEditable: false } });
+  target.dispatch('keydown', { preventDefault() {}, code: 'KeyD', target: { tagName: 'DIV', isContentEditable: false } });
   assert.ok(manager.poll()[0]!.stickX > 0);
 
   target.dispatch('blur', {});
