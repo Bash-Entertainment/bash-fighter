@@ -79,3 +79,19 @@ footer { margin-top: 88px; color: var(--ink-dim); font-size: 15px; }
   dl { gap: 6px; }
   dd { margin-bottom: 18px; }
 }
+ol { max-width: 62ch; margin: 24px 0 0; padding-left: 1.4em; font-size: 21px; }
+li { margin-top: 12px; padding-left: 0.4em; }
+li::marker { color: var(--accent); font: 700 1em var(--font-mono); }
+.crowd { display: grid; grid-template-columns: repeat(20, 1fr); gap: 10px; align-items: end; margin-top: 56px; }
+.crowd svg { display: block; width: 100%; height: auto; max-height: 72px; }
+.wide { margin-top: 32px; overflow-x: auto; }
+.compare { font-variant-numeric: tabular-nums; }
+
+.game { display: grid; grid-template-columns: 5fr 7fr; gap: 12px 56px; padding: 36px 0; border-bottom: 1px solid var(--rule); }
+.game p:first-child { margin-top: 0; }
+footer { display: flex; flex-wrap: wrap; gap: 12px 28px; }
+@media (max-width: 720px) {
+  ol { font-size: 18px; }
+  .game { grid-template-columns: 1fr; }
+  .crowd { grid-template-columns: repeat(10, 1fr); row-gap: 14px; }
+}
