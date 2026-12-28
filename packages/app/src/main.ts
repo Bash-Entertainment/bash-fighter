@@ -166,6 +166,8 @@ const settingsPanel = new SettingsPanel(
     ...preferences.bindings,
     reducedMotion: preferences.reducedMotion,
     controllerVibration: preferences.controllerVibration,
+    phoneVibration: preferences.phoneVibration,
+    isTouchDevice: () => touchCapable,
     volume: audio.volumeLevel,
   },
   {
@@ -183,6 +185,9 @@ const settingsPanel = new SettingsPanel(
     },
     onControllerVibrationChange: (enabled) => {
       preferences.setControllerVibration(enabled);
+    },
+    onPhoneVibrationChange: (enabled) => {
+      preferences.setPhoneVibration(enabled);
     },
     // Volume slider (repo issue #14): a separate, independently persisted
     // control from mute/unmute -- setting it to 0 sounds identical to

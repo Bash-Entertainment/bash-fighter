@@ -113,7 +113,10 @@ export class Match {
   private readonly numFighters: number;
   readonly audio: AudioManager;
   private readonly effectsBridge: EffectsAudioBridge;
-  private isRumbleEnabled: () => boolean = () => true;
+  private getVibrationPrefs: () => { controller: boolean; phone: boolean } = () => ({
+    controller: true,
+    phone: true,
+  });
   private readonly bots: Map<number, BotController>;
   // Local-play equivalent of NetMatch's server-broadcast names[] (see
   // packages/app/src/net-match.ts and the Player Names 2026-09-11 wiki
@@ -170,7 +173,8 @@ export class Match {
     // rest are bots) -- see InputManager wiring below.
     this.effectsBridge.setContext(characters, 0);
     this.effectsBridge.setRumbleContext({
-      isEnabled: () => this.isRumbleEnabled(),
+      isEnabled: () => this.getVibrationPrefs().controller,
+      isPhoneEnabled: () => this.getVibrationPrefs().phone,
       getInputSource: () => this.input.lastSourceForSlot(0),
       getGamepadIndex: () => this.input.activeGamepadIndexForSlot(0),
     });
@@ -251,8 +255,8 @@ export class Match {
     }
   }
 
-  setRumbleEnabled(fn: () => boolean): void {
-    this.isRumbleEnabled = fn;
+  setVibrationPrefs(fn: () => { controller: boolean; phone: boolean }): void {
+    this.getVibrationPrefs = fn;
   }
 
   setDebug(on: boolean): void {
