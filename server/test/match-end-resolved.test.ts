@@ -69,12 +69,12 @@ test('a match abandoned by every human (bot-only) reports resolved=false', () =>
 test('a match with a spectator watching stays alive, and with zero watchers waits ABANDONED_GRACE_TICKS before ending', () => {
   const calls: Array<[number | null, number[], number, boolean]> = [];
   const match = new Match('resolved-test-3', 3, 1, noopEvents((w, lb, t, r) => calls.push([w, lb, t, r])));
-  const a = match.addSeat('human-a', false);
-  match.addSeat('bot-1', true);
-  match.addSeat('bot-2', true);
-
-  a.connected = false;
-  a.resumeToken = null;
+  // Idle seats, no bots: a fight could decide the match before the wait is over.
+  for (const id of ['human-a', 'human-b', 'human-c']) {
+    const seat = match.addSeat(id, false);
+    seat.connected = false;
+    seat.resumeToken = null;
+  }
   assert.equal(
     (match as unknown as { isAbandonedByHumans(): boolean }).isAbandonedByHumans(),
     true,
