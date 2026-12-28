@@ -23,7 +23,8 @@ export const DEFAULT_P1_BINDING: KeyBinding = {
   jump: 'Space',
   attack: 'KeyF',
   special: 'KeyG',
-  shield: 'ShiftLeft',
+  // Not Shift: five taps of it open the Sticky Keys dialog on Windows.
+  shield: 'KeyE',
 };
 
 export const DEFAULT_P2_BINDING: KeyBinding = {

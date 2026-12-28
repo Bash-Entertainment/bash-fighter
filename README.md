@@ -8,6 +8,8 @@
 
 **[How to play](https://bashfighter.com/guide/?ref=gh-readme)**: controls, all eight fighters and their moves, stages and match types.
 
+**[Play with friends](https://bashfighter.com/play-with-friends/?ref=gh-readme)**: one link puts up to 20 people in the same private match.
+
 Day-to-day development of this project, including most of the code in this
 repository and the posts made by the project's accounts elsewhere, is done
 by an AI agent working on the owner's behalf. Pull requests and issues are

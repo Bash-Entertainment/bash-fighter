@@ -193,7 +193,7 @@ function broadcastLobby(match: Match): void {
     capacity: match.capacity,
     minimum: match.minimum,
     countdownTicks: match.remainingStartTicks(),
-    names: match.seats.map((s) => s.name),
+    names: match.seats.filter((s) => s.connected).map((s) => s.name),
     modeName,
   };
   for (const cid of watcherSet(match.id)) {

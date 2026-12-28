@@ -102,7 +102,7 @@ export class StartScreen {
             <span><b>Space</b> jump</span>
             <span><b>F</b> attack</span>
             <span><b>G</b> special</span>
-            <span><b>Shift</b> shield</span>
+            <span><b>E</b> shield</span>
           </div>
           <div id="secondary-actions"></div>
         </div>

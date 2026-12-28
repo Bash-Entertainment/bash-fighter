@@ -7,6 +7,7 @@ import * as fx from '../../../sim/src/math/fixed.ts';
 import { ALL_ARENAS, ALL_CHARACTERS } from '../../../content/src/index.ts';
 import { moveReferenceFor } from '../move-reference-data.ts';
 import { FIGHTER_ADVICE, STAGE_NOTES } from './guide-copy.ts';
+import { renderPage } from './page-shell.ts';
 import { silhouetteSvg } from './silhouette-svg.ts';
 
 const TICKS_PER_SECOND = 60;
@@ -22,7 +23,7 @@ const CONTROLS: readonly (readonly [action: string, keys: readonly string[], pad
   ['Jump, twice for a second jump', ['Space'], 'A', 'Jump'],
   ['Attack', ['F'], 'B', 'Attack'],
   ['Special', ['G'], 'X', 'Special'],
-  ['Shield, hold it', ['Shift'], 'Right bumper', 'Shield'],
+  ['Shield, hold it', ['E'], 'Right bumper', 'Shield'],
   ['Drop through a thin platform', ['S', 'Space'], 'Down and A', 'Stick down and Jump'],
 ];
 
@@ -87,27 +88,9 @@ function stageSection(id: string, arena: ArenaData): string {
 }
 
 export function renderGuidePage(stylesheet: string): string {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${TITLE}</title>
-<meta name="description" content="${DESCRIPTION}">
-<link rel="canonical" href="https://bashfighter.com/guide/">
-<meta name="theme-color" content="#0b0d10">
-<meta property="og:type" content="article">
-<meta property="og:site_name" content="Bash Fighter">
-<meta property="og:url" content="https://bashfighter.com/guide/">
-<meta property="og:title" content="${TITLE}">
-<meta property="og:description" content="${DESCRIPTION}">
-<meta property="og:image" content="https://bashfighter.com/link-preview.jpg">
-<meta name="twitter:card" content="summary_large_image">
-<style>
-${stylesheet}</style>
-</head>
-<body>
-<header>
+  return renderPage(
+    { path: '/guide/', title: TITLE, description: DESCRIPTION, stylesheet },
+    `<header>
 <nav><a href="#controls">Controls</a><a href="#fighters">Fighters</a><a href="#stages">Stages</a><a href="#matches">Match types</a></nav>
 <h1>How to play Bash&nbsp;Fighter</h1>
 <p class="lead">Hit the other fighters until they fly off the arena. Every hit adds to their damage percent, and the higher it is, the further the next hit sends them.</p>
@@ -118,7 +101,7 @@ ${stylesheet}</style>
 <section id="controls">
 <h2>Controls</h2>
 ${controlsTable()}
-<p>You can change every key under Controls on the start screen. The arrow keys also move you, and J attacks.</p>
+<p>You can change every key under Controls on the start screen. The arrow keys also move you, J attacks and Shift shields.</p>
 <p>A shield wears down while it takes hits. When it breaks you cannot act for a moment, so let go of it between attacks.</p>
 <p>If you are knocked off the edge, steer back toward the stage and save your second jump for the end.</p>
 </section>
@@ -139,12 +122,9 @@ ${ALL_ARENAS.map((a) => stageSection(a.id, a.arena)).join('\n')}
 <dt>Battle Royale</dt><dd>One life each. The arena shrinks and the last fighter standing wins.</dd>
 <dt>Stocks</dt><dd>Two lives each. Lose both and you are out. The last fighter with a life left wins.</dd>
 </dl>
-<p>A full match has 20 fighters. Bots fill the empty places, so a match always starts, and you can invite a friend with a link from the start screen.</p>
+<p>A full match has 20 fighters. Bots fill the empty places, so a match always starts. <a href="/play-with-friends/">A private match with friends</a> starts from a link you send them.</p>
 </section>
 <a class="play" href="/">Play now</a>
-</main>
-<footer><a href="https://github.com/Bash-Entertainment/bash-fighter">Bash Fighter is open source on GitHub</a></footer>
-</body>
-</html>
-`;
+</main>`,
+  );
 }
