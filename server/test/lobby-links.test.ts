@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { PROTOCOL_VERSION } from '@bash-fighter/net/src/protocol.ts';
 
@@ -30,7 +31,7 @@ function waitForHealth(port: number, timeoutMs: number): Promise<void> {
 function spawnServer(port: number, env: Record<string, string>): ChildProcess {
   return spawn(
     process.execPath,
-    ['--experimental-strip-types', new URL('../src/index.ts', import.meta.url).pathname],
+    ['--experimental-strip-types', fileURLToPath(new URL('../src/index.ts', import.meta.url))],
     { env: { ...process.env, PORT: String(port), ...env }, stdio: ['ignore', 'pipe', 'pipe'] },
   );
 }
@@ -183,6 +184,90 @@ test('a code is cleaned up once its match leaves the lobby phase: a later joiner
 
     ws1.close();
     ws2.close();
+    ws3.close();
+  } finally {
+    serverProc.kill();
+  }
+});
+
+test('private lobby: reopening invite link after closing shows "Ana" once, and reload reclaims seat (#360)', async () => {
+  const port = PORT + 5;
+  const serverProc = spawnServer(port, {
+    MATCH_CAPACITY: String(CAPACITY),
+    MATCH_MINIMUM: String(CAPACITY),
+    MATCH_COUNTDOWN_SECONDS: '60',
+    MATCH_BOT_FILL_SECONDS: '60',
+    MATCH_PRIVATE_BOT_FILL_SECONDS: '60',
+  });
+  let serverLog = '';
+  serverProc.stdout?.on('data', (d) => (serverLog += d.toString()));
+  serverProc.stderr?.on('data', (d) => (serverLog += d.toString()));
+  try {
+    await waitForHealth(port, 90000);
+
+    const { ws: ws1, welcome: w1 } = await connectAndHello(port, 'Ana', 'SOLO');
+    ws1.close();
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Reopening the invite link in a new tab (no resume token) must not show
+    // both "Ana" and "Ana (2)" in the waiting room.
+    const ws2 = new WebSocket(`ws://localhost:${port}/socket`);
+    const lobbyAfterReopen = await new Promise<{ players: number; names: string[]; resumeToken: string; slot: number; matchId: string }>((resolve, reject) => {
+      let token = '';
+      let slot = -1;
+      let matchId = '';
+      const timer = setTimeout(() => reject(new Error(`no lobby msg after reopen; log:\n${serverLog}`)), 8000);
+      ws2.on('open', () => {
+        ws2.send(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, name: 'Ana', joinCode: 'SOLO' }));
+      });
+      ws2.on('message', (data, isBinary) => {
+        if (isBinary) return;
+        const msg = JSON.parse(data.toString('utf8'));
+        if (msg.t === 'welcome') {
+          token = msg.resumeToken;
+          slot = msg.slot;
+          matchId = msg.matchId;
+        } else if (msg.t === 'lobby') {
+          clearTimeout(timer);
+          resolve({ players: msg.players, names: msg.names, resumeToken: token, slot, matchId });
+        }
+      });
+      ws2.on('error', reject);
+    });
+    assert.equal(lobbyAfterReopen.matchId, w1.matchId);
+    assert.equal(lobbyAfterReopen.players, 1);
+    assert.deepEqual(lobbyAfterReopen.names, ['Ana']);
+
+    // Reloading in the waiting room (with resume token) must still reclaim
+    // the player's own seat cleanly.
+    ws2.close();
+    await new Promise((r) => setTimeout(r, 150));
+    const ws3 = new WebSocket(`ws://localhost:${port}/socket`);
+    const reloaded = await new Promise<{ slot: number; resumed: boolean; players: number; names: string[] }>((resolve, reject) => {
+      let slot = -1;
+      let resumed = false;
+      const timer = setTimeout(() => reject(new Error(`no lobby msg after reload; log:\n${serverLog}`)), 8000);
+      ws3.on('open', () => {
+        ws3.send(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, name: 'Ana', resume: lobbyAfterReopen.resumeToken }));
+      });
+      ws3.on('message', (data, isBinary) => {
+        if (isBinary) return;
+        const msg = JSON.parse(data.toString('utf8'));
+        if (msg.t === 'welcome') {
+          slot = msg.slot;
+          resumed = msg.resumed;
+        } else if (msg.t === 'lobby') {
+          clearTimeout(timer);
+          resolve({ slot, resumed, players: msg.players, names: msg.names });
+        }
+      });
+      ws3.on('error', reject);
+    });
+    assert.equal(reloaded.resumed, true);
+    assert.equal(reloaded.slot, lobbyAfterReopen.slot);
+    assert.equal(reloaded.players, 1);
+    assert.deepEqual(reloaded.names, ['Ana']);
+
     ws3.close();
   } finally {
     serverProc.kill();
