@@ -66,11 +66,12 @@
 }
 
 .hud-objective {
-  transition: opacity 0.6s ease;
+  transition: opacity 0.6s ease, display 0.6s allow-discrete;
 }
 
+/* Keeps its place until the fade is over, so it never slides onto the clock. */
 .hud-objective.faded {
-  position: absolute;
+  display: none;
   opacity: 0;
 }
 

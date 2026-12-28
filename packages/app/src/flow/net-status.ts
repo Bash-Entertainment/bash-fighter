@@ -53,10 +53,16 @@ export class NetStatus {
    * must be told even in a state that is otherwise quiet. */
   set(state: ConnectionState, detail?: string, notice?: string): void {
     const extra = notice ?? detail;
-    window.clearTimeout(this.confirmTimer);
     const quiet = isQuietState(state, Boolean(notice));
+    // The match restarts right after a reconnect and reports a plain 'in-match'.
+    if (quiet && detail === undefined && this.confirmTimer !== undefined) return;
+    window.clearTimeout(this.confirmTimer);
+    this.confirmTimer = undefined;
     if (quiet && detail === RECONNECTED) {
-      this.confirmTimer = window.setTimeout(() => this.statusLine.classList.add('hidden'), RECONNECTED_VISIBLE_MS);
+      this.confirmTimer = window.setTimeout(() => {
+        this.confirmTimer = undefined;
+        this.statusLine.classList.add('hidden');
+      }, RECONNECTED_VISIBLE_MS);
       this.statusLine.classList.remove('hidden');
       this.statusLine.textContent = 'Reconnected';
       this.statusLine.dataset.state = state;
