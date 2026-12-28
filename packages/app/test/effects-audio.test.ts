@@ -26,6 +26,9 @@ function createFakeAudio() {
     playKnockout(): void {
       cues.push({ name: 'playKnockout', args: [] });
     },
+    playItemSpawn(): void {
+      cues.push({ name: 'playItemSpawn', args: [] });
+    },
     playItemPickup(isOwn?: boolean): void {
       cues.push({ name: 'playItemPickup', args: [isOwn] });
     },
@@ -255,4 +258,14 @@ test('itemPickup, itemUse, jump, finalTwo, and victory each play their cue once'
     { name: 'playFinalTwo', args: [] },
     { name: 'playVictory', args: [] },
   ]);
+});
+
+test('itemSpawn plays playItemSpawn cue once', () => {
+  const { cues, audio } = createFakeAudio();
+  const bridge = new EffectsAudioBridge(audio);
+  bridge.setContext([], -1);
+
+  bridge.consume([{ type: 'itemSpawn', slot: 0, itemTypeId: 2 }], [baseFighter()]);
+
+  assert.deepEqual(cues, [{ name: 'playItemSpawn', args: [] }]);
 });

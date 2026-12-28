@@ -164,6 +164,27 @@ test('detectItemEvents: consuming a held item reports release even if state rema
   assert.deepEqual(events, [{ type: 'itemRelease', fighterIndex: 0, slot: 0, itemTypeId: 3 }]);
 });
 
+test('detectItemEvents: itemSpawn fires when an inactive slot spawns an item on the ground', () => {
+  const prev = [baseItem({ active: false, state: 0, holder: -1, typeId: 2 })];
+  const curr = [baseItem({ active: true, state: 0, holder: -1, typeId: 2 })];
+  const events = detectItemEvents(prev, curr, 1);
+  assert.deepEqual(events, [{ type: 'itemSpawn', slot: 0, itemTypeId: 2 }]);
+});
+
+test('detectItemEvents: itemSpawn does not fire for an item already on the ground', () => {
+  const prev = [baseItem({ active: true, state: 0, holder: -1, typeId: 1 })];
+  const curr = [baseItem({ active: true, state: 0, holder: -1, typeId: 1 })];
+  const events = detectItemEvents(prev, curr, 1);
+  assert.deepEqual(events, []);
+});
+
+test('detectItemEvents: itemSpawn does not fire when a held item is dropped onto the ground', () => {
+  const prev = [baseItem({ active: true, state: 1, holder: 2, typeId: 1 })];
+  const curr = [baseItem({ active: true, state: 0, holder: -1, typeId: 1 })];
+  const events = detectItemEvents(prev, curr, 1);
+  assert.deepEqual(events, [{ type: 'itemRelease', fighterIndex: 2, slot: 0, itemTypeId: 1 }]);
+});
+
 test('detectItemEvents: use fires when an armed item stops being armed', () => {
   const prev = [baseItem({ state: 3, active: true })];
   const curr = [baseItem({ state: 0, active: false })];
@@ -322,6 +343,7 @@ test('detectFighterEvents: real simulated knockouts emit pre-limbo burst positio
       playBlock() {},
       playElimination() { elimPlayCount++; },
       playKnockout() { koPlayCount++; },
+      playItemSpawn() {},
       playItemPickup() {},
       playItemUse() {},
       playJump() {},

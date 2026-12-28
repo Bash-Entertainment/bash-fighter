@@ -22,26 +22,51 @@ async function withPanel(
   fn: (ctx: {
     panel: import('../src/ui/settings-panel.ts').SettingsPanel;
     parent: FakeElement;
-    calls: { binding: Array<[0 | 1, unknown]>; reducedMotion: boolean[]; volume: number[] };
+    calls: {
+      binding: Array<[0 | 1, unknown]>;
+      reducedMotion: boolean[];
+      controllerVibration: boolean[];
+      phoneVibration: boolean[];
+      volume: number[];
+    };
     fireKeydown: (code: string) => void;
     clickKeyButton: (slot: 0 | 1, fieldIndex: number) => void;
   }) => void,
+  options: { isTouchDevice?: () => boolean } = {},
 ): Promise<void> {
   const dom = installFakeDom();
   try {
     const { SettingsPanel } = await import('../src/ui/settings-panel.ts');
     const parent = new FakeElement('div');
-    const calls: { binding: Array<[0 | 1, unknown]>; reducedMotion: boolean[]; volume: number[] } = {
+    const calls: {
+      binding: Array<[0 | 1, unknown]>;
+      reducedMotion: boolean[];
+      controllerVibration: boolean[];
+      phoneVibration: boolean[];
+      volume: number[];
+    } = {
       binding: [],
       reducedMotion: [],
+      controllerVibration: [],
+      phoneVibration: [],
       volume: [],
     };
     const panel = new SettingsPanel(
       parent as unknown as HTMLElement,
-      { p1: cloneBinding(DEFAULT_P1_BINDING), p2: cloneBinding(DEFAULT_P2_BINDING), reducedMotion: false, volume: 1 },
+      {
+        p1: cloneBinding(DEFAULT_P1_BINDING),
+        p2: cloneBinding(DEFAULT_P2_BINDING),
+        reducedMotion: false,
+        controllerVibration: true,
+        phoneVibration: true,
+        isTouchDevice: options.isTouchDevice ?? (() => true),
+        volume: 1,
+      },
       {
         onBindingChange: (slot, binding) => calls.binding.push([slot, binding]),
         onReducedMotionChange: (reduced) => calls.reducedMotion.push(reduced),
+        onControllerVibrationChange: (enabled) => calls.controllerVibration.push(enabled),
+        onPhoneVibrationChange: (enabled) => calls.phoneVibration.push(enabled),
         onVolumeChange: (volume) => calls.volume.push(volume),
       },
     );
@@ -120,10 +145,20 @@ test('Reset all settings restores reduced motion and volume, not just key bindin
     const reducedMotionCheckbox = root.querySelector('.settings-reduced-motion-checkbox')!;
     reducedMotionCheckbox.checked = true;
     reducedMotionCheckbox.dispatchEvent(new Event('change'));
+    const vibrationCheckbox = root.querySelector('.settings-controller-vibration-checkbox')!;
+    assert.equal(vibrationCheckbox.checked, true, 'controller vibration defaults to on');
+    vibrationCheckbox.checked = false;
+    vibrationCheckbox.dispatchEvent(new Event('change'));
+    const phoneVibrationCheckbox = root.querySelector('.settings-phone-vibration-checkbox')!;
+    assert.equal(phoneVibrationCheckbox.checked, true, 'phone vibration defaults to on');
+    phoneVibrationCheckbox.checked = false;
+    phoneVibrationCheckbox.dispatchEvent(new Event('change'));
     const volumeSlider = root.querySelector('.settings-volume-slider')!;
     volumeSlider.value = '40';
     volumeSlider.dispatchEvent(new Event('input'));
     assert.deepEqual(calls.reducedMotion, [true]);
+    assert.deepEqual(calls.controllerVibration, [false]);
+    assert.deepEqual(calls.phoneVibration, [false]);
     assert.deepEqual(calls.volume, [0.4]);
 
     const resetBtn = root.querySelector('.settings-reset-btn')!;
@@ -131,8 +166,12 @@ test('Reset all settings restores reduced motion and volume, not just key bindin
 
     assert.equal(panel.current().p1.right, 'KeyD', 'bindings should be back to default');
     assert.equal(calls.reducedMotion.at(-1), false, 'reset should turn reduced motion back off');
+    assert.equal(calls.controllerVibration.at(-1), true, 'reset should turn controller vibration back on');
+    assert.equal(calls.phoneVibration.at(-1), true, 'reset should turn phone vibration back on');
     assert.equal(calls.volume.at(-1), 1, 'reset should restore full volume');
     assert.equal(reducedMotionCheckbox.checked, false, 'checkbox UI should reflect the reset');
+    assert.equal(vibrationCheckbox.checked, true, 'vibration checkbox UI should reflect the reset');
+    assert.equal(phoneVibrationCheckbox.checked, true, 'phone vibration checkbox UI should reflect the reset');
     assert.equal(volumeSlider.value, '100', 'slider UI should reflect the reset');
   });
 });
@@ -159,4 +198,20 @@ test('Escape closes an open panel, but cancels a rebind capture instead when one
     fireKeydown('Escape');
     assert.equal(panel.isOpen, false);
   });
+});
+
+test('Phone vibration checkbox is only shown on touch devices', async () => {
+  let touch = false;
+  await withPanel(
+    ({ panel }) => {
+      const root = panel.root as unknown as FakeElement;
+      const phoneRow = root.querySelector('.settings-phone-vibration-row')!;
+      assert.equal(phoneRow.classList.contains('hidden'), true, 'hidden on non-touch desktop');
+
+      touch = true;
+      panel.show();
+      assert.equal(phoneRow.classList.contains('hidden'), false, 'shown once touch capability is active');
+    },
+    { isTouchDevice: () => touch },
+  );
 });
