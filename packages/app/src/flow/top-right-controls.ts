@@ -1,6 +1,16 @@
 import type { AudioManager } from '@bash-fighter/audio';
 import { addIcon } from './button-icons.ts';
 
+function bindPointerSafeClick(button: HTMLButtonElement, onActivate: () => void): void {
+  button.addEventListener('click', (event: MouseEvent) => {
+    onActivate();
+    // Release focus after mouse/touch clicks (`detail > 0`) so Space
+    // afterwards jumps instead of re-activating the button; keep focus
+    // when activated from the keyboard (`detail === 0`) (#325).
+    if (event.detail > 0) button.blur();
+  });
+}
+
 /** Every fixed top-right overlay control (sound, and later the in-match
  * Controls/Moves buttons) lives in this one flex row instead of each
  * picking its own hardcoded `right` offset -- hardcoded offsets are what
@@ -22,7 +32,7 @@ export function mountTopRightControls(parent: HTMLElement, audio: AudioManager):
     muteButton.dataset.muted = String(audio.isMuted);
   }
   refreshMuteLabel();
-  muteButton.addEventListener('click', () => {
+  bindPointerSafeClick(muteButton, () => {
     audio.initOnGesture();
     audio.toggleMuted();
     refreshMuteLabel();
@@ -55,7 +65,7 @@ export class InMatchButtons {
     inMatchFeedbackButton.className = 'in-match-moves-btn hidden';
     inMatchFeedbackButton.textContent = 'Feedback';
     addIcon(inMatchFeedbackButton, 'feedback');
-    inMatchFeedbackButton.addEventListener('click', actions.openFeedback);
+    bindPointerSafeClick(inMatchFeedbackButton, actions.openFeedback);
     topRightControls.appendChild(inMatchFeedbackButton);
 
     const inMatchSettingsButton = document.createElement('button');
@@ -65,7 +75,7 @@ export class InMatchButtons {
     // to press, so the label is just noise taking up scarce width.
     inMatchSettingsButton.textContent = touchCapable ? 'Controls' : 'Controls (C)';
     addIcon(inMatchSettingsButton, 'controls');
-    inMatchSettingsButton.addEventListener('click', actions.openSettings);
+    bindPointerSafeClick(inMatchSettingsButton, actions.openSettings);
     topRightControls.appendChild(inMatchSettingsButton);
 
     const inMatchMovesButton = document.createElement('button');
@@ -73,7 +83,7 @@ export class InMatchButtons {
     inMatchMovesButton.className = 'in-match-moves-btn hidden';
     inMatchMovesButton.textContent = touchCapable ? 'Moves' : 'Moves (M)';
     addIcon(inMatchMovesButton, 'moves');
-    inMatchMovesButton.addEventListener('click', actions.openMoves);
+    bindPointerSafeClick(inMatchMovesButton, actions.openMoves);
     topRightControls.appendChild(inMatchMovesButton);
 
     this.inMatchFeedbackButton = inMatchFeedbackButton;
