@@ -104,13 +104,7 @@ export class ItemPickupCaption {
     const attack = this.options.isTouchActive() ? 'tap Attack' : `press ${this.options.attackLabel()}`;
     this.el.textContent = CAPTION_TEXT[next.kind]?.(attack) ?? '';
     this.el.classList.remove('hidden', 'reduced');
-    this.seen.add(next.kind);
-    try {
-      this.storage?.setItem(ITEM_PICKUP_CAPTION_STORAGE_KEY, JSON.stringify([...this.seen]));
-    } catch {
-      // In-memory seen state still prevents repeats for this page session.
-    }
-    this.timer = setTimeout(() => this.hideActive(), this.durationMs);
+    this.timer = setTimeout(() => this.hideActive(true), this.durationMs);
   }
 
   clear(): void {
@@ -118,9 +112,19 @@ export class ItemPickupCaption {
     this.hideActive();
   }
 
-  private hideActive(): void {
+  private markSeen(kind: ItemCaptionKind): void {
+    this.seen.add(kind);
+    try {
+      this.storage?.setItem(ITEM_PICKUP_CAPTION_STORAGE_KEY, JSON.stringify([...this.seen]));
+    } catch {
+      // In-memory seen state still prevents repeats for this page session.
+    }
+  }
+
+  private hideActive(completed = false): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+    if (completed && this.active) this.markSeen(this.active.kind);
     this.active = null;
     this.el.classList.add('hidden');
   }

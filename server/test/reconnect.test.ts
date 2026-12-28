@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { hashStateBuffer } from '@bash-fighter/sim/src/hash.ts';
 import { PROTOCOL_VERSION, SnapshotStreamDecoder, encodeInput } from '@bash-fighter/net/src/protocol.ts';
@@ -29,7 +30,7 @@ function waitForHealth(port: number, timeoutMs: number): Promise<void> {
 function startServer(port: number, extraEnv: Record<string, string>): ChildProcess {
   const proc = spawn(
     process.execPath,
-    ['--experimental-strip-types', new URL('../src/index.ts', import.meta.url).pathname],
+    ['--experimental-strip-types', fileURLToPath(new URL('../src/index.ts', import.meta.url))],
     {
       env: {
         ...process.env,
@@ -451,6 +452,7 @@ test('a match abandoned by every human seat is torn down promptly, not left as a
   const port = 8107;
   const server = startServer(port, {
     MATCH_RECONNECT_GRACE_MS: '400',
+    MATCH_ABANDONED_GRACE_TICKS: '24',
     MATCH_REAP_INTERVAL_MS: '300',
     MATCH_REAP_MAX_AGE_MS: '200',
   });
@@ -487,6 +489,127 @@ test('a match abandoned by every human seat is torn down promptly, not left as a
       0,
       `an abandoned match must be torn down within a few seconds, not linger; last health: ${JSON.stringify(last)}`,
     );
+  } finally {
+    server.kill();
+  }
+});
+
+test('lone player against bots reloads within the grace window and resumes the same live match (#359)', async () => {
+  const port = 8108;
+  const server = startServer(port, {
+    MATCH_CAPACITY: '2',
+    MATCH_MINIMUM: '2',
+    MATCH_COUNTDOWN_SECONDS: '60',
+    MATCH_BOT_FILL_SECONDS: '1',
+    MATCH_BOT_FILL_TARGET: '2',
+  });
+  let log = '';
+  server.stdout?.on('data', (d) => (log += d.toString()));
+  server.stderr?.on('data', (d) => (log += d.toString()));
+  try {
+    await waitForHealth(port, 90000);
+
+    const a = await connectClient(port, 'Solo');
+    const welcome1 = (await a.waitFor((m) => m.t === 'welcome')) as ControlMsg & {
+      resumeToken: string;
+      matchId: string;
+      slot: number;
+    };
+    const start1 = (await a.waitFor((m) => m.t === 'matchStart')) as ControlMsg & {
+      matchId: string;
+      numFighters: number;
+    };
+    assert.equal(start1.numFighters, 2, 'lobby should bot-fill for a lone player');
+
+    const tickBeforeDrop = await new Promise<number>((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error('never received snapshot before drop')), 5000);
+      const poll = setInterval(() => {
+        const snap = a.lastSnapshot();
+        if (snap) {
+          clearTimeout(deadline);
+          clearInterval(poll);
+          resolve(snap.tick);
+        }
+      }, 25);
+    });
+
+    // Drop the sole human connection (e.g., page reload) and stay offline
+    // well inside the default 15s grace window (~1.2s).
+    a.ws.close();
+    await new Promise((r) => setTimeout(r, 1200));
+
+    const a2 = await connectClient(port, 'Solo', welcome1.resumeToken);
+    const welcome2 = (await a2.waitFor((m) => m.t === 'welcome' || m.t === 'error')) as ControlMsg & {
+      matchId?: string;
+      slot?: number;
+      resumed?: boolean;
+      resumeToken?: string | null;
+    };
+    assert.equal(welcome2.t, 'welcome', `reconnect must succeed; log:\n${log}`);
+    assert.equal(welcome2.resumed, true);
+    assert.equal(welcome2.matchId, welcome1.matchId, 'lone player must land back in the same match');
+    assert.equal(welcome2.slot, welcome1.slot, 'lone player must keep the same fighter slot');
+    assert.ok(welcome2.resumeToken, 'match must still be live (not resumed into an ended match)');
+
+    const start2 = (await a2.waitFor((m) => m.t === 'matchStart')) as ControlMsg & { matchId: string };
+    assert.equal(start2.matchId, welcome1.matchId);
+    assert.equal(a2.controls.some((m) => m.t === 'matchEnd'), false, 'match must not have ended during reload');
+
+    const tickAfterResume = await new Promise<number>((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error('never received snapshot after resume')), 5000);
+      const poll = setInterval(() => {
+        const snap = a2.lastSnapshot();
+        if (snap) {
+          clearTimeout(deadline);
+          clearInterval(poll);
+          resolve(snap.tick);
+        }
+      }, 25);
+    });
+    assert.ok(tickAfterResume > tickBeforeDrop, `sim must keep running across disconnect (${tickAfterResume} > ${tickBeforeDrop})`);
+
+    a2.ws.close();
+  } finally {
+    server.kill();
+  }
+});
+
+test('lone player against bots never returns: match ends once abandoned grace ticks elapse (#359)', async () => {
+  const port = 8109;
+  const server = startServer(port, {
+    MATCH_CAPACITY: '2',
+    MATCH_MINIMUM: '2',
+    MATCH_COUNTDOWN_SECONDS: '60',
+    MATCH_BOT_FILL_SECONDS: '1',
+    MATCH_BOT_FILL_TARGET: '2',
+    MATCH_ABANDONED_GRACE_TICKS: '30', // ~0.5s at 60Hz
+    MATCH_REAP_INTERVAL_MS: '200',
+    MATCH_REAP_MAX_AGE_MS: '100',
+  });
+  let log = '';
+  server.stdout?.on('data', (d) => (log += d.toString()));
+  server.stderr?.on('data', (d) => (log += d.toString()));
+  try {
+    await waitForHealth(port, 90000);
+
+    const a = await connectClient(port, 'SoloNeverBack');
+    await a.waitFor((m) => m.t === 'matchStart');
+    a.ws.close();
+
+    // Wait past the 30-tick (~500ms) wait + reap sweep; match must end
+    // as abandoned_by_humans (resolved=false) and get reaped.
+    const deadline = Date.now() + 10000;
+    let matchCount = 1;
+    while (Date.now() < deadline) {
+      const health = (await fetch(`http://localhost:${port}/api/health`).then((r) => r.json())) as {
+        matchCount: number;
+      };
+      matchCount = health.matchCount;
+      if (matchCount === 0 && log.includes('"endReason":"abandoned_by_humans"')) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    assert.equal(matchCount, 0, `abandoned lone-player match should be reaped; log:\n${log}`);
+    assert.match(log, /"endReason":"abandoned_by_humans"/, `expected abandoned_by_humans summary; log:\n${log}`);
   } finally {
     server.kill();
   }
