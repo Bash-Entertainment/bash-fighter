@@ -8,14 +8,18 @@ import { BASH_FIGHTER_HAZARD_HALF_WIDTH } from '@bash-fighter/content';
 import { AudioManager } from '@bash-fighter/audio';
 import type { InputSourceKind } from '@bash-fighter/input';
 import { playControllerRumble, type RumbleGamepad, type RumbleKind } from './controller-rumble.ts';
+import { PhoneVibrationThrottle, type PhoneVibrationKind } from './phone-vibration.ts';
 import type { EffectEvent } from './effects-events.ts';
 import { showKoPop } from './ui/ko-pop.ts';
 
 export interface EffectsRumbleContext {
   isEnabled: () => boolean;
+  isPhoneEnabled?: () => boolean;
   getInputSource: () => InputSourceKind;
   getGamepadIndex: () => number | null;
   getGamepads?: () => ArrayLike<RumbleGamepad | null> | null | undefined;
+  phoneVibrate?: ((ms: number) => unknown) | null;
+  phoneNow?: () => number;
 }
 
 export class EffectsAudioBridge {
@@ -32,14 +36,15 @@ export class EffectsAudioBridge {
 
   private readonly audio: AudioManager;
   private rumble: EffectsRumbleContext | null;
+  private readonly phoneVibration = new PhoneVibrationThrottle();
 
   constructor(audio: AudioManager, rumble: EffectsRumbleContext | null = null) {
     this.audio = audio;
     this.rumble = rumble;
   }
 
-  /** Configures how this bridge checks controller vibration preference and
-   *  which active gamepad slot to rumble (safe to omit in non-pad contexts). */
+  /** Configures how this bridge checks haptics preferences and resolves the
+   *  active input source/pad (safe to omit in headless or non-haptic tests). */
   setRumbleContext(rumble: EffectsRumbleContext | null): void {
     this.rumble = rumble;
   }
@@ -57,6 +62,16 @@ export class EffectsAudioBridge {
       strength,
       strong,
     );
+  }
+
+  private triggerPhoneVibration(kind: PhoneVibrationKind): void {
+    if (!this.rumble) return;
+    this.phoneVibration.trigger(kind, {
+      enabled: this.rumble.isPhoneEnabled?.() ?? false,
+      inputSource: this.rumble.getInputSource(),
+      nowMs: this.rumble.phoneNow?.(),
+      vibrate: this.rumble.phoneVibrate,
+    });
   }
 
   /** Called once the caller knows its character roster / local slot
@@ -123,8 +138,13 @@ export class EffectsAudioBridge {
           // us (fighter index + this tick's damage), never Math.random().
           seed: ev.fighterIndex * 7919 + ev.damage * 1000,
         });
-        if (own) this.triggerRumble('taken', ev.strength, ev.strong);
-        else if (landed) this.triggerRumble('landed', ev.strength, ev.strong);
+        if (own) {
+          this.triggerRumble('taken', ev.strength, ev.strong);
+          if (ev.strong) this.triggerPhoneVibration('strongTaken');
+        } else if (landed) {
+          this.triggerRumble('landed', ev.strength, ev.strong);
+          this.triggerPhoneVibration('landed');
+        }
       } else if (ev.type === 'block') {
         this.audio.playHit({
           damage: 0,
@@ -137,7 +157,10 @@ export class EffectsAudioBridge {
         const own = this.isOwn(ev.fighterIndex);
         eliminationEffects.push({ worldX: ev.worldX, worldY: ev.worldY });
         this.audio.playElimination(own);
-        if (own) this.triggerRumble('knockout');
+        if (own) {
+          this.triggerRumble('knockout');
+          this.triggerPhoneVibration('knockout');
+        }
       } else if (ev.type === 'knockout') {
         if (this.isOwn(ev.fighterIndex)) {
           this.audio.playKnockout();
