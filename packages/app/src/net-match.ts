@@ -265,6 +265,10 @@ export class NetMatch {
 
   readonly audio: AudioManager;
   private readonly effectsBridge: EffectsAudioBridge;
+  private getVibrationPrefs: () => { controller: boolean; phone: boolean } = () => ({
+    controller: true,
+    phone: true,
+  });
   // Set once per received snapshot (handleBinary), consumed once by the
   // next render() call. This is the ONLY source of hit/elimination
   // effects for online play -- deliberately driven off confirmed server
@@ -430,6 +434,12 @@ export class NetMatch {
     this.renderer = new Renderer(STAGE_BOUNDS);
     this.audio = audio;
     this.effectsBridge = new EffectsAudioBridge(audio);
+    this.effectsBridge.setRumbleContext({
+      isEnabled: () => this.getVibrationPrefs().controller,
+      isPhoneEnabled: () => this.getVibrationPrefs().phone,
+      getInputSource: () => this.input.lastSourceForSlot(0),
+      getGamepadIndex: () => this.input.activeGamepadIndexForSlot(0),
+    });
     this.qaMode = qaMode;
     this.arenaRequest = arenaRequest;
     this.requeued = requeued;
@@ -437,6 +447,10 @@ export class NetMatch {
     this.joinCodeRequest = joinCodeRequest;
     this.spectateRequest = spectateRequest;
     this.matchIndex = spectateRequest ? 0 : nextMatchIndex();
+  }
+
+  setVibrationPrefs(fn: () => { controller: boolean; phone: boolean }): void {
+    this.getVibrationPrefs = fn;
   }
 
   async init(parent: HTMLElement): Promise<void> {
