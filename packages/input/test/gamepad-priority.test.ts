@@ -237,3 +237,22 @@ test('local two-player mode (#324): stays pinned to pad 0 for slot 0 and pad 1 f
     assert.equal(p2.stickX > 0, true, 'P2 still reads pad 1');
   });
 });
+
+test('activeGamepadIndexForSlot: tracks active auto pad and returns null when non-gamepad input owns the slot', () => {
+  const idle0 = makeNeutralGamepad();
+  const active1 = makeNeutralGamepad({ axes: [0.8, 0] });
+  const slots: (FakeGamepad | null)[] = [idle0, active1];
+  withFakeGamepads(slots, () => {
+    const mgr = new InputManager();
+    mgr.setGamepadIndex(0, 'auto');
+    assert.equal(mgr.activeGamepadIndexForSlot(0), null);
+
+    mgr.poll();
+    assert.equal(mgr.activeGamepadIndexForSlot(0), 1);
+
+    // Disconnected auto pad clears active index cleanly.
+    slots[1] = null;
+    mgr.poll();
+    assert.equal(mgr.activeGamepadIndexForSlot(0), null);
+  });
+});
