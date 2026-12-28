@@ -113,9 +113,9 @@ export interface Seat {
    *  id, and is invalidated (set back to null) once the grace window
    *  expires or the fighter is eliminated. */
   resumeToken: string | null;
-  /** Wall-clock time (Date.now()) the seat's socket most recently closed,
-   *  or null while connected. */
-  disconnectedAt: number | null;
+  /** Wall-clock time (Date.now()) until which the disconnected player can
+   *  take this seat back, or null while connected. */
+  graceEndsAt: number | null;
   /** Wall-clock time (Date.now()) this seat was created. Used only for
    *  the engagement-telemetry `[sessionEnd]` log (server/src/index.ts) to
    *  measure how long a human sat in this seat before their session
@@ -461,6 +461,9 @@ export class Match {
    *  if it fires before a reconnect cancels it. Cleared on reconnect,
    *  elimination, match end, or stop(). */
   private graceTimers = new Map<number, NodeJS.Timeout>();
+  /** How long a seat stays reclaimable when its player drops out of the
+   *  waiting room. Private lobbies raise this to their own waiting time. */
+  lobbyGraceMs = RECONNECT_GRACE_MS;
 
   constructor(id: string, capacity: number, minimum: number, events: MatchEvents) {
     this.id = id;
@@ -511,7 +514,7 @@ export class Match {
       damageDealt: 0,
       trace: newSeatTrace(),
       resumeToken: isBot ? null : generateResumeToken(),
-      disconnectedAt: null,
+      graceEndsAt: null,
       joinedAt: Date.now(),
       qa: !isBot && qa,
       rookieMatchesPlayed: !isBot ? rookieMatchesPlayed : null,
@@ -542,7 +545,7 @@ export class Match {
     // the timer callback simply hasn't run yet. Re-check elapsed wall-clock
     // time here so expiry is correct regardless of scheduler lag, and
     // self-heal by releasing the seat immediately if it is found stale.
-    if (seat.disconnectedAt !== null && Date.now() - seat.disconnectedAt >= RECONNECT_GRACE_MS) {
+    if (seat.graceEndsAt !== null && Date.now() >= seat.graceEndsAt) {
       this.releaseSeat(seat.slot, true);
       return undefined;
     }
@@ -559,7 +562,7 @@ export class Match {
     const seat = this.seats.find((s) => s.resumeToken !== null && s.resumeToken === token);
     if (!seat) return undefined;
     if (seat.eliminated && this.phase !== 'ended') return undefined;
-    if (!seat.connected && seat.disconnectedAt !== null && Date.now() - seat.disconnectedAt >= RECONNECT_GRACE_MS) {
+    if (!seat.connected && seat.graceEndsAt !== null && Date.now() >= seat.graceEndsAt) {
       this.releaseSeat(seat.slot, true);
       return undefined;
     }
@@ -577,7 +580,7 @@ export class Match {
     const seat = this.seats[slot];
     if (!seat || seat.connected || seat.resumeToken === null) return false;
     seat.connected = true;
-    seat.disconnectedAt = null;
+    seat.graceEndsAt = null;
     seat.inputs.clear();
     // If a bot took over this seat while its player was absent, hand
     // control right back to the human now that they've returned.
@@ -646,11 +649,12 @@ export class Match {
     if (!seat) return;
     seat.connected = false;
     seat.inputs.clear();
-    seat.disconnectedAt = Date.now();
+    const graceMs = this.phase === 'lobby' ? this.lobbyGraceMs : RECONNECT_GRACE_MS;
+    seat.graceEndsAt = Date.now() + graceMs;
     this.clearGraceTimer(slot);
     if (this.phase === 'lobby') this.events.onLobbyUpdate?.();
     if (seat.isBot || seat.eliminated || seat.resumeToken === null || this.phase === 'ended') return;
-    const timer = setTimeout(() => this.releaseSeat(slot, true), RECONNECT_GRACE_MS);
+    const timer = setTimeout(() => this.releaseSeat(slot, true), graceMs);
     // Never keep the process alive just for this timer (tests spawn many
     // short-lived matches; production always has the tick-loop timer/http
     // server keeping it alive regardless).
