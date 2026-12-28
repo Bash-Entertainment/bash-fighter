@@ -9,7 +9,7 @@
 // spurious one for a match the player had no part in finishing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Match, type MatchEvents } from '../src/match.ts';
+import { ABANDONED_GRACE_TICKS, Match, type MatchEvents } from '../src/match.ts';
 
 function noopEvents(onMatchEnd: MatchEvents['onMatchEnd']): MatchEvents {
   return {
@@ -61,13 +61,14 @@ test('a match abandoned by every human (bot-only) reports resolved=false', () =>
   assert.equal(calls[0][3], false, 'a match abandoned by every human must report resolved=false');
 });
 
-// Regression for the 2026-09-09 design change: a match must keep running
-// while ANY client is connected -- playing or spectating -- and only be
-// treated as abandoned once the transport reports zero connected
-// watchers. See wiki "Match Duration Contradiction: The Spire Firing
-// Squad" and Match.isAbandoned() in server/src/match.ts.
-test('a match with a spectator watching is not considered abandoned after every human seat is eliminated', () => {
-  const match = new Match('resolved-test-3', 3, 1, noopEvents(() => {}));
+// Regression for the 2026-09-09 design change + #359 grace window: a
+// match must keep running while ANY client is connected -- playing or
+// spectating -- and once the transport reports zero connected watchers,
+// wait ABANDONED_GRACE_TICKS (15s at 60Hz) before ending so a lone player
+// reloading against bots can reclaim their seat.
+test('a match with a spectator watching stays alive, and with zero watchers waits ABANDONED_GRACE_TICKS before ending', () => {
+  const calls: Array<[number | null, number[], number, boolean]> = [];
+  const match = new Match('resolved-test-3', 3, 1, noopEvents((w, lb, t, r) => calls.push([w, lb, t, r])));
   const a = match.addSeat('human-a', false);
   match.addSeat('bot-1', true);
   match.addSeat('bot-2', true);
@@ -80,19 +81,49 @@ test('a match with a spectator watching is not considered abandoned after every 
     'sanity check: the old human-seat-only rule would call this abandoned',
   );
 
+  process.env.MATCH_SHRINK_FULLY_CLOSED_TICK = '600000';
+  match.start();
+  clearInterval((match as unknown as { timer: NodeJS.Timeout }).timer as NodeJS.Timeout);
+  (match as unknown as { timer: null }).timer = null;
+
   match.setWatcherCount(1);
+  for (let i = 0; i < ABANDONED_GRACE_TICKS + 10; i++) {
+    (match as unknown as { tickOnce(): void }).tickOnce();
+  }
   assert.equal(
     (match as unknown as { isAbandoned(): boolean }).isAbandoned(),
     false,
     'a match with a connected spectator must not be considered abandoned',
   );
+  assert.equal(calls.length, 0, 'match must not end while a watcher is connected');
 
   match.setWatcherCount(0);
   assert.equal(
     (match as unknown as { isAbandoned(): boolean }).isAbandoned(),
-    true,
-    'once nobody at all is connected, it must be considered abandoned',
+    false,
+    'dropping to zero watchers must not abandon the match immediately',
   );
+
+  // Run one tick short of ABANDONED_GRACE_TICKS: match must still be alive.
+  for (let i = 0; i < ABANDONED_GRACE_TICKS - 1; i++) {
+    (match as unknown as { tickOnce(): void }).tickOnce();
+  }
+  assert.equal(calls.length, 0, 'match must still be running 1 tick before the 15s grace window expires');
+
+  // Reconnecting resets the counter, so a second drop gets the full wait again.
+  match.setWatcherCount(1);
+  match.setWatcherCount(0);
+  for (let i = 0; i < ABANDONED_GRACE_TICKS - 1; i++) {
+    (match as unknown as { tickOnce(): void }).tickOnce();
+  }
+  assert.equal(calls.length, 0, 'reconnecting must reset the abandoned tick counter for future drops');
+
+  // The ABANDONED_GRACE_TICKS-th empty tick triggers abandonment cleanly.
+  (match as unknown as { tickOnce(): void }).tickOnce();
+  delete process.env.MATCH_SHRINK_FULLY_CLOSED_TICK;
+  assert.equal(calls.length, 1, 'match must end once nobody returns for ABANDONED_GRACE_TICKS consecutive ticks');
+  assert.equal(calls[0][3], false, 'an abandoned match must report resolved=false');
+  assert.equal((match as unknown as { endCause: string | null }).endCause, 'abandoned_by_humans');
 });
 
 test('a match is force-ended past its absolute max duration even with a spectator connected throughout', () => {
