@@ -5,11 +5,16 @@ import { fixed as fx, makeInputFrame, type InputFrame } from '@bash-fighter/sim'
 import { BUTTON_ATTACK, BUTTON_JUMP, BUTTON_SHIELD, BUTTON_SPECIAL } from '@bash-fighter/sim';
 
 // Standard mapping (https://www.w3.org/TR/gamepad/#remapping): 0=A/Cross
-// (jump), 1=B/Circle (attack), 2=X/Square (special), 5=RB/R1 (shield).
+// (jump), 1=B/Circle (attack), 2=X/Square (special), 5=RB/R1 (shield),
+// 12=D-pad up, 13=D-pad down, 14=D-pad left, 15=D-pad right.
 const BTN_JUMP = 0;
 const BTN_ATTACK = 1;
 const BTN_SPECIAL = 2;
 const BTN_SHIELD = 5;
+const BTN_DPAD_UP = 12;
+const BTN_DPAD_DOWN = 13;
+const BTN_DPAD_LEFT = 14;
+const BTN_DPAD_RIGHT = 15;
 const DEADZONE = 0.2;
 
 export function axisToFixed(v: number): number {
@@ -29,8 +34,19 @@ export function pollGamepad(padIndex: number): InputFrame | null {
   if (pad.buttons[BTN_SPECIAL]?.pressed) buttons |= BUTTON_SPECIAL;
   if (pad.buttons[BTN_SHIELD]?.pressed) buttons |= BUTTON_SHIELD;
 
-  const stickX = axisToFixed(pad.axes[0] ?? 0);
-  const stickY = axisToFixed(-(pad.axes[1] ?? 0)); // invert: up should be positive Y
+  const dpadUp = Boolean(pad.buttons[BTN_DPAD_UP]?.pressed);
+  const dpadDown = Boolean(pad.buttons[BTN_DPAD_DOWN]?.pressed);
+  const dpadLeft = Boolean(pad.buttons[BTN_DPAD_LEFT]?.pressed);
+  const dpadRight = Boolean(pad.buttons[BTN_DPAD_RIGHT]?.pressed);
+
+  const stickX =
+    dpadLeft || dpadRight
+      ? (dpadRight ? fx.ONE : 0) - (dpadLeft ? fx.ONE : 0)
+      : axisToFixed(pad.axes[0] ?? 0);
+  const stickY =
+    dpadUp || dpadDown
+      ? (dpadUp ? fx.ONE : 0) - (dpadDown ? fx.ONE : 0)
+      : axisToFixed(-(pad.axes[1] ?? 0)); // invert: up should be positive Y
 
   return makeInputFrame(buttons, stickX, stickY);
 }

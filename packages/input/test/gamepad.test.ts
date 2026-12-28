@@ -167,3 +167,86 @@ test('listConnectedGamepads returns an empty array with no navigator', () => {
     }
   }
 });
+
+// --- D-pad (#323) ---
+
+function make16ButtonPad(heldIndices: number[], axes: [number, number] = [0, 0]): FakeGamepad {
+  const buttons: FakeButton[] = Array.from({ length: 16 }, (_, i) => ({
+    pressed: heldIndices.includes(i),
+  }));
+  return makeFakeGamepad({ axes, buttons });
+}
+
+test('pollGamepad reads each standard d-pad direction as full stick magnitude', () => {
+  const cases: Array<[btn: number, expX: number, expY: number, label: string]> = [
+    [12, 0, fx.ONE, 'up (12)'],
+    [13, 0, -fx.ONE, 'down (13)'],
+    [14, -fx.ONE, 0, 'left (14)'],
+    [15, fx.ONE, 0, 'right (15)'],
+  ];
+  for (const [btn, expX, expY, label] of cases) {
+    withFakeNavigator([make16ButtonPad([btn])], () => {
+      const frame = pollGamepad(0);
+      assert.ok(frame, label);
+      assert.equal(frame.stickX, expX, `${label}: stickX`);
+      assert.equal(frame.stickY, expY, `${label}: stickY`);
+    });
+  }
+});
+
+test('pollGamepad supports diagonal d-pad input', () => {
+  withFakeNavigator([make16ButtonPad([12, 15])], () => {
+    const frame = pollGamepad(0);
+    assert.ok(frame);
+    assert.equal(frame.stickX, fx.ONE);
+    assert.equal(frame.stickY, fx.ONE);
+  });
+  withFakeNavigator([make16ButtonPad([13, 14])], () => {
+    const frame = pollGamepad(0);
+    assert.ok(frame);
+    assert.equal(frame.stickX, -fx.ONE);
+    assert.equal(frame.stickY, -fx.ONE);
+  });
+});
+
+test('pollGamepad cancels out opposite d-pad directions held together', () => {
+  withFakeNavigator([make16ButtonPad([14, 15], [0.7, 0])], () => {
+    const frame = pollGamepad(0);
+    assert.ok(frame);
+    assert.equal(frame.stickX, 0);
+  });
+  withFakeNavigator([make16ButtonPad([12, 13], [0, -0.7])], () => {
+    const frame = pollGamepad(0);
+    assert.ok(frame);
+    assert.equal(frame.stickY, 0);
+  });
+});
+
+test('pollGamepad lets held d-pad win over resting or tilted stick while leaving unheld axes on the stick', () => {
+  withFakeNavigator([make16ButtonPad([15], [0, 0])], () => {
+    const frame = pollGamepad(0);
+    assert.ok(frame);
+    assert.equal(frame.stickX, fx.ONE);
+    assert.equal(frame.stickY, 0);
+  });
+  withFakeNavigator([make16ButtonPad([15], [-0.8, -0.6])], () => {
+    const frame = pollGamepad(0);
+    assert.ok(frame);
+    assert.equal(frame.stickX, fx.ONE, 'd-pad right beats stick left');
+    assert.equal(frame.stickY, fx.fromFloat(0.6), 'unheld Y axis keeps stick value');
+  });
+});
+
+test('pollGamepad does not crash when pad reports fewer than 16 buttons', () => {
+  const shortPad = makeFakeGamepad({
+    axes: [0.5, -0.5],
+    buttons: [{ pressed: true }, { pressed: false }], // only 2 buttons
+  });
+  withFakeNavigator([shortPad], () => {
+    const frame = pollGamepad(0);
+    assert.ok(frame);
+    assert.equal((frame.buttons & BUTTON_JUMP) !== 0, true);
+    assert.equal(frame.stickX, fx.fromFloat(0.5));
+    assert.equal(frame.stickY, fx.fromFloat(0.5));
+  });
+});

@@ -16,7 +16,7 @@ import {
   type InputFrame,
   type MatchSettings,
 } from '@bash-fighter/sim';
-import { PLACEHOLDER_CHARACTER, createMatchSim, resolveCharacterId, DEFAULT_CHARACTER_ID } from '@bash-fighter/content';
+import { PLACEHOLDER_CHARACTER, BASH_FIGHTER_HAZARD_HALF_WIDTH, createMatchSim, resolveCharacterId, DEFAULT_CHARACTER_ID } from '@bash-fighter/content';
 import type { CharacterData } from '@bash-fighter/sim';
 import { InputManager, isTouchCapable, shouldIgnoreKeydown, ONLINE_ALIASES } from '@bash-fighter/input';
 import { markLeftMidMatch } from './leave-prompt.ts';
@@ -48,11 +48,10 @@ import { interpolateFighterSnapshot, snapshotToRenderFighter } from './net/snaps
 export { clearStoredResumeToken } from './net/resume-token.ts';
 
 // See packages/app/src/match.ts for why these mirror the sim's private
-// ItemState enum and the stylized hazard marker size instead of importing
-// them from @bash-fighter/sim (not part of its public surface).
+// ItemState enum instead of importing from @bash-fighter/sim (not part
+// of its public surface).
 const NET_ITEM_STATE_HELD = 1;
 const NET_ITEM_STATE_ARMED = 3;
-const NET_HAZARD_MARKER_HALF_WIDTH = 11;
 import {
   PROTOCOL_VERSION,
   SNAPSHOT_HZ,
@@ -65,11 +64,11 @@ import { hashStateBuffer } from '@bash-fighter/sim';
 import { BUTTON_ATTACK, BUTTON_SPECIAL } from '@bash-fighter/sim';
 import { LOCAL_ATTACK_EVENT } from './ui/controls-hint.ts';
 import { AudioManager } from '@bash-fighter/audio';
-import { detectFighterEvents, detectItemEvents } from './effects-events.ts';
+import { detectFighterEvents, detectHazardEvents, detectItemEvents } from './effects-events.ts';
 import { countdownLabel, GO_LABEL } from './start-countdown.ts';
 import { isEnemyInRange, type AttackHintSample } from './attack-hint.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
-import type { PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect } from '@bash-fighter/render';
+import type { PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect, PendingHazardImpactEffect } from '@bash-fighter/render';
 import { PendingEffectQueue } from './pending-effects.ts';
 
 // Placeholder used only until the real match arena is known (see
@@ -274,6 +273,7 @@ export class NetMatch {
   private pendingHitEffects = new PendingEffectQueue<PendingHitEffect>();
   private pendingEliminationEffects = new PendingEffectQueue<PendingEliminationEffect>();
   private pendingExplosionEffects = new PendingEffectQueue<PendingExplosionEffect>();
+  private pendingHazardImpactEffects = new PendingEffectQueue<PendingHazardImpactEffect>();
 
   private readonly url: string;
   private readonly events: NetMatchEvents;
@@ -455,6 +455,7 @@ export class NetMatch {
     if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugMatchState = () => this.qaState();
     this.input.attach(window);
     this.input.setAliases(0, ONLINE_ALIASES);
+    this.input.setGamepadIndex(0, 'auto');
     this.detachCanvasMouse = this.input.attachCanvasMouse(parent);
     this.canvasRoot = parent;
     window.addEventListener('keydown', this.unboundKeyHandler);
@@ -912,6 +913,8 @@ export class NetMatch {
     this.lastTransitionEffectAtMs = null;
     this.pendingHitEffects.clear();
     this.pendingEliminationEffects.clear();
+    this.pendingExplosionEffects.clear();
+    this.pendingHazardImpactEffects.clear();
     this.contextLostCount = 0;
     this.renderStalled = false;
     this.matchStartAtMs = performance.now();
@@ -1051,30 +1054,36 @@ export class NetMatch {
       this.currSnapHash = hashStateBuffer(snap.state);
       const currF: FighterSnapshot[] = [];
       const currItems = [];
+      const currHazards = [];
       for (let i = 0; i < this.numFighters; i++) currF.push(this.renderSim.getFighter(i));
       for (let i = 0; i < MAX_ITEMS; i++) currItems.push(this.renderSim.getItem(i));
+      for (let i = 0; i < MAX_HAZARDS; i++) currHazards.push(this.renderSim.getHazard(i));
       this.latestFighters = currF;
 
       if (previousSnapState) {
         this.renderSim.loadState(previousSnapState);
         const prevF: FighterSnapshot[] = [];
         const prevItems = [];
+        const prevHazards = [];
         for (let i = 0; i < this.numFighters; i++) prevF.push(this.renderSim.getFighter(i));
         for (let i = 0; i < MAX_ITEMS; i++) prevItems.push(this.renderSim.getItem(i));
+        for (let i = 0; i < MAX_HAZARDS; i++) prevHazards.push(this.renderSim.getHazard(i));
 
         const fighterEvents = detectFighterEvents(prevF, currF, this.numFighters);
         const itemEvents = detectItemEvents(prevItems, currItems, MAX_ITEMS);
+        const hazardEvents = detectHazardEvents(prevHazards, currHazards, MAX_HAZARDS);
         for (const event of itemEvents) {
           if (event.type === 'itemPickup') this.events.onItemPickup?.(event.fighterIndex, event.slot, event.itemTypeId);
           else if (event.type === 'itemRelease') this.events.onItemRelease?.(event.fighterIndex, event.slot, event.itemTypeId);
         }
-        const { hitEffects, eliminationEffects, explosionEffects } = this.effectsBridge.consume(
-          [...fighterEvents, ...itemEvents],
+        const { hitEffects, eliminationEffects, explosionEffects, hazardImpactEffects } = this.effectsBridge.consume(
+          [...fighterEvents, ...itemEvents, ...hazardEvents],
           currF,
         );
         this.pendingHitEffects.push(hitEffects, this.snapshotBaseline.atMs);
         this.pendingEliminationEffects.push(eliminationEffects, this.snapshotBaseline.atMs);
         this.pendingExplosionEffects.push(explosionEffects, this.snapshotBaseline.atMs);
+        this.pendingHazardImpactEffects.push(hazardImpactEffects, this.snapshotBaseline.atMs);
         // Slow-frame attribution (2026-09-15, see docs/MEASUREMENT.md):
         // remember when a match-transition effect was last queued, so a
         // slow frame shortly after can be flagged as possibly caused by
@@ -1379,7 +1388,7 @@ export class NetMatch {
           active: hz.active,
           x: fx.toFloat(hz.posX),
           y: fx.toFloat(hz.posY),
-          halfWidth: NET_HAZARD_MARKER_HALF_WIDTH,
+          halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH,
         });
       }
     }
@@ -1397,6 +1406,7 @@ export class NetMatch {
       hitEffects: this.pendingHitEffects.flush(nowMs),
       eliminationEffects: this.pendingEliminationEffects.flush(nowMs),
       explosionEffects: this.pendingExplosionEffects.flush(nowMs),
+      hazardImpactEffects: this.pendingHazardImpactEffects.flush(nowMs),
       localPlayerIndex: !this.spectating && this.mySlot >= 0 ? this.mySlot : undefined,
       names: this.names,
       crownSlot: this.renderSim.getCrownHolder(),
