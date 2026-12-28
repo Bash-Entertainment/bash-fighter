@@ -44,7 +44,7 @@ import {
   type BodyBox,
 } from './badge-layout.ts';
 import { BADGE_NAME_FONT_SIZE } from './badge-style.ts';
-import { matchCameraConfig } from './framing.ts';
+import { isSharedScreen, matchCameraConfig, sharedScreenCameraConfig } from './framing.ts';
 import type { RenderFighterState, RenderHazardState, RenderItemState, RenderFrame, PendingHitEffect, PendingEliminationEffect } from './types.ts';
 
 interface BadgeTexts {
@@ -1020,13 +1020,17 @@ export class Renderer {
           Math.min(...fighterPositions.map((p) => p.x)) +
           2 * 20
         : undefined;
+    const sharedScreen = isSharedScreen(frame.localPlayerLabels);
+    const matchConfig = matchCameraConfig(stageForDraw, vw, vh, liveFighters.length, fighterSpanXHint, devMinFighterPx);
     const cam =
       frame.cameraOverride ??
       computeCamera(
         fighterPositions,
         this.attractFraming
           ? attractCameraConfig(stageForDraw, vw, vh, fighterPositions)
-          : matchCameraConfig(stageForDraw, vw, vh, liveFighters.length, fighterSpanXHint, devMinFighterPx),
+          : sharedScreen
+            ? sharedScreenCameraConfig(matchConfig)
+            : matchConfig,
         // Real elapsed time between draws, so the camera's follow damping
         // runs on the same wall clock on a phone managing 15fps as on a
         // 60fps desktop.
@@ -1035,7 +1039,7 @@ export class Renderer {
         // (camera.ts) has to give up on framing everyone -- undefined while
         // spectating or once this client is eliminated, which makes the
         // floor centre on the living centroid instead.
-        this.localFollow.target(localCandidate),
+        sharedScreen ? null : this.localFollow.target(localCandidate),
       );
     // Dev/QA hook: the camera is computed here and nowhere else, and it is
     // the one piece of framing state that cannot be inferred from the
