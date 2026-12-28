@@ -11,7 +11,7 @@ const resumeToken = readFileSync(new URL('../src/net/resume-token.ts', import.me
 
 test('both join-link entry paths drop the stored resume token first', () => {
   const calls = inviteLinks.match(/clearStoredResumeToken\(\)/g) ?? [];
-  // One for hosting ("Play with a friend"), one for arriving on ?join=CODE,
+  // One for hosting ("Play with friends"), one for arriving on ?join=CODE,
   // one for arriving on ?watch=CODE (see [[Spectate by link]]).
   assert.equal(calls.length, 3);
   assert.match(inviteLinks, /clearStoredResumeToken\(\);\s*\n\s*void online\.begin\(false, sanitised\)/);

@@ -186,12 +186,28 @@ export class RoomManager {
     return undefined;
   }
 
-  /** Opens a match shaped for the player who triggered it. */
-  private createMatchFor(requeued: boolean, matchesPlayed?: number): Match {
+  /** The code a player coming back for another match should rejoin with:
+   *  theirs while friends are still around, none once they are alone, so a
+   *  lone host gets the short public wait and not the long private one. */
+  private codeToRejoin(code: string | undefined): string | undefined {
+    if (code === undefined || this.coded.has(code)) return code;
+    for (const match of this.matches.values()) {
+      if (match.joinCode !== code) continue;
+      const people = match.seats.filter((seat) => !seat.isBot);
+      if (people.length > 1 && people.some((seat) => seat.connected)) return code;
+    }
+    return undefined;
+  }
+
+  /** Opens a match shaped for the player who triggered it. `seats` makes room
+   *  for more people than that player's own match size; bots never use it. */
+  private createMatchFor(requeued: boolean, matchesPlayed?: number, seats?: number): Match {
     const newcomer = matchesPlayed !== undefined && matchesPlayed < NEWCOMER_TIMED_MATCHES;
-    const capacity = MODE_ROTATION_DISABLED ? this.capacity : fightersFor(requeued, matchesPlayed, this.capacity);
+    const fighters = MODE_ROTATION_DISABLED ? this.capacity : fightersFor(requeued, matchesPlayed, this.capacity);
     const firstMatch = isFirstMatchJoin(requeued, matchesPlayed) && !MODE_ROTATION_DISABLED;
-    return this.createMatch(requeued && !newcomer, firstMatch, capacity);
+    const match = this.createMatch(requeued && !newcomer, firstMatch, seats ?? fighters);
+    match.botFillSeats = fighters;
+    return match;
   }
 
   private createMatch(requeued: boolean, firstMatch = false, capacity = this.capacity): Match {
@@ -254,6 +270,7 @@ export class RoomManager {
     joinCode?: string,
     matchesPlayed?: number,
   ): { match: Match; slot: number } {
+    if (requeued) joinCode = this.codeToRejoin(joinCode);
     let freshMatch = false;
     let match: Match;
 
@@ -262,7 +279,7 @@ export class RoomManager {
       if (existing && existing.phase === 'lobby') {
         match = existing;
       } else {
-        match = this.createMatchFor(requeued, matchesPlayed);
+        match = this.createMatchFor(requeued, matchesPlayed, this.capacity);
         match.joinCode = joinCode;
         this.coded.set(joinCode, match);
         freshMatch = true;
@@ -395,7 +412,7 @@ export class RoomManager {
    *  lone-player grace-period timer and the "start now" request so both
    *  paths pick characters exactly the same deterministic way. */
   private fillWithBots(match: Match): void {
-    const target = Math.min(match.capacity, Math.max(BOT_FILL_TARGET, match.minimum, match.filledSlots));
+    const target = Math.max(match.filledSlots, Math.min(match.botFillSeats, Math.max(BOT_FILL_TARGET, match.minimum)));
     // Bots get a character deterministically drawn from the roster, seeded
     // from the match id + slot index (never Math.random), so every client
     // that reconstructs the sim from the same match id picks the same

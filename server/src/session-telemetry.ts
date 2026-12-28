@@ -81,6 +81,19 @@ export function computeDerivedPlayMetrics(conn: SessionEndConnLike, match: Match
   return { matchAgeAtLeaveSec, activePlayMs, spectatingMs, leftBeforeFirstElimination };
 }
 
+export type SessionEndReason = 'eliminated' | 'matchEnded' | 'disconnected';
+
+/** How this seat's session ended, judged at the moment its player left. The
+ *  record is written later when a match keeps running without them, so what
+ *  happens to the empty seat after that must not count as theirs. */
+export function sessionEndReason(conn: SessionEndConnLike, match: Match): SessionEndReason {
+  const seat = match.seats[conn.slot];
+  const leftAtTick = conn.leftAtTick ?? match.tick;
+  if (seat?.eliminated && (seat.eliminatedAtTick === null || seat.eliminatedAtTick <= leftAtTick)) return 'eliminated';
+  if (leftAtTick < match.tick) return 'disconnected';
+  return match.phase === 'ended' && match.endCause !== 'abandoned_by_humans' ? 'matchEnded' : 'disconnected';
+}
+
 const LOG_LEVEL = (process.env.LOG_LEVEL ?? 'info').toLowerCase();
 const LOGGING_ENABLED = LOG_LEVEL !== 'silent';
 
@@ -103,11 +116,7 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
     if (!seat) return;
     const report = conn.lastReport;
     const profile = conn.profile;
-    const endReason: 'eliminated' | 'matchEnded' | 'disconnected' = seat.eliminated
-      ? 'eliminated'
-      : match.phase === 'ended' && match.endCause !== 'abandoned_by_humans'
-        ? 'matchEnded'
-        : 'disconnected';
+    const endReason = sessionEndReason(conn, match);
     const derived = computeDerivedPlayMetrics(conn, match);
     const endedAtMs = conn.leftAtMs ?? Date.now();
     const line = {
