@@ -21,7 +21,7 @@ import {
 import { buildLocalBots, buildTickInputs, hasHumanAttackPress, type BotController } from './local-crowd-bots.ts';
 import { LOCAL_ATTACK_EVENT } from './ui/controls-hint.ts';
 import { PLACEHOLDER_CHARACTER, createMatchSim, pickArenaId } from '@bash-fighter/content';
-import { InputManager } from '@bash-fighter/input';
+import { InputManager, LOCAL_P1_ALIASES } from '@bash-fighter/input';
 import {
   Renderer,
   arenaDataToStageBounds,
@@ -216,6 +216,7 @@ export class Match {
     // Renderer.debugForceContextLoss/Restore. Inert for a real player:
     // nothing in this codebase reads this global on its own.
     if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugRenderer = this.renderer;
+    this.input.setAliases(0, LOCAL_P1_ALIASES);
     this.input.attach(window);
   }
 

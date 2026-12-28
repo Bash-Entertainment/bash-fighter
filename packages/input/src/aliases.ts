@@ -19,6 +19,12 @@ export const ONLINE_ALIASES: KeyAliases = {
   jump: ['ArrowUp'],
   attack: ['KeyJ', 'KeyZ', MOUSE_ATTACK_CODE],
   special: ['KeyK', 'KeyX'],
+  shield: ['KeyE', 'ShiftLeft', 'KeyL'],
+};
+
+/** Player 1 on a shared keyboard, where player 2 has the arrow keys. */
+export const LOCAL_P1_ALIASES: KeyAliases = {
+  shield: ['KeyE', 'ShiftLeft'],
 };
 
 /** Every key code that triggers `field`: the primary binding first, then

@@ -59,7 +59,7 @@ export class WaitingScreen {
     // already uses to decide whether to show TouchControls at all.
     const hint = touchCapable
       ? 'Move with the on-screen stick, attack, special and shield with the buttons beside it.'
-      : 'Move with A/D, jump with Space, attack with F, special with G, shield with LShift. Press M any time for the full move list.';
+      : 'Move with A/D, jump with Space, attack with F, special with G, shield with E. Press M any time for the full move list.';
     this.root.innerHTML = `
       <div class="waiting-wordmark">BASH FIGHTER</div>
       <div class="waiting-mode" id="waiting-mode"></div>
@@ -146,7 +146,7 @@ export class WaitingScreen {
   /** modeName is the same plain-language string the lobby chip already
    * shows (e.g. "Battle Royale — last fighter standing wins"). */
   /** Shows the share-link panel in place of the normal bots-fill-in
-   *  explanation, for the host of a "Play with a friend" lobby -- link
+   *  explanation, for the host of a "Play with friends" lobby -- link
    *  is null to hide it again (e.g. a later match that was not started
    *  via a friend link). */
   setShareLink(link: string | null): void {
