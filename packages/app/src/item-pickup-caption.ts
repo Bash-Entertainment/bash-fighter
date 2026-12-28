@@ -4,6 +4,8 @@ export type ItemCaptionKind = 'brick' | 'bat' | 'bomb' | 'medkit';
 
 export const ITEM_PICKUP_CAPTION_STORAGE_KEY = 'bash-fighter:seen-item-pickup-captions';
 export const ITEM_PICKUP_CAPTION_MS = 3000;
+/** Using the item this long after the caption appeared shows it was understood. */
+export const ITEM_PICKUP_READ_MS = 1000;
 
 const KIND_BY_TYPE = new Map<number, ItemCaptionKind>([
   [ItemTypeId.THROWN, 'brick'],
@@ -62,6 +64,7 @@ export class ItemPickupCaption {
   private readonly pending: PendingCaption[] = [];
   private active: PendingCaption | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private shownAt = 0;
 
   constructor(parent: HTMLElement, options: ItemPickupCaptionOptions) {
     this.options = options;
@@ -83,7 +86,7 @@ export class ItemPickupCaption {
   }
 
   release(fighterIndex: number, slot: number): void {
-    if (this.active?.slot === slot && this.active.fighterIndex === fighterIndex) this.hideActive();
+    if (this.active?.slot === slot && this.active.fighterIndex === fighterIndex) this.hideActive(Date.now() - this.shownAt >= ITEM_PICKUP_READ_MS);
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const item = this.pending[i];
       if (item?.slot === slot && item.fighterIndex === fighterIndex) this.pending.splice(i, 1);
@@ -101,16 +104,11 @@ export class ItemPickupCaption {
     const next = this.pending.shift();
     if (!next) return;
     this.active = next;
+    this.shownAt = Date.now();
     const attack = this.options.isTouchActive() ? 'tap Attack' : `press ${this.options.attackLabel()}`;
     this.el.textContent = CAPTION_TEXT[next.kind]?.(attack) ?? '';
     this.el.classList.remove('hidden', 'reduced');
-    this.seen.add(next.kind);
-    try {
-      this.storage?.setItem(ITEM_PICKUP_CAPTION_STORAGE_KEY, JSON.stringify([...this.seen]));
-    } catch {
-      // In-memory seen state still prevents repeats for this page session.
-    }
-    this.timer = setTimeout(() => this.hideActive(), this.durationMs);
+    this.timer = setTimeout(() => this.hideActive(true), this.durationMs);
   }
 
   clear(): void {
@@ -118,9 +116,19 @@ export class ItemPickupCaption {
     this.hideActive();
   }
 
-  private hideActive(): void {
+  private markSeen(kind: ItemCaptionKind): void {
+    this.seen.add(kind);
+    try {
+      this.storage?.setItem(ITEM_PICKUP_CAPTION_STORAGE_KEY, JSON.stringify([...this.seen]));
+    } catch {
+      // In-memory seen state still prevents repeats for this page session.
+    }
+  }
+
+  private hideActive(completed = false): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
+    if (completed && this.active) this.markSeen(this.active.kind);
     this.active = null;
     this.el.classList.add('hidden');
   }

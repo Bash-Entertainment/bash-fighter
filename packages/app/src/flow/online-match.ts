@@ -9,6 +9,7 @@ import type { EliminationRatingPanel } from '../ui/elimination-rating-panel.ts';
 import type { SpectateChip } from '../ui/spectate-chip.ts';
 import type { StartCountdown } from '../ui/start-countdown.ts';
 import type { MatchIntro } from '../ui/match-intro.ts';
+import { introGoalText } from '../ui/hud-text.ts';
 import type { AttackHint } from '../ui/attack-hint.ts';
 import type { FeedbackPanel } from '../ui/feedback-panel.ts';
 import type { WaitingScreen } from '../ui/waiting-screen.ts';
@@ -133,7 +134,10 @@ export class OnlineMatchFlow {
   async begin(requeued = false, joinCode?: string, spectate = false, autoContinued = false): Promise<void> {
     const { session, canvasRoot, hud, endScreens } = this.ctx;
     session.lastMatchWasOnline = true;
-    this.requestedJoinCode = joinCode;
+    // Friends who came in on one link stay together for the next match. The
+    // server drops the code once nobody else from that group is around.
+    const groupCode = requeued && !this.requestedSpectate ? this.currentJoinCode ?? undefined : undefined;
+    this.requestedJoinCode = joinCode ?? groupCode;
     this.requestedSpectate = spectate;
     this.currentJoinCode = null;
     this.eliminatedThisOnlineMatch = false;
@@ -421,7 +425,9 @@ export class OnlineMatchFlow {
     this.ctx.session.liveMatchBeganAtMs = performance.now();
     // Names the fighter that belongs to this player for the opening
     // couple of seconds. See ui/match-intro.ts for why.
-    this.ctx.matchIntro.show(name, localPlayerColour(slot), joinedLate);
+    const winCondition = this.ctx.session.netMatch?.getMatchSettings()?.winCondition;
+    const goal = getMatchesPlayed() === 1 && winCondition ? introGoalText(winCondition) : null;
+    this.ctx.matchIntro.show(name, localPlayerColour(slot), joinedLate, goal);
     // Dims every other fighter and enlarges the local pointer for the
     // first ~1.8s (Renderer.announceLocalPlayer), fresh join or a
     // mid-match join alike -- both are the first moment THIS client
@@ -505,7 +511,7 @@ export class OnlineMatchFlow {
           trailHintEligible = readFinished(safeLocalStorage()) === 0;
           pauseLobbyMusic(audio);
           audio.play('match_start');
-          controlsHint.maybeShow(this.ctx.isTouchActive());
+          if (netMatch.localSlot() >= 0) controlsHint.maybeShow(this.ctx.isTouchActive());
           attackHint.reset();
           attackHintEligible = ATTACK_HINT_ENABLED && getMatchesPlayed() === 1;
         }

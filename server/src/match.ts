@@ -76,6 +76,11 @@ function botDifficultyFromEnv(): BotDifficultyValue {
 export const TICK_HZ = 60;
 export const TICK_MS = 1000 / TICK_HZ;
 export const SNAPSHOT_EVERY_N_TICKS = Math.round(TICK_HZ / SNAPSHOT_HZ);
+/** How many consecutive sim ticks a playing match keeps running with zero
+ *  connected watchers before being declared abandoned (15s at 60Hz), so a
+ *  lone player reloading or briefly losing connection can reconnect without
+ *  losing their fight or score. Overridable for tests. */
+export const ABANDONED_GRACE_TICKS = Number(process.env.MATCH_ABANDONED_GRACE_TICKS ?? 15 * TICK_HZ);
 
 export interface Seat {
   slot: number;
@@ -239,6 +244,9 @@ export function seedFromMatchId(matchId: string): number {
 export class Match {
   readonly id: string;
   readonly capacity: number;
+  /** Bots fill the lobby up to this many seats. Lower than capacity in a
+   *  newcomer's private lobby, where every seat is open to friends. */
+  botFillSeats: number;
   readonly minimum: number;
   phase: MatchPhase = 'lobby';
   /** Why the match ended. 'abandoned_by_humans' means every human left,
@@ -438,6 +446,9 @@ export class Match {
    *  after elimination) stays alive (2026-09-09, see wiki 'Match
    *  Duration Contradiction: The Spire Firing Squad'). */
   private watcherCount = -1;
+  /** Consecutive sim ticks elapsed with watcherCount === 0. Reset whenever
+   *  watcherCount > 0 so each disconnect gets a full grace window. */
+  private emptyWatcherTicks = 0;
   /** Absolute upper bound on match ticks regardless of watcherCount, so a
    *  stuck client, a bot stalemate, or a bug that never lets
    *  sim.isMatchOver() return true can't tie up a Match/CPU slot forever
@@ -454,6 +465,7 @@ export class Match {
   constructor(id: string, capacity: number, minimum: number, events: MatchEvents) {
     this.id = id;
     this.capacity = capacity;
+    this.botFillSeats = capacity;
     this.minimum = minimum;
     this.events = events;
   }
@@ -596,7 +608,6 @@ export class Match {
     if (!seat) return;
     const wasReclaimable = seat.resumeToken !== null;
     seat.resumeToken = null;
-    if (this.phase === 'lobby') this.events.onLobbyUpdate?.();
     if (viaGraceExpiry && wasReclaimable) this.events.onSeatGraceExpired?.(slot);
   }
 
@@ -651,6 +662,13 @@ export class Match {
    *  the start countdown or bot-fill timer completed. */
   closeEmptyLobby(): void {
     if (this.phase !== 'lobby') return;
+    // Release disconnected human seats before leaving 'lobby' so pending
+    // sessionEnd records flush with endReason: 'disconnected' and don't leak.
+    for (const seat of this.seats) {
+      if (!seat.isBot && !seat.connected) {
+        this.releaseSeat(seat.slot, true);
+      }
+    }
     this.phase = 'ended';
     this.ended = true;
     this.endedAt = Date.now();
@@ -974,6 +992,12 @@ export class Match {
     // "Keep spectating" button only means something if the match keeps
     // running while someone is using it (2026-09-09, see wiki 'Match
     // Duration Contradiction: The Spire Firing Squad').
+    if (this.watcherCount === 0) {
+      this.emptyWatcherTicks++;
+    } else {
+      this.emptyWatcherTicks = 0;
+    }
+
     if (!this.ended && this.isAbandoned()) {
       this.ended = true;
       this.phase = 'ended';
@@ -1002,15 +1026,19 @@ export class Match {
    *  Match with no transport layer at all. */
   setWatcherCount(count: number): void {
     this.watcherCount = count;
+    if (count > 0) this.emptyWatcherTicks = 0;
   }
 
-  /** A match is abandoned once nobody -- playing or spectating -- is left
-   *  connected to it. When the transport layer has told us a real
-   *  watcher count (watcherCount >= 0), that decides it outright. Only
-   *  when it hasn't (unit tests with no transport layer) do we fall back
-   *  to the older, narrower isAbandonedByHumans() check. */
+  /** A match is abandoned once nobody -- playing or spectating -- has been
+   *  connected for ABANDONED_GRACE_TICKS consecutive sim ticks (15s at
+   *  60Hz). Waiting lets a lone player against bots reload or survive a
+   *  brief drop without losing their match. Only when the transport layer
+   *  has not wired watcherCount (unit tests with no transport layer, -1)
+   *  do we fall back to isAbandonedByHumans(). */
   private isAbandoned(): boolean {
-    if (this.watcherCount >= 0) return this.watcherCount === 0;
+    if (this.watcherCount >= 0) {
+      return this.watcherCount === 0 && this.emptyWatcherTicks >= ABANDONED_GRACE_TICKS;
+    }
     return this.isAbandonedByHumans();
   }
 

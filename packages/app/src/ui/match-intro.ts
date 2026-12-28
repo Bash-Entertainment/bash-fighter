@@ -1,3 +1,6 @@
+const BRIEF_MS = 2600;
+const GOAL_MS = 5000;
+
 /**
  * The first two seconds of a match, explained.
  *
@@ -36,19 +39,22 @@ export class MatchIntro {
    * @param name        the local player's display name
    * @param colour      that fighter's colour, as a CSS colour string
    * @param joinedLate  true when the match was already running as we joined
-   * @param durationMs  how long to stay up before fading itself out
+   * @param goal        how to win, for a player's first match; replaces the
+   *                    marker line and keeps the card up long enough to read
    */
   show(
     name: string,
     colour: string,
     joinedLate: boolean,
-    durationMs = 2600,
+    goal: string | null = null,
   ): void {
+    const durationMs = goal === null ? BRIEF_MS : GOAL_MS;
     if (this.timer !== null) clearTimeout(this.timer);
     this.root.replaceChildren();
 
     const card = document.createElement('div');
-    card.className = 'match-intro-card';
+    card.className = goal === null ? 'match-intro-card' : 'match-intro-card with-goal';
+    card.style.animationDuration = `${durationMs}ms`;
 
     const who = document.createElement('p');
     who.className = 'match-intro-who';
@@ -61,9 +67,10 @@ export class MatchIntro {
 
     const hint = document.createElement('p');
     hint.className = 'match-intro-hint';
+    const line = goal ?? 'The marker on screen follows you.';
     hint.textContent = joinedLate
-      ? 'The fight is already going. The marker on screen follows you.'
-      : 'The marker on screen follows you.';
+      ? `The fight is already going. ${line}`
+      : line;
     card.appendChild(hint);
 
     this.root.appendChild(card);

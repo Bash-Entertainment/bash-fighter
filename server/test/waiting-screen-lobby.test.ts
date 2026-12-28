@@ -305,3 +305,59 @@ test('public lobby closes instead of starting when countdown ends with nobody co
     serverProc.kill();
   }
 });
+
+test('closing an empty lobby flushes one [sessionEnd] record with endReason "disconnected" (#360)', async () => {
+  const port = 8242;
+  const serverProc = spawnServer({
+    PORT: String(port),
+    MATCH_CAPACITY: '4',
+    MATCH_MINIMUM: '2',
+    MATCH_COUNTDOWN_SECONDS: '60',
+    MATCH_BOT_FILL_SECONDS: '1',
+    MATCH_BOT_FILL_TARGET: '4',
+    MATCH_RECONNECT_GRACE_MS: '60000',
+  });
+  let serverLog = '';
+  serverProc.stdout?.on('data', (d) => (serverLog += d.toString()));
+  serverProc.stderr?.on('data', (d) => (serverLog += d.toString()));
+
+  try {
+    await waitForHealth(port, 90000);
+    const solo = new WebSocket(`ws://localhost:${port}/socket`);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`timed out waiting for welcome; log:\n${serverLog}`)), 8000);
+      solo.on('open', () => {
+        solo.send(JSON.stringify({ t: 'hello', protocolVersion: PROTOCOL_VERSION, name: 'SoloLeaver' }));
+      });
+      solo.on('message', (data, isBinary) => {
+        if (isBinary) return;
+        const msg = JSON.parse(data.toString('utf8'));
+        if (msg.t === 'welcome') {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+      solo.on('error', reject);
+    });
+
+    solo.close();
+
+    const deadline = Date.now() + 8000;
+    let sessionEndLines: string[] = [];
+    let health = { matchCount: 1 };
+    while (Date.now() < deadline) {
+      health = (await fetch(`http://localhost:${port}/api/health`).then((r) => r.json())) as { matchCount: number };
+      sessionEndLines = serverLog.split(/\r?\n/).filter((l) => l.startsWith('[sessionEnd] '));
+      if (health.matchCount === 0 && sessionEndLines.length > 0) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+
+    assert.equal(health.matchCount, 0, `empty lobby should close after bot-fill delay; log:\n${serverLog}`);
+    assert.doesNotMatch(serverLog, /\[matchStart\]/, 'empty lobby must not start a match');
+    assert.equal(sessionEndLines.length, 1, `expected exactly one [sessionEnd] line; log:\n${serverLog}`);
+    const payload = JSON.parse(sessionEndLines[0]!.slice('[sessionEnd] '.length)) as { endReason: string };
+    assert.equal(payload.endReason, 'disconnected');
+  } finally {
+    serverProc.kill();
+  }
+});
