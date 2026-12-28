@@ -25,7 +25,10 @@ import { PALETTE } from './palette.ts';
 export interface HazardVisualState {
   posX: number; // world
   posY: number; // world
-  groundY: number; // world, from StageBounds
+  /** World Y of the first surface below (posX, posY), or null when over a pit. */
+  groundY: number | null;
+  /** Fallback reference Y for the approaching-dot threshold when over a pit. */
+  warningReferenceY?: number;
   /** World-space half-extent, matches the sim's hazard boxWidth/2 so the
    * shadow/impact marker lines up with where the hitbox actually is. */
   halfWidth: number;
@@ -44,32 +47,27 @@ export class HazardSprite {
     g.clear();
     this.pulseT += 1;
 
-    const heightAboveGround = state.posY - state.groundY;
+    const referenceY = state.groundY ?? state.warningReferenceY ?? 0;
+    const heightAboveGround = state.posY - referenceY;
     const inWarningPhase = heightAboveGround > DANGER_ALTITUDE_WORLD;
 
-    // Ground-level landing marker: always shown once falling, position
-    // fixed under the rock's current X (it falls straight down, so this
-    // already tells a fighter exactly where to not stand). Pulses to draw
-    // the eye; the pulse speeds up as danger gets closer.
-    const pulseSpeed = inWarningPhase ? 0.05 : 0.12;
-    const pulse = 0.55 + 0.45 * Math.sin(this.pulseT * pulseSpeed);
-    // World space is y-up (see camera.ts worldToScreen, which flips y), but
-    // this sprite's root is a plain Pixi container scaled by cam.scale with
-    // no extra flip, so a local y-offset here follows normal screen/Pixi
-    // convention (+y is down). The marker sits at ground level, which is
-    // below the falling rock on screen, so the local offset must be
-    // POSITIVE by (posY - groundY) -- the previous `groundY - posY` drew
-    // the marker on the wrong side of the rock (effectively invisible /
-    // off-target), which is why the telegraph never appeared during
-    // manual testing. This was the audit's key finding: the ground marker
-    // was defined and wired up but never actually visible on screen.
-    const dy = state.posY - state.groundY; // offset from rock to ground, local units
+    if (state.groundY !== null) {
+      // Ground-level landing marker: shown only when there is a surface below
+      // the rock at its current X (hidden over pits), sitting right on that surface.
+      const pulseSpeed = inWarningPhase ? 0.05 : 0.12;
+      const pulse = 0.55 + 0.45 * Math.sin(this.pulseT * pulseSpeed);
+      // World space is y-up (see camera.ts worldToScreen, which flips y), but
+      // this sprite's root is a plain Pixi container scaled by cam.scale with
+      // no extra flip, so a local y-offset here follows normal screen/Pixi
+      // convention (+y is down).
+      const dy = state.posY - state.groundY; // offset from rock to surface, local units
 
-    g.ellipse(0, dy, state.halfWidth, state.halfWidth * 0.35);
-    g.stroke({ color: PALETTE.hazardWarning, width: 2, alpha: inWarningPhase ? pulse : 0.9 });
-    if (!inWarningPhase) {
       g.ellipse(0, dy, state.halfWidth, state.halfWidth * 0.35);
-      g.fill({ color: PALETTE.danger, alpha: 0.25 });
+      g.stroke({ color: PALETTE.hazardWarning, width: 2, alpha: inWarningPhase ? pulse : 0.9 });
+      if (!inWarningPhase) {
+        g.ellipse(0, dy, state.halfWidth, state.halfWidth * 0.35);
+        g.fill({ color: PALETTE.danger, alpha: 0.25 });
+      }
     }
 
     // The rock itself: only drawn once it is close enough to the ground
@@ -77,7 +75,7 @@ export class HazardSprite {
     // top of the screen -- keeps the warning marker as the thing a
     // fighter reacts to first.
     if (!inWarningPhase) {
-      const r = state.halfWidth * 0.9;
+      const r = state.halfWidth;
       g.poly([-r, r * 0.5, -r * 0.4, -r, r * 0.5, -r * 0.7, r, r * 0.2, r * 0.2, r]);
       g.fill({ color: PALETTE.hazardFill });
       g.stroke({ color: PALETTE.hazardOutline, width: 1.5 });

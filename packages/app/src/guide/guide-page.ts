@@ -19,7 +19,7 @@ const DESCRIPTION =
 const MOVE_KEYS = ['F', 'A or D, then F', 'F in the air', 'S and F in the air', 'G'];
 
 const CONTROLS: readonly (readonly [action: string, keys: readonly string[], pad: string, touch: string])[] = [
-  ['Move', ['A', 'D'], 'Left stick', 'Stick'],
+  ['Move', ['A', 'D'], 'Left stick or D-pad', 'Stick'],
   ['Jump, twice for a second jump', ['Space'], 'A', 'Jump'],
   ['Attack', ['F'], 'B', 'Attack'],
   ['Special', ['G'], 'X', 'Special'],
