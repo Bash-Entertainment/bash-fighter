@@ -458,8 +458,11 @@ export class Match {
     this.events = events;
   }
 
+  /** Number of active (connected human or bot) seats in this match.
+   *  Disconnected seats are excluded so players who left a waiting room
+   *  don't inflate lobby player counts or trigger premature auto-starts. */
   get filledSlots(): number {
-    return this.seats.length;
+    return this.seats.filter((s) => s.connected || s.isBot).length;
   }
 
   addSeat(
@@ -470,17 +473,15 @@ export class Match {
     rookieMatchesPlayed: number | null = null,
   ): Seat {
     const slot = this.seats.length;
-    // De-duplicate against every name already in this match (human or
-    // bot -- a human called "Rex" showing up alongside a bot already
-    // named "Rex" is just as confusing as two humans colliding) so two
-    // fighters are never indistinguishable by name alone in the HUD, the
-    // win screen, or the elimination log. Empty names (no name chosen)
-    // are left alone -- see dedupeName's own comment.
-    // A human who leaves the name field empty used to show as a bare slot
-    // number ("1") while every bot beside them had a name, so a first-time
-    // player looked like the one anonymous fighter on screen (2026-09-23).
+    // De-duplicate against every active name already in this match (connected
+    // humans or bots -- excluding disconnected waiting-room seats so rejoining a
+    // private lobby in a fresh tab doesn't turn "Ana" into "Ana (2)"). Empty
+    // names are replaced with "Fighter N".
     const chosenName = !isBot && name === '' ? `Fighter ${slot + 1}` : name;
-    const dedupedName = dedupeName(chosenName, this.seats.map((s) => s.name));
+    const takenNames = this.seats
+      .filter((s) => this.phase !== 'lobby' || s.connected || s.isBot)
+      .map((s) => s.name);
+    const dedupedName = dedupeName(chosenName, takenNames);
     const seat: Seat = {
       slot,
       name: dedupedName,
@@ -565,7 +566,17 @@ export class Match {
     if (!seat || seat.connected || seat.resumeToken === null) return false;
     seat.connected = true;
     seat.disconnectedAt = null;
+    seat.inputs.clear();
+    // If a bot took over this seat while its player was absent, hand
+    // control right back to the human now that they've returned.
+    this.bots.delete(slot);
     this.clearGraceTimer(slot);
+    if (this.phase === 'lobby') {
+      const otherNames = this.seats
+        .filter((s) => s.slot !== slot && (s.connected || s.isBot))
+        .map((s) => s.name);
+      seat.name = dedupeName(seat.name, otherNames);
+    }
     return true;
   }
 
@@ -585,6 +596,7 @@ export class Match {
     if (!seat) return;
     const wasReclaimable = seat.resumeToken !== null;
     seat.resumeToken = null;
+    if (this.phase === 'lobby') this.events.onLobbyUpdate?.();
     if (viaGraceExpiry && wasReclaimable) this.events.onSeatGraceExpired?.(slot);
   }
 
@@ -625,6 +637,7 @@ export class Match {
     seat.inputs.clear();
     seat.disconnectedAt = Date.now();
     this.clearGraceTimer(slot);
+    if (this.phase === 'lobby') this.events.onLobbyUpdate?.();
     if (seat.isBot || seat.eliminated || seat.resumeToken === null || this.phase === 'ended') return;
     const timer = setTimeout(() => this.releaseSeat(slot, true), RECONNECT_GRACE_MS);
     // Never keep the process alive just for this timer (tests spawn many
@@ -634,10 +647,32 @@ export class Match {
     this.graceTimers.set(slot, timer);
   }
 
+  /** Closes an unstarted lobby when every connected player has left before
+   *  the start countdown or bot-fill timer completed. */
+  closeEmptyLobby(): void {
+    if (this.phase !== 'lobby') return;
+    this.phase = 'ended';
+    this.ended = true;
+    this.endedAt = Date.now();
+    this.stop();
+    for (const seat of this.seats) {
+      seat.resumeToken = null;
+    }
+  }
+
   /** Starts the fixed tick loop. Idempotent. */
   start(): void {
     if (this.phase !== 'lobby') return;
     this.phase = 'playing';
+    // Ensure disconnected waiting-room seats whose names were reused by a
+    // newer joiner don't produce duplicate names when matchStart locks them.
+    const takenNames = this.seats.filter((s) => s.connected || s.isBot).map((s) => s.name);
+    for (const seat of this.seats) {
+      if (!seat.connected && !seat.isBot) {
+        seat.name = dedupeName(seat.name, takenNames);
+        takenNames.push(seat.name);
+      }
+    }
     this.seed = seedFromMatchId(this.id);
     // Seeded, not wall-clock-rotated: two matches created in the same
     // second must not collide, and a match must be able to replay
@@ -709,7 +744,10 @@ export class Match {
     const humanSlots = new Set(this.seats.filter((s) => !s.isBot).map((s) => s.slot));
     this.bots.clear();
     for (const seat of this.seats) {
-      if (seat.isBot) {
+      // Any seat still disconnected at match start gets a bot controller so it
+      // actively plays instead of standing still; reclaimSeat deletes it if the
+      // player returns mid-match.
+      if (seat.isBot || !seat.connected) {
         this.bots.set(seat.slot, new BotController(seat.slot, difficulty, deriveBotSeed(this.seed, seat.slot), humanSlots));
       }
     }
