@@ -17,7 +17,7 @@ class FakeElement {
   remove(): void { this.removed = true; }
 }
 
-function setup(blocked = false, touch = false) {
+function setup(blocked = false, touch = false, durationMs = 1000) {
   const oldDocument = globalThis.document;
   const oldWindow = globalThis.window;
   const children: FakeElement[] = [];
@@ -36,7 +36,7 @@ function setup(blocked = false, touch = false) {
     isTouchActive: () => isTouchActive,
     isBlocked: () => isBlocked,
     storage,
-    durationMs: 1000,
+    durationMs,
   });
   return {
     caption,
@@ -167,6 +167,17 @@ test('item pickup caption released early shows again on next pickup', (ctx) => {
 
     t.caption.pickup(0, 2, ItemTypeId.BAT, 0);
     assert.equal(t.el.classList.values.has('hidden'), false);
+  } finally { t.caption.clear(); t.restore(); }
+});
+
+test('using the item after a second counts as having read the caption', (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const t = setup(false, false, 3000);
+  try {
+    t.caption.pickup(0, 1, ItemTypeId.THROWN, 0);
+    ctx.mock.timers.tick(1200);
+    t.caption.release(0, 1);
+    assert.deepEqual(JSON.parse(t.values.get(ITEM_PICKUP_CAPTION_STORAGE_KEY) ?? '[]'), ['brick']);
   } finally { t.caption.clear(); t.restore(); }
 });
 
