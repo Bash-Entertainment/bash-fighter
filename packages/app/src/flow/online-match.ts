@@ -9,6 +9,7 @@ import type { EliminationRatingPanel } from '../ui/elimination-rating-panel.ts';
 import type { SpectateChip } from '../ui/spectate-chip.ts';
 import type { StartCountdown } from '../ui/start-countdown.ts';
 import type { MatchIntro } from '../ui/match-intro.ts';
+import { introGoalText } from '../ui/hud-text.ts';
 import type { AttackHint } from '../ui/attack-hint.ts';
 import type { FeedbackPanel } from '../ui/feedback-panel.ts';
 import type { WaitingScreen } from '../ui/waiting-screen.ts';
@@ -142,6 +143,7 @@ export class OnlineMatchFlow {
     this.ctx.spectateChip.hide();
     this.ctx.eliminationRatingOffer.reset();
     this.ctx.eliminationRatingPanel.hide();
+    this.ctx.controlsHint.dispose();
     this.ctx.itemPickupCaption.clear();
     this.ctx.titleScreen.leave();
     endScreens.winScreen.hide();
@@ -234,6 +236,9 @@ export class OnlineMatchFlow {
   private onStateChange(state: ConnectionState, detail?: string): void {
     const { matchOverlay, netStatus, waitingScreen } = this.ctx;
     if (state !== 'in-match') this.ctx.itemPickupCaption.clear();
+    if (state === 'disconnected' || state === 'error' || state === 'outdated' || state === 'waiting') {
+      this.ctx.controlsHint.dispose();
+    }
     netStatus.set(state, state === 'spectating' ? this.spectateFallbackNotice ?? detail : detail);
     if (state !== 'waiting') netStatus.hideMode();
     // The composed waiting screen (packages/app/src/ui/waiting-screen.ts)
@@ -319,6 +324,7 @@ export class OnlineMatchFlow {
       gaveInput: netMatch?.hasGivenInput() ?? false,
     });
     this.ctx.attackHint.dismiss();
+    this.ctx.controlsHint.dispose();
     this.ctx.itemPickupCaption.clear();
     this.clearSpectateStallTimer();
     // The sim has genuinely finished in every branch below (resolved
@@ -416,7 +422,9 @@ export class OnlineMatchFlow {
     this.ctx.session.liveMatchBeganAtMs = performance.now();
     // Names the fighter that belongs to this player for the opening
     // couple of seconds. See ui/match-intro.ts for why.
-    this.ctx.matchIntro.show(name, localPlayerColour(slot), joinedLate);
+    const winCondition = this.ctx.session.netMatch?.getMatchSettings()?.winCondition;
+    const goal = getMatchesPlayed() === 1 && winCondition ? introGoalText(winCondition) : null;
+    this.ctx.matchIntro.show(name, localPlayerColour(slot), joinedLate, goal);
     // Dims every other fighter and enlarges the local pointer for the
     // first ~1.8s (Renderer.announceLocalPlayer), fresh join or a
     // mid-match join alike -- both are the first moment THIS client
@@ -430,6 +438,7 @@ export class OnlineMatchFlow {
   private onEliminated(placement: number, totalFighters: number): void {
     const { matchOverlay, spectateChip, eliminationRatingPanel, netStatus } = this.ctx;
     this.ctx.matchIntro.hide();
+    this.ctx.controlsHint.dispose();
     this.eliminatedThisOnlineMatch = true;
     this.ctx.touchControls.hide();
     this.lastEliminationContent = {
@@ -499,7 +508,7 @@ export class OnlineMatchFlow {
           trailHintEligible = readFinished(safeLocalStorage()) === 0;
           pauseLobbyMusic(audio);
           audio.play('match_start');
-          controlsHint.maybeShow(this.ctx.isTouchActive());
+          if (netMatch.localSlot() >= 0) controlsHint.maybeShow(this.ctx.isTouchActive());
           attackHint.reset();
           attackHintEligible = ATTACK_HINT_ENABLED && getMatchesPlayed() === 1;
         }

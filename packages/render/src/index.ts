@@ -24,7 +24,7 @@ import { BODY_WIDTH, BODY_HEIGHT, HEAD_RADIUS } from './fighter-shape-placeholde
 import { ItemSprite } from './item-sprite.ts';
 import { HazardSprite } from './hazard-sprite.ts';
 import { drawDebugBoxes, makeDebugText, formatDebugText, type DebugFighterInput } from './debug-overlay.ts';
-import { EffectsLayer, EXPLOSION_HALF_WORLD } from './effects.ts';
+import { EffectsLayer, EXPLOSION_HALF_WORLD, clampToViewport } from './effects.ts';
 import { PlayerTrail } from './player-trail.ts';
 import { resolveAnimation } from '@bash-fighter/content';
 import {
@@ -1127,7 +1127,8 @@ export class Renderer {
       }
     }
     for (const elim of frame.eliminationEffects ?? []) {
-      const screen = worldToScreen(elim.worldX, elim.worldY, cam, vw, vh);
+      const raw = worldToScreen(elim.worldX, elim.worldY, cam, vw, vh);
+      const screen = clampToViewport(raw.x, raw.y, vw, vh);
       this.effects.spawnElimination(screen.x, screen.y, shakeAttenuationFor(elim.worldX, elim.worldY));
     }
     for (const boom of frame.explosionEffects ?? []) {

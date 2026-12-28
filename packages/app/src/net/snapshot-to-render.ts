@@ -1,4 +1,4 @@
-import { fixed as fx, type FighterSnapshot } from '@bash-fighter/sim';
+import { fixed as fx, FighterStateId, type FighterSnapshot } from '@bash-fighter/sim';
 import type { RenderFighterState } from '@bash-fighter/render';
 
 export function lerp(a: number, b: number, t: number): number {
@@ -20,4 +20,23 @@ export function snapshotToRenderFighter(s: FighterSnapshot): RenderFighterState 
     eliminated: s.eliminated,
     inRingDanger: s.inRingDanger,
   } as RenderFighterState;
+}
+
+/** Interpolates one fighter between snapshots, using curr directly when the
+ *  previous state was RESPAWN or DEAD (where the body is parked off-stage)
+ *  so a freshly respawned fighter never sweeps across the camera bounds. */
+export function interpolateFighterSnapshot(
+  prev: FighterSnapshot,
+  curr: FighterSnapshot,
+  alpha: number,
+): RenderFighterState {
+  const base = snapshotToRenderFighter(curr);
+  if (prev.state === FighterStateId.RESPAWN || prev.state === FighterStateId.DEAD) {
+    return base;
+  }
+  return {
+    ...base,
+    x: lerp(fx.toFloat(prev.posX), base.x, alpha),
+    y: lerp(fx.toFloat(prev.posY), base.y, alpha),
+  };
 }

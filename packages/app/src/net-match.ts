@@ -42,7 +42,7 @@ import { getMatchesPlayed, recordMatchPlayed } from './matches-played.ts';
 import { safeLocalStorage } from './personal-best.ts';
 import { readFinished } from './trail-unlocks.ts';
 import { loadResumeToken, saveResumeToken } from './net/resume-token.ts';
-import { lerp, snapshotToRenderFighter } from './net/snapshot-to-render.ts';
+import { interpolateFighterSnapshot, snapshotToRenderFighter } from './net/snapshot-to-render.ts';
 
 // Keep the invite-link flow's existing import path stable.
 export { clearStoredResumeToken } from './net/resume-token.ts';
@@ -653,13 +653,13 @@ export class NetMatch {
       // state for a connection nobody cares about any more.
       if (ws !== this.ws) return;
       this.loop?.stop();
-      if (this.stopped) return;
+      if (this.stopped || this.over) return;
       // Mid-match drop with a resume token in hand: try to get back in
       // automatically instead of dumping the player to an error screen.
       // A drop before ever reaching an in-progress match (still in lobby,
       // or never got a token) has nothing useful to resume -- surface it
       // as a plain disconnect instead of retrying forever.
-      if (this.resumeToken && this.matchStarted && !this.over) {
+      if (this.resumeToken && this.matchStarted) {
         this.scheduleReconnect();
       } else {
         this.events.onStateChange?.('disconnected');
@@ -667,7 +667,8 @@ export class NetMatch {
     });
     ws.addEventListener('error', () => {
       if (ws !== this.ws) return;
-      if (!this.resumeToken || !this.matchStarted || this.over) {
+      if (this.stopped || this.over) return;
+      if (!this.resumeToken || !this.matchStarted) {
         this.events.onStateChange?.('error', 'connection error');
       }
     });
@@ -1320,11 +1321,7 @@ export class NetMatch {
       for (let i = 0; i < this.numFighters; i++) {
         const c = currF[i] as FighterSnapshot;
         const p = prevF[i] as FighterSnapshot;
-        fighters[i] = {
-          ...snapshotToRenderFighter(c),
-          x: lerp(fx.toFloat(p.posX), fx.toFloat(c.posX), alpha),
-          y: lerp(fx.toFloat(p.posY), fx.toFloat(c.posY), alpha),
-        };
+        fighters[i] = interpolateFighterSnapshot(p, c, alpha);
       }
     } else {
       for (let i = 0; i < this.numFighters; i++) fighters[i] = snapshotToRenderFighter(this.localSim.getFighter(i));
