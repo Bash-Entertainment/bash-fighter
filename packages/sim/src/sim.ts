@@ -1306,11 +1306,16 @@ export class Sim {
       shieldStun = (shieldStun - 1) | 0;
       if (shieldStun === 0) {
         // Only a shield break leaves health at 0 (#217): refill it as the
-        // break stun ends. Ordinary shieldstun keeps whatever health is left.
+        // break stun ends. Ordinary shieldstun keeps whatever health is left,
+        // and stays in SHIELD if still grounded and holding shield (#328).
         if ((d[base + FighterField.SHIELD_HEALTH] as number) <= 0) {
           d[base + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
+          this.setState(base, FighterStateId.IDLE);
+        } else if (grounded && (input.buttons & BUTTON_SHIELD) !== 0) {
+          this.setState(base, FighterStateId.SHIELD);
+        } else {
+          this.setState(base, FighterStateId.IDLE);
         }
-        this.setState(base, FighterStateId.IDLE);
       }
       this.writeBack(base, { posX, posY, velX: 0, velY: 0, grounded, facing, moveId: -1, moveFrame: 0, hitstun, shieldStun });
       return;
