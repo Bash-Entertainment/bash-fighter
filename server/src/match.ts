@@ -239,6 +239,9 @@ export function seedFromMatchId(matchId: string): number {
 export class Match {
   readonly id: string;
   readonly capacity: number;
+  /** Bots fill the lobby up to this many seats. Lower than capacity in a
+   *  newcomer's private lobby, where every seat is open to friends. */
+  botFillSeats: number;
   readonly minimum: number;
   phase: MatchPhase = 'lobby';
   /** Why the match ended. 'abandoned_by_humans' means every human left,
@@ -454,6 +457,7 @@ export class Match {
   constructor(id: string, capacity: number, minimum: number, events: MatchEvents) {
     this.id = id;
     this.capacity = capacity;
+    this.botFillSeats = capacity;
     this.minimum = minimum;
     this.events = events;
   }
