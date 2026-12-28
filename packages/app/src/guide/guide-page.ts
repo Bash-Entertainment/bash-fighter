@@ -7,6 +7,7 @@ import * as fx from '../../../sim/src/math/fixed.ts';
 import { ALL_ARENAS, ALL_CHARACTERS } from '../../../content/src/index.ts';
 import { moveReferenceFor } from '../move-reference-data.ts';
 import { FIGHTER_ADVICE, STAGE_NOTES } from './guide-copy.ts';
+import { renderPage } from './page-shell.ts';
 import { silhouetteSvg } from './silhouette-svg.ts';
 
 const TICKS_PER_SECOND = 60;
@@ -87,27 +88,9 @@ function stageSection(id: string, arena: ArenaData): string {
 }
 
 export function renderGuidePage(stylesheet: string): string {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${TITLE}</title>
-<meta name="description" content="${DESCRIPTION}">
-<link rel="canonical" href="https://bashfighter.com/guide/">
-<meta name="theme-color" content="#0b0d10">
-<meta property="og:type" content="article">
-<meta property="og:site_name" content="Bash Fighter">
-<meta property="og:url" content="https://bashfighter.com/guide/">
-<meta property="og:title" content="${TITLE}">
-<meta property="og:description" content="${DESCRIPTION}">
-<meta property="og:image" content="https://bashfighter.com/link-preview.jpg">
-<meta name="twitter:card" content="summary_large_image">
-<style>
-${stylesheet}</style>
-</head>
-<body>
-<header>
+  return renderPage(
+    { path: '/guide/', title: TITLE, description: DESCRIPTION, stylesheet },
+    `<header>
 <nav><a href="#controls">Controls</a><a href="#fighters">Fighters</a><a href="#stages">Stages</a><a href="#matches">Match types</a></nav>
 <h1>How to play Bash&nbsp;Fighter</h1>
 <p class="lead">Hit the other fighters until they fly off the arena. Every hit adds to their damage percent, and the higher it is, the further the next hit sends them.</p>
@@ -139,12 +122,9 @@ ${ALL_ARENAS.map((a) => stageSection(a.id, a.arena)).join('\n')}
 <dt>Battle Royale</dt><dd>One life each. The arena shrinks and the last fighter standing wins.</dd>
 <dt>Stocks</dt><dd>Two lives each. Lose both and you are out. The last fighter with a life left wins.</dd>
 </dl>
-<p>A full match has 20 fighters. Bots fill the empty places, so a match always starts, and you can invite a friend with a link from the start screen.</p>
+<p>A full match has 20 fighters. Bots fill the empty places, so a match always starts. <a href="/play-with-friends/">A private match with friends</a> starts from a link you send them.</p>
 </section>
 <a class="play" href="/">Play now</a>
-</main>
-<footer><a href="https://github.com/Bash-Entertainment/bash-fighter">Bash Fighter is open source on GitHub</a></footer>
-</body>
-</html>
-`;
+</main>`,
+  );
 }
