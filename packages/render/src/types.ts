@@ -77,6 +77,13 @@ export interface PendingExplosionEffect {
   worldY: number;
 }
 
+/** A falling rock that just stopped on a platform or ground surface (#370). */
+export interface PendingHazardImpactEffect {
+  worldX: number;
+  worldY: number;
+  halfWidth: number;
+}
+
 export interface RenderFrame {
   fighters: readonly RenderFighterState[];
   characters: readonly CharacterData[];
@@ -106,6 +113,7 @@ export interface RenderFrame {
   hitEffects?: readonly PendingHitEffect[];
   eliminationEffects?: readonly PendingEliminationEffect[];
   explosionEffects?: readonly PendingExplosionEffect[];
+  hazardImpactEffects?: readonly PendingHazardImpactEffect[];
   /** Index into `fighters` of this client's own fighter, if any (absent
    * while spectating). Draws a persistent above-head marker so the local
    * player stays findable in a 20-fighter crowd. Presentation-only. */

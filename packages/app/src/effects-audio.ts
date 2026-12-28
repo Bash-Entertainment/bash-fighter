@@ -3,7 +3,8 @@
 // playback. One instance per Match/NetMatch. Presentation-only: consumes
 // events, never mutates sim state.
 import { fixed as fx, type CharacterData, type FighterSnapshot } from '@bash-fighter/sim';
-import type { PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect } from '@bash-fighter/render';
+import type { PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect, PendingHazardImpactEffect } from '@bash-fighter/render';
+import { BASH_FIGHTER_HAZARD_HALF_WIDTH } from '@bash-fighter/content';
 import { AudioManager } from '@bash-fighter/audio';
 import type { EffectEvent } from './effects-events.ts';
 import { showKoPop } from './ui/ko-pop.ts';
@@ -57,10 +58,12 @@ export class EffectsAudioBridge {
     hitEffects: PendingHitEffect[];
     eliminationEffects: PendingEliminationEffect[];
     explosionEffects: PendingExplosionEffect[];
+    hazardImpactEffects: PendingHazardImpactEffect[];
   } {
     const hitEffects: PendingHitEffect[] = [];
     const eliminationEffects: PendingEliminationEffect[] = [];
     const explosionEffects: PendingExplosionEffect[] = [];
+    const hazardImpactEffects: PendingHazardImpactEffect[] = [];
 
     for (const ev of events) {
       if (ev.type === 'hit') {
@@ -108,6 +111,12 @@ export class EffectsAudioBridge {
       } else if (ev.type === 'itemUse') {
         explosionEffects.push({ worldX: ev.worldX, worldY: ev.worldY });
         this.audio.playItemUse(this.isOwn(ev.fighterIndex));
+      } else if (ev.type === 'hazardImpact') {
+        hazardImpactEffects.push({
+          worldX: ev.worldX,
+          worldY: ev.worldY,
+          halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH,
+        });
       } else if (ev.type === 'jump') {
         this.audio.playJump(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'finalTwo') {
@@ -117,6 +126,6 @@ export class EffectsAudioBridge {
       }
     }
 
-    return { hitEffects, eliminationEffects, explosionEffects };
+    return { hitEffects, eliminationEffects, explosionEffects, hazardImpactEffects };
   }
 }

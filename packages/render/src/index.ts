@@ -72,7 +72,8 @@ export { PALETTE, FONT_FAMILY, UI_FONT_FAMILY } from './palette.ts';
 export { clampRenderResolution } from './resolution.ts';
 export { AdaptiveResolutionGovernor } from './adaptive-resolution.ts';
 export { renderCharacterIcon } from './character-icon.ts';
-export type { RenderFighterState, RenderItemState, RenderHazardState, PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect, RenderFrame } from './types.ts';
+export { HazardSprite, type HazardVisualState } from './hazard-sprite.ts';
+export type { RenderFighterState, RenderItemState, RenderHazardState, PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect, PendingHazardImpactEffect, RenderFrame } from './types.ts';
 
 // Camera framing-floor geometry lives in framing.ts (extracted so it can be
 // unit-tested without pulling in Pixi/DOM -- see test/framing.test.ts). The
@@ -157,6 +158,17 @@ function attractCameraConfig(
 
 function mainGroundY(stage: StageBounds): number {
   return stage.platforms[0]?.y ?? 0;
+}
+
+/** World Y of the first platform surface directly below `(x, y)`, or `null`
+ * when no platform spans `x` at or below `y` (over a pit). */
+export function findHazardSurfaceY(stage: StageBounds, x: number, y: number): number | null {
+  let best: number | null = null;
+  for (const p of stage.platforms) {
+    if (x < p.minX || x > p.maxX) continue;
+    if (p.y <= y && (best === null || p.y > best)) best = p.y;
+  }
+  return best;
 }
 
 /** A badge's screen-space vertical offset above its fighter's head
@@ -1142,6 +1154,10 @@ export class Renderer {
         shakeAttenuationFor(boom.worldX, boom.worldY),
       );
     }
+    for (const impact of frame.hazardImpactEffects ?? []) {
+      const screen = worldToScreen(impact.worldX, impact.worldY, cam, vw, vh);
+      this.effects.spawnHazardImpact(screen.x, screen.y, impact.halfWidth * cam.scale);
+    }
 
     // Freeze-frame: hold the last drawn picture for a few milliseconds on
     // a strong hit. This never touches the sim -- it just skips this
@@ -1280,7 +1296,8 @@ export class Renderer {
       sprite.draw({
         posX: h.x,
         posY: h.y,
-        groundY: mainGroundY(stageForDraw),
+        groundY: findHazardSurfaceY(stageForDraw, h.x, h.y),
+        warningReferenceY: mainGroundY(stageForDraw),
         halfWidth: h.halfWidth,
       });
     }

@@ -2168,8 +2168,11 @@ export class Sim {
       const cfg = this.hazardConfig;
       const velY = fx.add(this.hazardsData[base + HazardField.VEL_Y] as number, cfg.fallAccel);
       const posX = this.hazardsData[base + HazardField.POS_X] as number;
-      const posY = fx.add(this.hazardsData[base + HazardField.POS_Y] as number, velY);
-      this.hazardsData[base + HazardField.VEL_Y] = velY;
+      const prevY = this.hazardsData[base + HazardField.POS_Y] as number;
+      const nextY = fx.add(prevY, velY);
+      const landing = this.findLandingPlatform(posX, prevY, nextY);
+      const posY = landing ? landing.y : nextY;
+      this.hazardsData[base + HazardField.VEL_Y] = landing ? 0 : velY;
       this.hazardsData[base + HazardField.POS_Y] = posY;
 
       let hit = false;
@@ -2177,10 +2180,13 @@ export class Sim {
       for (let target = 0; target < this.numFighters && !hit; target++) {
         if (!this.isTargetable(target)) continue;
         const tBase = target * FighterField.FIELD_COUNT;
+        const tPosY = this.data[tBase + FighterField.POS_Y] as number;
+        // A rock stopped on a surface cannot hit a fighter standing below that surface (#370).
+        if (landing && tPosY < (landing.y as number)) continue;
         const tChar = this.characters[target] as CharacterData;
         const tBox = makeBoxCentered(
           this.data[tBase + FighterField.POS_X] as number,
-          this.data[tBase + FighterField.POS_Y] as number,
+          tPosY,
           tChar.hurtboxWidth,
           tChar.hurtboxHeight,
         );
@@ -2192,7 +2198,7 @@ export class Sim {
 
       const timer = ((this.hazardsData[base + HazardField.TIMER] as number) - 1) | 0;
       this.hazardsData[base + HazardField.TIMER] = timer;
-      if (hit || timer <= 0 || (posY as number) < (this.blastMinY as number)) {
+      if (hit || landing !== null || timer <= 0 || (posY as number) < (this.blastMinY as number)) {
         this.hazardsData[base + HazardField.ACTIVE] = 0;
       }
     }

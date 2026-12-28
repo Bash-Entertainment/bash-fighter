@@ -5,11 +5,11 @@
 // finalTwo, and victory.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUTTON_ATTACK, BUTTON_JUMP, BUTTON_SPECIAL, FighterStateId, Sim, fixed as fx, makeInputFrame, type FighterSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
+import { BUTTON_ATTACK, BUTTON_JUMP, BUTTON_SPECIAL, FighterStateId, Sim, fixed as fx, makeInputFrame, type FighterSnapshot, type HazardSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
 import type { AudioManager } from '@bash-fighter/audio';
-import { BASH_FIGHTER_ITEM_SET, PLACEHOLDER_CHARACTER } from '@bash-fighter/content';
+import { BASH_FIGHTER_HAZARD, BASH_FIGHTER_HAZARD_HALF_WIDTH, BASH_FIGHTER_ITEM_SET, PLACEHOLDER_CHARACTER } from '@bash-fighter/content';
 import { EffectsAudioBridge } from '../src/effects-audio.ts';
-import { detectFighterEvents, detectItemEvents } from '../src/effects-events.ts';
+import { detectFighterEvents, detectHazardEvents, detectItemEvents } from '../src/effects-events.ts';
 
 function baseFighter(overrides: Partial<FighterSnapshot> = {}): FighterSnapshot {
   return {
@@ -360,4 +360,41 @@ test('detectFighterEvents: real simulated knockouts emit pre-limbo burst positio
     assert.equal(elimPlayCount, 1, `${label}: elimination sound played once`);
     assert.equal(koPlayCount, 1, `${label}: knockout sound played once`);
   }
+});
+
+test('detectHazardEvents emits hazardImpact only when a rock lands on a surface (velY === 0)', () => {
+  const mk = (overrides: Partial<HazardSnapshot>): HazardSnapshot => ({
+    active: false,
+    posX: fx.fromInt(20),
+    posY: fx.fromInt(0),
+    velY: 0,
+    timer: 500,
+    ...overrides,
+  });
+
+  const landed = detectHazardEvents(
+    [mk({ active: true, posY: fx.fromInt(5), velY: fx.fromFloat(-6) })],
+    [mk({ active: false, posY: fx.fromInt(0), velY: 0 })],
+    1,
+  );
+  assert.deepEqual(landed, [{ type: 'hazardImpact', slot: 0, worldX: 20, worldY: 0 }]);
+
+  const pitExit = detectHazardEvents(
+    [mk({ active: true, posY: fx.fromInt(-250), velY: fx.fromFloat(-12) })],
+    [mk({ active: false, posY: fx.fromInt(-262), velY: fx.fromFloat(-12) })],
+    1,
+  );
+  assert.deepEqual(pitExit, []);
+});
+
+test('EffectsAudioBridge turns hazardImpact events into PendingHazardImpactEffect sized from content data', () => {
+  assert.equal(BASH_FIGHTER_HAZARD_HALF_WIDTH, fx.toFloat(BASH_FIGHTER_HAZARD.boxWidth) / 2);
+  const bridge = new EffectsAudioBridge({} as AudioManager);
+  const { hazardImpactEffects } = bridge.consume(
+    [{ type: 'hazardImpact', slot: 0, worldX: 15, worldY: 90 }],
+    [],
+  );
+  assert.deepEqual(hazardImpactEffects, [
+    { worldX: 15, worldY: 90, halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH },
+  ]);
 });
