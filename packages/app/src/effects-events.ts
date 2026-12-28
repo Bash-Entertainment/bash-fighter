@@ -12,7 +12,7 @@
 // callers achieve that by only calling detect() with *confirmed* state
 // (see net-match.ts, which calls this from handleBinary on the
 // server snapshot, not from the per-tick local prediction advance()).
-import { fixed as fx, FighterStateId, type FighterSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
+import { fixed as fx, FighterStateId, type FighterSnapshot, type HazardSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
 
 export type EffectEvent =
   | { type: 'hit'; fighterIndex: number; strength: number; strong: boolean; medium: boolean; damage: number; dirX: number; dirY: number; attackerIndex: number }
@@ -22,6 +22,7 @@ export type EffectEvent =
   | { type: 'itemPickup'; fighterIndex: number; slot: number; itemTypeId: number }
   | { type: 'itemRelease'; fighterIndex: number; slot: number; itemTypeId: number }
   | { type: 'itemUse'; slot: number; fighterIndex: number; worldX: number; worldY: number }
+  | { type: 'hazardImpact'; slot: number; worldX: number; worldY: number }
   | { type: 'jump'; fighterIndex: number }
   | { type: 'finalTwo' }
   | { type: 'victory'; fighterIndex: number };
@@ -215,6 +216,30 @@ export function detectItemEvents(
         fighterIndex: p.owner ?? -1,
         worldX: fx.toFloat(p.posX),
         worldY: fx.toFloat(p.posY),
+      });
+    }
+  }
+  return events;
+}
+
+/** Detects falling debris stopping on a ground/platform surface (`velY === 0`
+ * on the tick it transitions active -> inactive, #370). */
+export function detectHazardEvents(
+  prev: readonly HazardSnapshot[],
+  curr: readonly HazardSnapshot[],
+  maxHazards: number,
+): EffectEvent[] {
+  const events: EffectEvent[] = [];
+  for (let i = 0; i < maxHazards; i++) {
+    const p = prev[i];
+    const c = curr[i];
+    if (!p || !c) continue;
+    if (p.active && !c.active && c.velY === 0) {
+      events.push({
+        type: 'hazardImpact',
+        slot: i,
+        worldX: fx.toFloat(c.posX),
+        worldY: fx.toFloat(c.posY),
       });
     }
   }

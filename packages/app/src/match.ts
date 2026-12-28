@@ -20,7 +20,7 @@ import {
 } from '@bash-fighter/sim';
 import { buildLocalBots, buildTickInputs, hasHumanAttackPress, type BotController } from './local-crowd-bots.ts';
 import { LOCAL_ATTACK_EVENT } from './ui/controls-hint.ts';
-import { PLACEHOLDER_CHARACTER, createMatchSim, pickArenaId } from '@bash-fighter/content';
+import { PLACEHOLDER_CHARACTER, BASH_FIGHTER_HAZARD_HALF_WIDTH, createMatchSim, pickArenaId } from '@bash-fighter/content';
 import { InputManager, LOCAL_P1_ALIASES } from '@bash-fighter/input';
 import {
   Renderer,
@@ -34,7 +34,7 @@ import {
 } from '@bash-fighter/render';
 import { FixedTimestepLoop } from './loop.ts';
 import { AudioManager } from '@bash-fighter/audio';
-import { detectFighterEvents, detectItemEvents } from './effects-events.ts';
+import { detectFighterEvents, detectHazardEvents, detectItemEvents } from './effects-events.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
 import { currentArenaBounds, previewArenaBounds } from './arena-preview.ts';
 import { lerp, interpolateFighterSnapshot } from './net/snapshot-to-render.ts';
@@ -45,11 +45,6 @@ import { lerp, interpolateFighterSnapshot } from './net/snapshot-to-render.ts';
 // widening the sim's public surface for a render-only concern.
 const ITEM_STATE_HELD = 1;
 const ITEM_STATE_ARMED = 3;
-
-// Stylized world-unit marker size for the hazard's ground-impact
-// indicator — matches the general scale FighterSprite/ItemSprite use
-// (BODY_WIDTH=14), not a pixel-exact readout of the sim's hazard hitbox.
-const HAZARD_MARKER_HALF_WIDTH = 11;
 
 // Kept for callers (flow/online-match.ts's spectator fallback arena) that need a
 // StageBounds before any Match/Sim exists. The Match instance itself
@@ -295,7 +290,8 @@ export class Match {
 
     const fighterEvents = detectFighterEvents(this.prevSnapshots, this.currSnapshots, this.numFighters);
     const itemEvents = detectItemEvents(this.prevItemSnapshots, this.currItemSnapshots, MAX_ITEMS);
-    this.pendingEvents.push(...fighterEvents, ...itemEvents);
+    const hazardEvents = detectHazardEvents(this.prevHazardSnapshots, this.currHazardSnapshots, MAX_HAZARDS);
+    this.pendingEvents.push(...fighterEvents, ...itemEvents, ...hazardEvents);
     for (const event of itemEvents) {
       if (event.type === 'itemPickup') this.events.onItemPickup?.(event.fighterIndex, event.slot, event.itemTypeId);
       else if (event.type === 'itemRelease') this.events.onItemRelease?.(event.fighterIndex, event.slot, event.itemTypeId);
@@ -366,15 +362,15 @@ export class Match {
       const prev = this.prevHazardSnapshots[i] as HazardSnapshot;
       const curr = this.currHazardSnapshots[i] as HazardSnapshot;
       if (!curr.active) {
-        hazards.push({ active: false, x: 0, y: 0, halfWidth: HAZARD_MARKER_HALF_WIDTH });
+        hazards.push({ active: false, x: 0, y: 0, halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH });
         continue;
       }
       const x = prev.active ? lerp(fx.toFloat(prev.posX), fx.toFloat(curr.posX), alpha) : fx.toFloat(curr.posX);
       const y = prev.active ? lerp(fx.toFloat(prev.posY), fx.toFloat(curr.posY), alpha) : fx.toFloat(curr.posY);
-      hazards.push({ active: true, x, y, halfWidth: HAZARD_MARKER_HALF_WIDTH });
+      hazards.push({ active: true, x, y, halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH });
     }
 
-    const { hitEffects, eliminationEffects, explosionEffects } = this.effectsBridge.consume(
+    const { hitEffects, eliminationEffects, explosionEffects, hazardImpactEffects } = this.effectsBridge.consume(
       this.pendingEvents,
       this.currSnapshots,
     );
@@ -429,6 +425,7 @@ export class Match {
       hitEffects,
       eliminationEffects,
       explosionEffects,
+      hazardImpactEffects,
       crownSlot: this.sim.getCrownHolder(),
       liveArenaBounds: currentArenaBounds(blastRect),
       previewArenaBounds: previewArenaBounds(
