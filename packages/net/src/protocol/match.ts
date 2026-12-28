@@ -147,6 +147,7 @@ export interface ErrorMessage {
   t: 'error';
   code:
     | 'protocol_mismatch'
+    | 'no_match_to_spectate'
     | 'bad_message'
     | 'match_full'
     | 'server_error'
