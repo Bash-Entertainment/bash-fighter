@@ -68,8 +68,9 @@ function landsHolding(fall: Fall, velX: Fixed, stickY: Fixed, platforms: readonl
   }
   const start = stickY < 0 && fall.velY <= 0 ? { ...fall, velY: FAST_FALL_VELOCITY } : fall;
   return walkFall(start, platforms, (p, ticks) => {
-    // The sim stops drift at the stage's outer extent.
-    const x = fx.clamp(fx.add(fall.x, velX * ticks), minX, maxX);
+    // The sim stops drift at the stage's outer extent, or where the fall
+    // started if that is already beyond it.
+    const x = fx.clamp(fx.add(fall.x, velX * ticks), fx.min(minX, fall.x), fx.max(maxX, fall.x));
     return x >= p.minX && x <= p.maxX;
   });
 }

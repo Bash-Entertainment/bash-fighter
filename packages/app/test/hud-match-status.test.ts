@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import {
   modeLabelText,
   winConditionText,
+  introGoalText,
   objectiveLineText,
   ownScoreText,
   ownPlaceText,
@@ -132,7 +133,7 @@ test('show() resets the elimination feed so a rematch starts clean', () => {
 });
 
 test('a standings row drops the "CPU " prefix and calls your own row YOU', () => {
-  assert.match(standingsSrc, /setText\(row\.name, isYou \? 'YOU' : name \? chipDisplayName\(name\)/);
+  assert.match(standingsSrc, /setText\(row\.name, ownTag \? ownTag : name \? chipDisplayName\(name\)/);
 });
 
 test('the match-status block gets real match settings on both online and local paths', () => {
@@ -177,9 +178,14 @@ test('a screen reader still gets slot, damage, times out and the crown for each 
   const f = { eliminated: false, placement: null, stocks: 1, percent: 64, koCount: 3, deathCount: 1 };
   assert.equal(standingDetailText(4, f, true, true), ', fighter 5, 64% damage, knocked out 1 time, wears the crown');
   assert.equal(standingDetailText(4, f, false, false), ', fighter 5, 64% damage');
-  assert.match(standingsSrc, /classList\.toggle\('visually-hidden', !shown\.has\(slot\)\)/, 'rows that do not fit stay readable to a screen reader');
+  assert.match(standingsSrc, /classList\.toggle\('visually-hidden', !shown\.has\(slot\) && !ownTag\)/, 'rows that do not fit stay readable to a screen reader');
 });
 
 test('the rules line is derived from the mode via objectiveLineText, not hardcoded per call site', () => {
   assert.match(hudSrc, /setText\(this\.objectiveLine, objectiveLineText\(winCondition, spectating\)\)/);
+});
+
+test('the first-match goal says how to score a knockout and how the match is won', () => {
+  assert.match(introGoalText('timedKO'), /fly off the stage.*Most knockouts wins/);
+  assert.match(introGoalText('battleRoyale'), /fly off the stage.*Last one left wins/);
 });

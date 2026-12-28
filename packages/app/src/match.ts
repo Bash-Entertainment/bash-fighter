@@ -21,7 +21,7 @@ import {
 import { buildLocalBots, buildTickInputs, hasHumanAttackPress, type BotController } from './local-crowd-bots.ts';
 import { LOCAL_ATTACK_EVENT } from './ui/controls-hint.ts';
 import { PLACEHOLDER_CHARACTER, createMatchSim, pickArenaId } from '@bash-fighter/content';
-import { InputManager } from '@bash-fighter/input';
+import { InputManager, LOCAL_P1_ALIASES } from '@bash-fighter/input';
 import {
   Renderer,
   arenaDataToStageBounds,
@@ -37,6 +37,7 @@ import { AudioManager } from '@bash-fighter/audio';
 import { detectFighterEvents, detectItemEvents } from './effects-events.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
 import { currentArenaBounds, previewArenaBounds } from './arena-preview.ts';
+import { lerp, interpolateFighterSnapshot } from './net/snapshot-to-render.ts';
 
 // Item HELD state id (mirrors packages/sim/src/sim.ts's private ItemState
 // enum: 0=world, 1=held, 2=thrown, 3=armed). Not exported by the sim
@@ -58,6 +59,8 @@ const HAZARD_MARKER_HALF_WIDTH = 11;
 export const STAGE_BOUNDS: StageBounds = arenaDataToStageBounds(DEFAULT_ARENA);
 
 export interface MatchEvents {
+  onItemPickup?(fighterIndex: number, slot: number, itemTypeId: number): void;
+  onItemRelease?(fighterIndex: number, slot: number, itemTypeId: number): void;
   onStockLost?(fighterIndex: number, stocksRemaining: number): void;
   /** leaderboard is slots best-to-worst (Sim.getLeaderboard()) and
    * settings is this match's resolved MatchSettings -- both needed by
@@ -83,10 +86,6 @@ export interface MatchEvents {
    * contextLost flag has no event to catch. Never fires if onContextLost
    * already did, for the same underlying failure -- see start(). */
   onRenderStalled?(): void;
-}
-
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
 }
 
 /** Runs one local match: fixed 60Hz sim + interpolated render + input
@@ -130,12 +129,15 @@ export class Match {
   // ?crowd20=1 a genuine stand-in for a crowded online match when
   // checking name-label legibility, rather than a silent no-op.
   private readonly names: string[];
+  // Plain field rather than a constructor parameter property so Node's
+  // type stripping can load this file in behavioural tests.
+  private readonly events: MatchEvents;
 
   constructor(
     parent: HTMLElement,
     characters: CharacterData[] = new Array(2).fill(PLACEHOLDER_CHARACTER),
     seed: number = 1,
-    private readonly events: MatchEvents = {},
+    events: MatchEvents = {},
     sim?: Sim,
     audio: AudioManager = new AudioManager(),
     // Local play (the 2-keyboard harness and the ?crowd20=1 debug/QA
@@ -164,6 +166,7 @@ export class Match {
     // changes nothing about ordinary local play.
     settingsOverride?: Partial<MatchSettings>,
   ) {
+    this.events = events;
     this.characters = characters;
     this.audio = audio;
     this.effectsBridge = new EffectsAudioBridge(audio);
@@ -213,6 +216,7 @@ export class Match {
     // Renderer.debugForceContextLoss/Restore. Inert for a real player:
     // nothing in this codebase reads this global on its own.
     if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugRenderer = this.renderer;
+    this.input.setAliases(0, LOCAL_P1_ALIASES);
     this.input.attach(window);
   }
 
@@ -292,6 +296,10 @@ export class Match {
     const fighterEvents = detectFighterEvents(this.prevSnapshots, this.currSnapshots, this.numFighters);
     const itemEvents = detectItemEvents(this.prevItemSnapshots, this.currItemSnapshots, MAX_ITEMS);
     this.pendingEvents.push(...fighterEvents, ...itemEvents);
+    for (const event of itemEvents) {
+      if (event.type === 'itemPickup') this.events.onItemPickup?.(event.fighterIndex, event.slot, event.itemTypeId);
+      else if (event.type === 'itemRelease') this.events.onItemRelease?.(event.fighterIndex, event.slot, event.itemTypeId);
+    }
 
     for (let i = 0; i < this.numFighters; i++) {
       const stocks = (this.currSnapshots[i] as FighterSnapshot).stocks;
@@ -312,20 +320,7 @@ export class Match {
     for (let i = 0; i < this.numFighters; i++) {
       const prev = this.prevSnapshots[i] as FighterSnapshot;
       const curr = this.currSnapshots[i] as FighterSnapshot;
-      fighters.push({
-        x: lerp(fx.toFloat(prev.posX), fx.toFloat(curr.posX), alpha),
-        y: lerp(fx.toFloat(prev.posY), fx.toFloat(curr.posY), alpha),
-        facing: curr.facing,
-        state: curr.state,
-        moveId: curr.moveId,
-        moveFrame: curr.moveFrame,
-        percent: curr.percent,
-        stocks: curr.stocks,
-        shieldHealth: curr.shieldHealth,
-        hitstun: curr.hitstun,
-        eliminated: curr.eliminated,
-        inRingDanger: curr.inRingDanger,
-      });
+      fighters.push(interpolateFighterSnapshot(prev, curr, alpha));
     }
     const items: RenderItemState[] = [];
     for (let i = 0; i < MAX_ITEMS; i++) {

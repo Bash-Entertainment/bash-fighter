@@ -18,12 +18,13 @@ import {
 } from './camera.ts';
 import { drawStage, type StageBounds } from './stage.ts';
 import { isCameraReducedMotion } from './camera.ts';
+import { isInPlay, LocalFollow } from './in-play.ts';
 import { FighterSprite } from './fighter-sprite.ts';
 import { BODY_WIDTH, BODY_HEIGHT } from './fighter-shape-placeholder.ts';
 import { ItemSprite } from './item-sprite.ts';
 import { HazardSprite } from './hazard-sprite.ts';
 import { drawDebugBoxes, makeDebugText, formatDebugText, type DebugFighterInput } from './debug-overlay.ts';
-import { EffectsLayer, EXPLOSION_HALF_WORLD } from './effects.ts';
+import { EffectsLayer, EXPLOSION_HALF_WORLD, clampToViewport } from './effects.ts';
 import { PlayerTrail } from './player-trail.ts';
 import { resolveAnimation } from '@bash-fighter/content';
 import {
@@ -304,6 +305,7 @@ export class Renderer {
   private readonly crownMarker = new Graphics();
   /** Where the player's own numbers were drawn last frame. */
   private ownNumbersBox: BadgeBox | null = null;
+  private readonly localFollow = new LocalFollow();
   private crownSlot: number | null = null;
   /** Where the local fighter's body is drawn, in canvas pixels, so the HUD
    * can turn see-through over them. Null without a living local fighter. */
@@ -397,7 +399,6 @@ export class Renderer {
   private readonly spotlight = new Graphics();
 
   private drawSpotlight(now: number, x: number, y: number, scale: number): void {
-    this.spotlight.clear();
     const elapsed = this.spotlightStartMs === null ? Infinity : now - this.spotlightStartMs;
     if (elapsed >= Renderer.SPOTLIGHT_MS) return;
     const fade = 1 - elapsed / Renderer.SPOTLIGHT_MS;
@@ -732,7 +733,7 @@ export class Renderer {
   // a frame where the underlying tier/stagger decision was not touched.
   private layoutBadges(candidates: BadgeCandidate[], bodyBoxes: BodyBox[], dtMs: number): void {
     this.badgeFrameCounter += 1;
-    const slotsKey = candidates.map((c) => c.slot).join(',');
+    const slotsKey = candidates.map((c) => `${c.slot}:${c.localLabel ?? (c.isLocalPlayer ? 'L' : '')}`).join(',');
     const structureChanged = slotsKey !== this.lastBadgeCandidateSlotsKey;
     const dueForRecompute = this.badgeFrameCounter % Renderer.BADGE_LAYOUT_INTERVAL === 0;
     if (structureChanged || dueForRecompute || this.cachedBadgePlacements.length === 0) {
@@ -1005,11 +1006,9 @@ export class Renderer {
         }
       : this.stageBounds;
 
-    const fighterPositions = liveFighters.map((f) => ({ x: f.x, y: f.y }));
+    const fighterPositions = liveFighters.filter(isInPlay).map((f) => ({ x: f.x, y: f.y }));
     const localCandidate =
       frame.localPlayerIndex !== undefined ? frame.fighters[frame.localPlayerIndex] : undefined;
-    const localLivingFighter =
-      localCandidate && !localCandidate.eliminated ? localCandidate : undefined;
     // Matches camera.ts's own fSpanX padding exactly, so the framing
     // floor's aspect-ratio step (framing.ts) trims to the same effective
     // width computeRawCamera will end up using -- see
@@ -1036,7 +1035,7 @@ export class Renderer {
         // (camera.ts) has to give up on framing everyone -- undefined while
         // spectating or once this client is eliminated, which makes the
         // floor centre on the living centroid instead.
-        localLivingFighter ? { x: localLivingFighter.x, y: localLivingFighter.y } : null,
+        this.localFollow.target(localCandidate),
       );
     // Dev/QA hook: the camera is computed here and nowhere else, and it is
     // the one piece of framing state that cannot be inferred from the
@@ -1102,7 +1101,8 @@ export class Renderer {
       }
     }
     for (const elim of frame.eliminationEffects ?? []) {
-      const screen = worldToScreen(elim.worldX, elim.worldY, cam, vw, vh);
+      const raw = worldToScreen(elim.worldX, elim.worldY, cam, vw, vh);
+      const screen = clampToViewport(raw.x, raw.y, vw, vh);
       this.effects.spawnElimination(screen.x, screen.y, shakeAttenuationFor(elim.worldX, elim.worldY));
     }
     for (const boom of frame.explosionEffects ?? []) {
@@ -1127,7 +1127,7 @@ export class Renderer {
       this.effects.update(dtMs);
       for (let i = 0; i < frame.fighters.length; i++) {
         const f = frame.fighters[i] as RenderFighterState;
-        if (f.eliminated) this.effects.resetTrail(i);
+        if (!isInPlay(f)) this.effects.resetTrail(i);
         else this.effects.syncTrailPos(i, f.x, f.y);
       }
       return;
@@ -1158,7 +1158,7 @@ export class Renderer {
     for (let i = 0; i < frame.fighters.length; i++) {
       const f = frame.fighters[i] as RenderFighterState;
       const sprite = this.sprites[i] as FighterSprite;
-      if (f.eliminated) {
+      if (!isInPlay(f)) {
         sprite.root.visible = false;
         this.effects.resetTrail(i);
         continue;
@@ -1171,9 +1171,11 @@ export class Renderer {
       sprite.root.scale.set(cam.scale); // silhouette is drawn in world units
       this.effects.trailFighter(i, f.x, f.y, f.hitstun > 0, dtMs, trailView);
       const char = frame.characters[i] as CharacterData | undefined;
+      const localLabel = frame.localPlayerLabels?.[i];
       const isLocalPlayer = frame.localPlayerIndex === i;
       if (isLocalPlayer) this.localFighterOnScreen = { x: screen.x, y: screen.y - (BODY_HEIGHT / 2) * cam.scale };
-      if (isLocalPlayer) this.drawSpotlight(now, screen.x, screen.y, cam.scale);
+      const isLocalBadge = localLabel !== undefined || isLocalPlayer;
+      if (isLocalBadge) this.drawSpotlight(now, screen.x, screen.y, cam.scale);
       // Intro emphasis: dim everyone except the local fighter for the
       // first INTRO_EMPHASIS_MS after announceLocalPlayer() was called,
       // easing back to full opacity. See the field doc above.
@@ -1204,7 +1206,8 @@ export class Renderer {
       const headY = screen.y - clampHeadOffsetPx(FighterSprite.HEAD_TOP_OFFSET_WORLD * cam.scale);
       badgeCandidates.push({
         slot: i,
-        isLocalPlayer,
+        isLocalPlayer: isLocalBadge,
+        localLabel,
         headX: screen.x,
         headY: Math.min(headY, silhouetteTop - BADGE_HEAD_GAP_PX),
         // Presentation only: percent already lives on the RenderFighterState
@@ -1226,8 +1229,8 @@ export class Renderer {
         bottom: screen.y,
       });
     }
-    if (localLivingFighter && localLivingFighter.state !== FighterStateId.DEAD) {
-      this.playerTrail.update(localLivingFighter.x, localLivingFighter.y + BODY_HEIGHT / 2, dtMs, cam, vw, vh);
+    if (localCandidate && isInPlay(localCandidate)) {
+      this.playerTrail.update(localCandidate.x, localCandidate.y + BODY_HEIGHT / 2, dtMs, cam, vw, vh);
     } else {
       this.playerTrail.clear();
     }

@@ -2,7 +2,7 @@
 // distinct from the body-attached reach of the roster's zoners.
 import { Graphics } from 'pixi.js';
 import { PALETTE } from './palette.ts';
-import type { Pose } from './fighter-pose.ts';
+import { aerialTip, limbBasis, limbQuad, type Pose } from './fighter-pose.ts';
 
 const HALF_W = 6;
 const HEIGHT = 29;
@@ -33,23 +33,26 @@ export function drawLancerSilhouette(g: Graphics, tint: number, facing: 1 | -1, 
   const rootX = facing * HALF_W * 0.65;
   const rootY = waistY;
   const reach = 25 + pose.limbExtend * 10;
-  const tipX = rootX + facing * Math.cos(pose.limbAngle) * reach;
-  const tipY = rootY + Math.sin(pose.limbAngle) * reach * 0.3;
-  const shaftEndX = tipX - facing * 7;
-  const shaftEndY = tipY - Math.sin(pose.limbAngle) * 2;
-  g.moveTo(rootX, rootY - 1.3);
-  g.lineTo(shaftEndX, shaftEndY - 1.3);
-  g.lineTo(shaftEndX, shaftEndY + 1.3);
-  g.lineTo(rootX, rootY + 1.3);
-  g.closePath();
+  const vy = pose.limbVerticalScale ?? 0.3;
+  const [tipX, tipY] = aerialTip(
+    pose,
+    rootX,
+    rootY,
+    rootX + facing * Math.cos(pose.limbAngle) * reach,
+    rootY + Math.sin(pose.limbAngle) * reach * vy,
+  );
+  const { ux, uy, px, py } = limbBasis(rootX, rootY, tipX, tipY);
+  const shaftEndX = tipX - ux * 7;
+  const shaftEndY = tipY - uy * 7;
+  g.poly(limbQuad(rootX, rootY, shaftEndX, shaftEndY, 1.3));
   g.fill({ color: tint });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.3 });
 
   g.poly([
     tipX, tipY,
-    tipX - facing * 8, tipY - 4,
-    tipX - facing * 5, tipY,
-    tipX - facing * 8, tipY + 4,
+    tipX - ux * 8 - px * 4, tipY - uy * 8 - py * 4,
+    tipX - ux * 5, tipY - uy * 5,
+    tipX - ux * 8 + px * 4, tipY - uy * 8 + py * 4,
   ]);
   g.fill({ color: tint });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });

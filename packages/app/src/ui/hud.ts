@@ -128,6 +128,9 @@ export class Hud {
     names?: readonly string[],
     timedBrawl?: HudTimedBrawlInfo,
     matchInfo?: HudMatchInfo,
+    // Optional per-slot tag labels for local multi-player matches (e.g.
+    // `{ 0: 'P1', 1: 'P2' }`). Omitted online so the local player keeps 'YOU'.
+    localLabels?: Readonly<Record<number, string>>,
   ): void {
     const winCondition = matchInfo?.winCondition ?? (timedBrawl ? 'timedKO' : 'battleRoyale');
     setText(this.clockLine, timedBrawl?.clockText ?? matchInfo?.clockText ?? '');
@@ -135,7 +138,7 @@ export class Hud {
     this.clockLine.classList.toggle('elapsed', !timedBrawl);
     const survivors = snapshots.filter((s, i) => !(extras?.[i]?.eliminated ?? s.eliminated)).length;
     setText(this.survivorsLine, survivorsLineText(survivors, snapshots.length, Boolean(timedBrawl)));
-    this.standings.update(snapshots, extras, localIndex, names, winCondition);
+    this.standings.update(snapshots, extras, localIndex, names, winCondition, localLabels);
     this.updateObjective(winCondition, localIndex < 0);
     this.updateOwnBlock(snapshots, extras, localIndex, winCondition, matchInfo?.clockText ?? '');
     this.updateFeed(snapshots, extras, names);

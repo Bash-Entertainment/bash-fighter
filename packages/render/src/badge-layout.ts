@@ -10,6 +10,9 @@ import { BADGE_NAME_FONT_SIZE, DANGER_PERCENT, LOCAL_BADGE_STYLE, percentStyle, 
 export interface BadgeCandidate {
   slot: number;
   isLocalPlayer: boolean;
+  /** Optional explicit label for a local fighter (e.g. `'P1'` / `'P2'` in
+   * a two-player local match); falls back to `LOCAL_BADGE_LABEL` (`'YOU'`). */
+  localLabel?: string;
   headX: number;
   /** Just above the drawn silhouette, so a label never starts on its owner. */
   headY: number;
@@ -92,8 +95,9 @@ export interface BadgeContext {
  * leader, then everyone else by distance. With no local player (a spectator)
  * the leader comes first. */
 export function badgePriority(candidates: readonly BadgeCandidate[], { crownSlot, shown }: BadgeContext): BadgeCandidate[] {
-  const local = candidates.find((c) => c.isLocalPlayer);
-  const others = candidates.filter((c) => c !== local);
+  const locals = candidates.filter((c) => c.isLocalPlayer);
+  const local = locals[0];
+  const others = candidates.filter((c) => !c.isLocalPlayer);
   if (local) {
     const distance = (c: BadgeCandidate): number =>
       Math.hypot(c.headX - local.headX, c.headY - local.headY) - (shown.has(c.slot) ? SHOWN_DISTANCE_BONUS_PX : 0);
@@ -102,7 +106,7 @@ export function badgePriority(candidates: readonly BadgeCandidate[], { crownSlot
   const crownIndex = others.findIndex((c) => c.slot === crownSlot);
   const crownTurn = local ? NEAREST_PROTECTED : 0;
   if (crownIndex > crownTurn) others.splice(crownTurn, 0, ...others.splice(crownIndex, 1));
-  return local ? [local, ...others] : others;
+  return [...locals, ...others];
 }
 
 /** Decides which fighters get a label this frame and where. A label sits
@@ -138,8 +142,8 @@ export function computeBadgePlacements(
 
   badgePriority(candidates, context).forEach((c, rank) => {
     if (c.isLocalPlayer) {
-      place(c, LOCAL_BADGE_LABEL, LOCAL_BADGE_STYLE, null, NO_NUDGE);
-      const { box } = placements[0] as BadgePlacement;
+      place(c, c.localLabel ?? LOCAL_BADGE_LABEL, LOCAL_BADGE_STYLE, null, LOCAL_NUDGES);
+      const { box } = placements[placements.length - 1] as BadgePlacement;
       taken.push({ ...box, top: box.top - LOCAL_POINTER_CLEARANCE_PX, bottom: box.top });
       return;
     }
@@ -179,6 +183,14 @@ const NUDGES: readonly Nudge[] = [
   { aside: 20, up: 24 },
 ];
 const NO_NUDGE = NUDGES.slice(0, 1);
+/** Two players on one screen: P2 steps aside from P1, else above P1's pointer
+ * or below P1's label, so both are always drawn. */
+const LOCAL_NUDGES: readonly Nudge[] = [
+  { aside: 0, up: 0 },
+  { aside: 36, up: 0 },
+  { aside: 0, up: 72 },
+  { aside: 0, up: -28 },
+];
 /** Height kept free above the local player's YOU, so no other fighter's
  * percent stacks on the pointer and reads as yours. */
 const LOCAL_POINTER_CLEARANCE_PX = 48;

@@ -3,7 +3,7 @@
 // hidden from sight only, so a screen reader still gets the whole table.
 import { fixed as fx, crownHolderOf, type FighterSnapshot } from '@bash-fighter/sim';
 import { PALETTE } from '@bash-fighter/render';
-import { battleRoyaleRank, chipDisplayName, hudFocusSlots, hudFocusTop, standingDetailText, standingValue } from './hud-text.ts';
+import { battleRoyaleRank, chipDisplayName, hudCardTag, hudFocusSlots, hudFocusTop, standingDetailText, standingValue } from './hud-text.ts';
 import { standingsFromScores } from '../timed-brawl.ts';
 import type { HudFighterExtra } from './hud.ts';
 
@@ -42,6 +42,7 @@ export class HudStandings {
     localIndex: number,
     names: readonly string[] | undefined,
     winCondition: WinCondition,
+    localLabels?: Readonly<Record<number, string>>,
   ): void {
     const fighters = snapshots.map((s, i) => ({
       eliminated: extras?.[i]?.eliminated ?? s.eliminated,
@@ -67,16 +68,16 @@ export class HudStandings {
     ranked.forEach(({ slot, place }, i) => {
       const row = this.rows[i] as Row;
       const f = fighters[slot] as (typeof fighters)[number];
-      const isYou = slot === localIndex;
-      row.root.classList.toggle('visually-hidden', !shown.has(slot));
-      row.root.classList.toggle('is-you', isYou);
+      const ownTag = hudCardTag(slot, localIndex, localLabels);
+      row.root.classList.toggle('visually-hidden', !shown.has(slot) && !ownTag);
+      row.root.classList.toggle('is-you', ownTag !== '');
       row.root.classList.toggle('eliminated', f.eliminated);
       row.crown.classList.toggle('hidden', slot !== crownSlot);
       row.swatch.style.backgroundColor = PLAYER_HEX[slot % PLAYER_HEX.length] as string;
       const name = names?.[slot];
       const value = standingValue(winCondition, f);
       setText(row.rank, place === null || !anyKo ? '' : String(place));
-      setText(row.name, isYou ? 'YOU' : name ? chipDisplayName(name) : `#${slot + 1}`);
+      setText(row.name, ownTag ? ownTag : name ? chipDisplayName(name) : `#${slot + 1}`);
       setText(row.value, value.text);
       setText(row.unit, value.unit);
       setText(row.detail, standingDetailText(slot, f, slot === crownSlot, timed));

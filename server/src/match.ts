@@ -76,6 +76,11 @@ function botDifficultyFromEnv(): BotDifficultyValue {
 export const TICK_HZ = 60;
 export const TICK_MS = 1000 / TICK_HZ;
 export const SNAPSHOT_EVERY_N_TICKS = Math.round(TICK_HZ / SNAPSHOT_HZ);
+/** How many consecutive sim ticks a playing match keeps running with zero
+ *  connected watchers before being declared abandoned (15s at 60Hz), so a
+ *  lone player reloading or briefly losing connection can reconnect without
+ *  losing their fight or score. Overridable for tests. */
+export const ABANDONED_GRACE_TICKS = Number(process.env.MATCH_ABANDONED_GRACE_TICKS ?? 15 * TICK_HZ);
 
 export interface Seat {
   slot: number;
@@ -239,6 +244,9 @@ export function seedFromMatchId(matchId: string): number {
 export class Match {
   readonly id: string;
   readonly capacity: number;
+  /** Bots fill the lobby up to this many seats. Lower than capacity in a
+   *  newcomer's private lobby, where every seat is open to friends. */
+  botFillSeats: number;
   readonly minimum: number;
   phase: MatchPhase = 'lobby';
   /** Why the match ended. 'abandoned_by_humans' means every human left,
@@ -438,6 +446,9 @@ export class Match {
    *  after elimination) stays alive (2026-09-09, see wiki 'Match
    *  Duration Contradiction: The Spire Firing Squad'). */
   private watcherCount = -1;
+  /** Consecutive sim ticks elapsed with watcherCount === 0. Reset whenever
+   *  watcherCount > 0 so each disconnect gets a full grace window. */
+  private emptyWatcherTicks = 0;
   /** Absolute upper bound on match ticks regardless of watcherCount, so a
    *  stuck client, a bot stalemate, or a bug that never lets
    *  sim.isMatchOver() return true can't tie up a Match/CPU slot forever
@@ -454,12 +465,16 @@ export class Match {
   constructor(id: string, capacity: number, minimum: number, events: MatchEvents) {
     this.id = id;
     this.capacity = capacity;
+    this.botFillSeats = capacity;
     this.minimum = minimum;
     this.events = events;
   }
 
+  /** Number of active (connected human or bot) seats in this match.
+   *  Disconnected seats are excluded so players who left a waiting room
+   *  don't inflate lobby player counts or trigger premature auto-starts. */
   get filledSlots(): number {
-    return this.seats.length;
+    return this.seats.filter((s) => s.connected || s.isBot).length;
   }
 
   addSeat(
@@ -470,17 +485,15 @@ export class Match {
     rookieMatchesPlayed: number | null = null,
   ): Seat {
     const slot = this.seats.length;
-    // De-duplicate against every name already in this match (human or
-    // bot -- a human called "Rex" showing up alongside a bot already
-    // named "Rex" is just as confusing as two humans colliding) so two
-    // fighters are never indistinguishable by name alone in the HUD, the
-    // win screen, or the elimination log. Empty names (no name chosen)
-    // are left alone -- see dedupeName's own comment.
-    // A human who leaves the name field empty used to show as a bare slot
-    // number ("1") while every bot beside them had a name, so a first-time
-    // player looked like the one anonymous fighter on screen (2026-09-23).
+    // De-duplicate against every active name already in this match (connected
+    // humans or bots -- excluding disconnected waiting-room seats so rejoining a
+    // private lobby in a fresh tab doesn't turn "Ana" into "Ana (2)"). Empty
+    // names are replaced with "Fighter N".
     const chosenName = !isBot && name === '' ? `Fighter ${slot + 1}` : name;
-    const dedupedName = dedupeName(chosenName, this.seats.map((s) => s.name));
+    const takenNames = this.seats
+      .filter((s) => this.phase !== 'lobby' || s.connected || s.isBot)
+      .map((s) => s.name);
+    const dedupedName = dedupeName(chosenName, takenNames);
     const seat: Seat = {
       slot,
       name: dedupedName,
@@ -565,7 +578,17 @@ export class Match {
     if (!seat || seat.connected || seat.resumeToken === null) return false;
     seat.connected = true;
     seat.disconnectedAt = null;
+    seat.inputs.clear();
+    // If a bot took over this seat while its player was absent, hand
+    // control right back to the human now that they've returned.
+    this.bots.delete(slot);
     this.clearGraceTimer(slot);
+    if (this.phase === 'lobby') {
+      const otherNames = this.seats
+        .filter((s) => s.slot !== slot && (s.connected || s.isBot))
+        .map((s) => s.name);
+      seat.name = dedupeName(seat.name, otherNames);
+    }
     return true;
   }
 
@@ -625,6 +648,7 @@ export class Match {
     seat.inputs.clear();
     seat.disconnectedAt = Date.now();
     this.clearGraceTimer(slot);
+    if (this.phase === 'lobby') this.events.onLobbyUpdate?.();
     if (seat.isBot || seat.eliminated || seat.resumeToken === null || this.phase === 'ended') return;
     const timer = setTimeout(() => this.releaseSeat(slot, true), RECONNECT_GRACE_MS);
     // Never keep the process alive just for this timer (tests spawn many
@@ -634,10 +658,39 @@ export class Match {
     this.graceTimers.set(slot, timer);
   }
 
+  /** Closes an unstarted lobby when every connected player has left before
+   *  the start countdown or bot-fill timer completed. */
+  closeEmptyLobby(): void {
+    if (this.phase !== 'lobby') return;
+    // Release disconnected human seats before leaving 'lobby' so pending
+    // sessionEnd records flush with endReason: 'disconnected' and don't leak.
+    for (const seat of this.seats) {
+      if (!seat.isBot && !seat.connected) {
+        this.releaseSeat(seat.slot, true);
+      }
+    }
+    this.phase = 'ended';
+    this.ended = true;
+    this.endedAt = Date.now();
+    this.stop();
+    for (const seat of this.seats) {
+      seat.resumeToken = null;
+    }
+  }
+
   /** Starts the fixed tick loop. Idempotent. */
   start(): void {
     if (this.phase !== 'lobby') return;
     this.phase = 'playing';
+    // Ensure disconnected waiting-room seats whose names were reused by a
+    // newer joiner don't produce duplicate names when matchStart locks them.
+    const takenNames = this.seats.filter((s) => s.connected || s.isBot).map((s) => s.name);
+    for (const seat of this.seats) {
+      if (!seat.connected && !seat.isBot) {
+        seat.name = dedupeName(seat.name, takenNames);
+        takenNames.push(seat.name);
+      }
+    }
     this.seed = seedFromMatchId(this.id);
     // Seeded, not wall-clock-rotated: two matches created in the same
     // second must not collide, and a match must be able to replay
@@ -709,7 +762,10 @@ export class Match {
     const humanSlots = new Set(this.seats.filter((s) => !s.isBot).map((s) => s.slot));
     this.bots.clear();
     for (const seat of this.seats) {
-      if (seat.isBot) {
+      // Any seat still disconnected at match start gets a bot controller so it
+      // actively plays instead of standing still; reclaimSeat deletes it if the
+      // player returns mid-match.
+      if (seat.isBot || !seat.connected) {
         this.bots.set(seat.slot, new BotController(seat.slot, difficulty, deriveBotSeed(this.seed, seat.slot), humanSlots));
       }
     }
@@ -936,6 +992,12 @@ export class Match {
     // "Keep spectating" button only means something if the match keeps
     // running while someone is using it (2026-09-09, see wiki 'Match
     // Duration Contradiction: The Spire Firing Squad').
+    if (this.watcherCount === 0) {
+      this.emptyWatcherTicks++;
+    } else {
+      this.emptyWatcherTicks = 0;
+    }
+
     if (!this.ended && this.isAbandoned()) {
       this.ended = true;
       this.phase = 'ended';
@@ -964,15 +1026,19 @@ export class Match {
    *  Match with no transport layer at all. */
   setWatcherCount(count: number): void {
     this.watcherCount = count;
+    if (count > 0) this.emptyWatcherTicks = 0;
   }
 
-  /** A match is abandoned once nobody -- playing or spectating -- is left
-   *  connected to it. When the transport layer has told us a real
-   *  watcher count (watcherCount >= 0), that decides it outright. Only
-   *  when it hasn't (unit tests with no transport layer) do we fall back
-   *  to the older, narrower isAbandonedByHumans() check. */
+  /** A match is abandoned once nobody -- playing or spectating -- has been
+   *  connected for ABANDONED_GRACE_TICKS consecutive sim ticks (15s at
+   *  60Hz). Waiting lets a lone player against bots reload or survive a
+   *  brief drop without losing their match. Only when the transport layer
+   *  has not wired watcherCount (unit tests with no transport layer, -1)
+   *  do we fall back to isAbandonedByHumans(). */
   private isAbandoned(): boolean {
-    if (this.watcherCount >= 0) return this.watcherCount === 0;
+    if (this.watcherCount >= 0) {
+      return this.watcherCount === 0 && this.emptyWatcherTicks >= ABANDONED_GRACE_TICKS;
+    }
     return this.isAbandonedByHumans();
   }
 

@@ -967,12 +967,22 @@ html, body {
   max-width: 70vw;
 }
 
-/* A phone held sideways: both prompts would cover the fighters any lower. */
+/* A phone held sideways: the reminder would cover the fighters any lower. */
 @media (max-height: 500px) {
-  .controls-hint.touch,
-  .controls-hint.touch.urgent {
+  .controls-hint.touch {
     top: 100px;
     bottom: auto;
+  }
+  .controls-hint.touch.urgent {
+    top: auto;
+    bottom: 48px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-width: 19rem;
+    padding: 8px 12px;
+    font-size: 14px;
+    text-align: center;
   }
 }
 
@@ -2012,7 +2022,7 @@ body.end-screen-open #net-mode-line {
   position: absolute;
   left: 0;
   right: 0;
-  top: 22%;
+  top: 32%;
   display: flex;
   justify-content: center;
   pointer-events: none;
@@ -2031,6 +2041,11 @@ body.end-screen-open #net-mode-line {
   max-width: 26rem;
   animation: match-intro-fade 2.6s ease-out forwards;
 }
+
+/* The goal is the line a newcomer must read, so it gets full ink. */
+.match-intro-card.with-goal .match-intro-hint { color: var(--ink); }
+/* The card already says how to win, so the rules line waits for it to go. */
+body:has(.match-intro:not(.hidden) .with-goal) .hud-objective { visibility: hidden; }
 
 .match-intro-who {
   margin: 0;
@@ -2052,6 +2067,17 @@ body.end-screen-open #net-mode-line {
   margin: 6px 0 0;
   font-size: 0.95rem;
   color: var(--ink-dim);
+}
+
+/* A phone held sideways has no free height above the stage: the card goes
+   below it, between the stick and the buttons. */
+@media (max-height: 500px) {
+  .match-intro { top: auto; bottom: 48px; }
+  .match-intro-card { max-width: 19rem; padding: 6px 12px; }
+  .match-intro-who { font-size: 1rem; }
+  .match-intro-hint { margin-top: 2px; font-size: 0.85rem; }
+  /* The attack prompt uses the same spot, so it waits for the card to go. */
+  body:has(.match-intro:not(.hidden)) .controls-hint { visibility: hidden; }
 }
 
 @keyframes match-intro-fade {
@@ -2195,12 +2221,31 @@ body.end-screen-open #net-mode-line {
   pointer-events: none;
   animation: attack-hint-in 0.25s ease-out;
 }
+.item-pickup-caption {
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  white-space: normal;
+  text-align: center;
+  line-height: 1.35;
+}
 .attack-hint.hidden,
 .touch-attack-hint-label.hidden { display: none; }
 .attack-hint.reduced { animation: none; }
 @keyframes attack-hint-in {
   from { opacity: 0; }
   to { opacity: 1; }
+}
+@media (max-width: 700px) {
+  .item-pickup-caption {
+    bottom: calc(232px + env(safe-area-inset-bottom));
+  }
+}
+/* Sideways phones: clear of the damage percentage, like the opening card. */
+@media (max-height: 500px) {
+  .item-pickup-caption {
+    bottom: 48px;
+    max-width: 19rem;
+  }
 }
 .touch-btn.hinted {
   border-color: var(--accent);

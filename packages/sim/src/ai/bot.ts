@@ -19,7 +19,7 @@ import { BUTTON_JUMP, BUTTON_ATTACK, BUTTON_SPECIAL, BUTTON_SHIELD, makeInputFra
 import { MoveId, findMove } from '../moves/types.ts';
 import { ItemTypeId } from '../items/types.ts';
 import type { Sim, FighterSnapshot } from '../sim.ts';
-import { MAX_JUMPS } from '../sim.ts';
+import { MAX_ITEMS, MAX_JUMPS, MOVE_SPEED } from '../sim.ts';
 import { AirRecovery } from './air-recovery.ts';
 
 export const BotDifficulty = {
@@ -114,6 +114,14 @@ interface DifficultyTuning {
   /** Ticks after a hit's stun before a bot over a pit starts back (see
    * air-recovery.ts). */
   recoveryReactionTicks: number;
+  /** Fuse ticks left on its own bomb when this bot notices it is standing
+   * in the blast (#316). Lower is later: walking clear takes about 8 ticks,
+   * more if a hit or a swing is still playing out. */
+  bombAwarenessFuseTicks: number;
+  /** Probability in [0,1000) that the bot never reacts to a given bomb.
+   * Rolled once per bomb, when it would first be noticed: a roll per tick
+   * would add up until every bomb was noticed. */
+  bombIgnoreChancePerMille: number;
 }
 
 const TUNING: Record<BotDifficultyValue, DifficultyTuning> = {
@@ -140,6 +148,8 @@ const TUNING: Record<BotDifficultyValue, DifficultyTuning> = {
     pursuitLeadTicks: 0,
     verticalPursuit: false,
     recoveryReactionTicks: 12, // 200ms
+    bombAwarenessFuseTicks: 30, // 500ms left
+    bombIgnoreChancePerMille: 350,
   },
   [BotDifficulty.MEDIUM]: {
     reactionTicks: 14, // ~230ms
@@ -156,6 +166,8 @@ const TUNING: Record<BotDifficultyValue, DifficultyTuning> = {
     pursuitLeadTicks: 0,
     verticalPursuit: true,
     recoveryReactionTicks: 6,
+    bombAwarenessFuseTicks: 45,
+    bombIgnoreChancePerMille: 120,
   },
   [BotDifficulty.HARD]: {
     reactionTicks: 6, // 100ms
@@ -172,6 +184,8 @@ const TUNING: Record<BotDifficultyValue, DifficultyTuning> = {
     pursuitLeadTicks: 10,
     verticalPursuit: true,
     recoveryReactionTicks: 6,
+    bombAwarenessFuseTicks: 60, // 1s left
+    bombIgnoreChancePerMille: 20,
   },
 };
 
@@ -207,6 +221,9 @@ const ITEM_SEEK_RANGE_X: Fixed = fx.fromFloat(60.0);
  * before the bot treats "stand your ground" as unsafe and prioritises
  * moving inward over anything else — chasing a target or an item. */
 const EDGE_SAFETY_MARGIN: Fixed = fx.fromFloat(18.0);
+/** How far past the edge of a bomb's blast a bot walks before it stops
+ * (#316). More than one tick of walking, so it is never caught on the line. */
+const BOMB_CLEARANCE: Fixed = fx.fromInt(6);
 /** Anti-clumping: fighters within this radius of a candidate target count
  * toward its "crowded" score (see BotController.pickTarget). Squared
  * float units to avoid a sqrt per candidate pair.
@@ -403,6 +420,10 @@ export class BotController {
    * of instantly chaining into the next fight. Zero by default so a
    * bot's very first target pick (no prior target) is unaffected. */
   private retargetCooldownDecisions = 0;
+  /** One bit per item slot: bombs this bot has already rolled for, and the
+   * ones it will not react to (see bombIgnoreChancePerMille). */
+  private bombsRolled = 0;
+  private bombsIgnored = 0;
 
   /**
    * @param seed Deterministic per-bot seed. Callers should derive this from
@@ -444,7 +465,7 @@ export class BotController {
     if (self.eliminated) {
       return makeInputFrame();
     }
-    const chosen = this.chooseInput(sim, self);
+    const chosen = this.avoidBombs(sim, self, this.chooseInput(sim, self));
     const target = this.targetIndex >= 0 ? sim.getFighter(this.targetIndex) : null;
     return this.recovery.apply(self, chosen, target, sim.getArena().platforms);
   }
@@ -482,6 +503,84 @@ export class BotController {
     // whole reaction window would fire it again the moment it ends.
     this.cached = { buttons: decided.buttons & ~BUTTON_SPECIAL, stickX: decided.stickX, stickY: decided.stickY };
     return decided;
+  }
+
+  /** Walks out of the blast of this bot's own armed bomb once the fuse runs
+   * low (#316). Other fighters' bombs are left out on purpose: bots that
+   * dodge those too make a bomb nearly useless against them. Runs every tick
+   * on the frame the bot already chose, so chasing a target never carries it
+   * back in, and before AirRecovery, so pits still win. Of two bombs the
+   * shorter fuse counts; a tie goes to the lower slot. */
+  private avoidBombs(sim: Sim, self: FighterSnapshot, frame: InputFrame): InputFrame {
+    const tuning = TUNING[this.difficulty];
+    let fuse = -1;
+    let bombX: Fixed = 0;
+    let reach: Fixed = 0;
+    for (let slot = 0; slot < MAX_ITEMS; slot++) {
+      const bit = 1 << slot;
+      const slotFuse = sim.getArmedFuse(slot, this.fighterIndex);
+      if (slotFuse < 0) {
+        this.bombsRolled &= ~bit;
+        this.bombsIgnored &= ~bit;
+        continue;
+      }
+      if (slotFuse > tuning.bombAwarenessFuseTicks || (fuse >= 0 && slotFuse >= fuse)) continue;
+      const bomb = sim.getItem(slot);
+      const type = sim.getItemType(bomb.typeId);
+      if (!type) continue;
+      // The blast hits any hurtbox it touches, so the bot's own size counts.
+      const body = sim.getCharacter(this.fighterIndex);
+      const reachX = fx.add(fx.div(fx.add(type.hitWidth, body.hurtboxWidth), fx.fromInt(2)), BOMB_CLEARANCE);
+      const reachY = fx.add(fx.div(fx.add(type.hitHeight, body.hurtboxHeight), fx.fromInt(2)), BOMB_CLEARANCE);
+      if (fx.abs(fx.sub(self.posX, bomb.posX)) >= fx.add(reachX, MOVE_SPEED)) continue;
+      if (fx.abs(fx.sub(self.posY, bomb.posY)) >= reachY) continue;
+      if ((this.bombsRolled & bit) === 0) {
+        this.bombsRolled |= bit;
+        if (this.rollPerMille() < tuning.bombIgnoreChancePerMille) this.bombsIgnored |= bit;
+      }
+      if ((this.bombsIgnored & bit) !== 0) continue;
+      fuse = slotFuse;
+      bombX = bomb.posX;
+      reach = reachX;
+    }
+    if (fuse < 0) return frame;
+
+    const platforms = sim.getArena().platforms;
+    const unsafe = this.unsafeDirection(self, sim.getCurrentBlastRect(), platforms);
+    const ledge = this.ledgeDirection(self, platforms);
+    // The stage boundary kills outright, so getting back inside comes first.
+    if (unsafe !== 0 && ledge === 0) return frame;
+
+    const offset = fx.sub(self.posX, bombX);
+    if (fx.abs(offset) >= reach) {
+      // Already clear: wait here rather than step back in.
+      return fx.mul(frame.stickX, offset) < 0 ? { buttons: frame.buttons, stickX: 0, stickY: frame.stickY } : frame;
+    }
+    let away = offset === 0 ? signOf(self.facing) : signOf(offset);
+    if (self.grounded && !this.hasRoomBeyond(self, bombX, reach, away, platforms)) {
+      // A drop is in the way. Go past the bomb if the fuse allows it.
+      const past = fx.add(reach, fx.abs(offset));
+      if (MOVE_SPEED * fuse > past && this.hasRoomBeyond(self, bombX, reach, fx.neg(away), platforms)) away = fx.neg(away);
+    }
+    // Same ledge check as every other walk: wait at the edge, never step off.
+    return { buttons: 0, stickX: ledge !== 0 && ledge !== away ? 0 : away, stickY: 0 };
+  }
+
+  /** Whether the ground under the bot reaches past the blast on side `dir`
+   * before ledgeDirection would turn it back. */
+  private hasRoomBeyond(
+    self: FighterSnapshot,
+    bombX: Fixed,
+    reach: Fixed,
+    dir: Fixed,
+    platforms: readonly { minX: Fixed; maxX: Fixed; y: Fixed; kind?: string }[],
+  ): boolean {
+    const clearX = dir > 0 ? fx.add(bombX, reach) : fx.sub(bombX, reach);
+    for (const p of platforms) {
+      if (p.y !== self.posY || self.posX < p.minX || self.posX > p.maxX) continue;
+      if (clearX >= fx.add(p.minX, EDGE_SAFETY_MARGIN) && clearX <= fx.sub(p.maxX, EDGE_SAFETY_MARGIN)) return true;
+    }
+    return false;
   }
 
   /** Between full decisions: keep the cached movement stick, but

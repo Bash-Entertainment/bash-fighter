@@ -1,13 +1,11 @@
-// A reminder of the controls, shown at the start of a match to a player
-// who has not yet touched the controls. It stays up until they actually
-// do something (with a hard cap so it never becomes furniture) and the
-// "you have seen this" flag is only written once real input happened --
-// about a third of seats press nothing at all, and those are exactly the
-// people who should still get the hint next time.
+// A reminder of the controls, shown at the start of a match to a player who
+// has not attacked yet. It stays up until they press something or the match
+// ends for them (the match flows call dispose()). The "you have seen this"
+// flag is only written once they attack, so someone who presses nothing gets
+// the hint again next time.
 const STORAGE_KEY = 'bash-fighter:seen-controls-hint';
 /** Fired by NetMatch the first tick the local seat presses attack. */
 export const LOCAL_ATTACK_EVENT = 'bash-fighter:local-attack';
-const MAX_VISIBLE_MS = 20000;
 // Real sessions load the game, watch a match for ten or fifteen seconds and
 // leave without ever pressing anything. The quiet strip at the bottom is easy
 // to read past, so if nothing has been pressed by this point it gets louder.
@@ -15,10 +13,10 @@ const URGENT_AFTER_MS = 5000;
 const LINGER_AFTER_INPUT_MS = 1200;
 const FADE_MS = 600;
 
-const KEYBOARD_TEXT = 'A/D move · Space jump · F attack · G special · Shift shield';
+const KEYBOARD_TEXT = 'A/D move · Space jump · F attack · G special · E shield';
 const TOUCH_TEXT = 'Drag the stick to move · tap Jump and Attack';
-const KEYBOARD_URGENT = 'You are in the match: A/D to move, Space to jump, F to attack';
-const TOUCH_URGENT = 'You are in the match: drag the stick to move, tap Attack';
+const KEYBOARD_URGENT = 'You are in the match. A/D to move, Space to jump, F to attack';
+const TOUCH_URGENT = 'You are in the match. Drag the stick to move, tap Attack';
 // Real newcomers moved around for 25-30s and never pressed attack once: the
 // hint used to vanish on the first key of any kind, taking "F attack" with
 // it. Moving now swaps it for the one thing still missing; only an actual
@@ -31,10 +29,15 @@ export class ControlsHint {
   private readonly el: HTMLDivElement;
   private timers: ReturnType<typeof setTimeout>[] = [];
   private listening = false;
+  private disposed = false;
   private touch = false;
   private moved = false;
   private readonly onInput = (): void => this.noteMovement();
   private readonly onAttack = (): void => this.acknowledge();
+
+  get isVisible(): boolean {
+    return !this.el.classList.contains('hidden');
+  }
 
   constructor(parent: HTMLElement) {
     this.el = document.createElement('div');
@@ -65,6 +68,7 @@ export class ControlsHint {
   }
 
   private show(): void {
+    this.disposed = false;
     this.clearTimers();
     this.moved = false;
     this.el.classList.remove('hidden', 'fading', 'urgent');
@@ -75,12 +79,11 @@ export class ControlsHint {
       window.addEventListener(LOCAL_ATTACK_EVENT, this.onAttack);
     }
     this.timers.push(setTimeout(() => this.escalate(), URGENT_AFTER_MS));
-    this.timers.push(setTimeout(() => this.fade(), MAX_VISIBLE_MS));
   }
 
   /** Nothing pressed yet: say so plainly instead of listing keys quietly. */
   private escalate(): void {
-    if (this.el.classList.contains('hidden')) return;
+    if (this.disposed || this.el.classList.contains('hidden')) return;
     this.el.classList.add('urgent');
     this.el.textContent = this.touch ? TOUCH_URGENT : KEYBOARD_URGENT;
   }
@@ -88,7 +91,7 @@ export class ControlsHint {
   /** Any key or touch that was not an attack: they found movement, so point
    * at attack instead of repeating the whole list. */
   private noteMovement(): void {
-    if (this.moved) return;
+    if (this.disposed || this.moved) return;
     this.moved = true;
     this.clearTimers();
     this.el.classList.remove('fading', 'hidden');
@@ -99,6 +102,7 @@ export class ControlsHint {
 
   /** The player attacked: remember that, then get out of the way. */
   private acknowledge(): void {
+    if (this.disposed) return;
     try {
       localStorage.setItem(STORAGE_KEY, '1');
     } catch {
@@ -111,8 +115,12 @@ export class ControlsHint {
   }
 
   private fade(): void {
+    if (this.disposed) return;
     this.el.classList.add('fading');
-    this.timers.push(setTimeout(() => this.el.classList.add('hidden'), FADE_MS));
+    this.timers.push(setTimeout(() => {
+      if (this.disposed) return;
+      this.el.classList.add('hidden');
+    }, FADE_MS));
   }
 
   private stopListening(): void {
@@ -129,8 +137,10 @@ export class ControlsHint {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.stopListening();
     this.clearTimers();
+    this.el.classList.remove('fading', 'urgent');
     this.el.classList.add('hidden');
   }
 }

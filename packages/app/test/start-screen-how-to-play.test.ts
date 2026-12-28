@@ -27,7 +27,7 @@ test('the key-chip row sits on the first screen, beside Play, not below the fold
 });
 
 test('the key-chip row names all five controls that matter', () => {
-  for (const key of ['A/D', 'Space', 'F', 'G', 'Shift']) {
+  for (const key of ['A/D', 'Space', 'F', 'G', 'E']) {
     assert.match(startScreenSrc, new RegExp(`<b>${key}</b>`), `missing control key ${key}`);
   }
 });

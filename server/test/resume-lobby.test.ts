@@ -175,3 +175,36 @@ test('resuming a disconnected seat in a started match still sends matchStart and
     match.stop();
   }
 });
+
+test('disconnected lobby seat is excluded from filledSlots, controlled by a bot at start, and reclaimed on mid-match resume (#360)', () => {
+  const h = setupHarness();
+  const joinBob = h.manager.joinLobby('Bob');
+  const joinAlice = h.manager.joinLobby('Alice');
+  const match = joinBob.match;
+  try {
+    assert.equal(match.filledSlots, 2);
+    match.markDisconnected(joinAlice.slot);
+    assert.equal(match.filledSlots, 1, 'disconnected waiting-room seat must not count toward filledSlots');
+
+    const aliceToken = match.seats[joinAlice.slot]!.resumeToken!;
+    h.manager.startNow(match);
+    match.stop();
+
+    const bots = (match as unknown as { bots: Map<number, unknown> }).bots;
+    assert.equal(bots.has(joinAlice.slot), true, 'disconnected seat must be bot-controlled when match starts');
+
+    const sim = match.sim!;
+    const startX = sim.getFighter(joinAlice.slot).posX;
+    for (let i = 0; i < 240; i++) {
+      (match as unknown as { tickOnce(): void }).tickOnce();
+    }
+    const endX = sim.getFighter(joinAlice.slot).posX;
+    assert.notEqual(endX, startX, 'bot-controlled seat must move rather than standing still');
+
+    const resumedAlice = makeConn('conn-alice-late');
+    handleResume(h.deps, resumedAlice, aliceToken);
+    assert.equal(bots.has(joinAlice.slot), false, 'reclaiming the seat must return control to the human');
+  } finally {
+    match.stop();
+  }
+});

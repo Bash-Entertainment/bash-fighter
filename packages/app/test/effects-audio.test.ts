@@ -177,21 +177,26 @@ test('block event plays playHit once as a shield hit', () => {
   });
 });
 
-test('eliminated event plays playElimination once and emits eliminationEffect when snapshot exists', () => {
+test('eliminated event plays playElimination once and emits eliminationEffect at pre-limbo position', () => {
   const { cues, audio } = createFakeAudio();
   const bridge = new EffectsAudioBridge(audio);
   bridge.setContext([], 0);
 
-  const fighters = [baseFighter({ posX: fx.fromFloat(12), posY: fx.fromFloat(-8) }), baseFighter()];
-  const res = bridge.consume([{ type: 'eliminated', fighterIndex: 0 }], fighters);
+  // Even after current snapshot moves the fighter to LIMBO_Y, the burst
+  // must stay at the event's pre-KO world coordinates (#341).
+  const fighters = [
+    baseFighter({ posX: fx.fromFloat(0), posY: fx.fromFloat(-5000), eliminated: true }),
+    baseFighter({ posX: fx.fromFloat(0), posY: fx.fromFloat(-5000) }),
+  ];
+  const res = bridge.consume([{ type: 'eliminated', fighterIndex: 0, worldX: 12, worldY: -8 }], fighters);
 
   assert.deepEqual(cues, [{ name: 'playElimination', args: [true] }]);
   assert.deepEqual(res.eliminationEffects, [{ worldX: 12, worldY: -8 }]);
 
   cues.length = 0;
-  const resOther = bridge.consume([{ type: 'eliminated', fighterIndex: 1 }], fighters);
+  const resOther = bridge.consume([{ type: 'eliminated', fighterIndex: 1, worldX: -55, worldY: 20 }], fighters);
   assert.deepEqual(cues, [{ name: 'playElimination', args: [false] }]);
-  assert.equal(resOther.eliminationEffects.length, 1);
+  assert.deepEqual(resOther.eliminationEffects, [{ worldX: -55, worldY: 20 }]);
 });
 
 test('knockout event plays playKnockout only for the local fighter', () => {
@@ -218,8 +223,8 @@ test('itemPickup, itemUse, jump, finalTwo, and victory each play their cue once'
   bridge.setContext([], 0);
 
   const events: EffectEvent[] = [
-    { type: 'itemPickup', fighterIndex: 0 },
-    { type: 'itemPickup', fighterIndex: 2 },
+    { type: 'itemPickup', fighterIndex: 0, slot: 0, itemTypeId: 0 },
+    { type: 'itemPickup', fighterIndex: 2, slot: 1, itemTypeId: 1 },
     { type: 'itemUse', slot: 0, fighterIndex: 0, worldX: 10, worldY: 20 },
     { type: 'itemUse', slot: 1, fighterIndex: 2, worldX: -30, worldY: 5 },
     { type: 'jump', fighterIndex: 0 },

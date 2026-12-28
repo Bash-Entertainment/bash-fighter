@@ -13,6 +13,7 @@ import { MatchIntro } from './ui/match-intro.ts';
 import { MatchOverlay } from './ui/match-overlay.ts';
 import { ControlsHint } from './ui/controls-hint.ts';
 import { AttackHint } from './ui/attack-hint.ts';
+import { ItemPickupCaption } from './item-pickup-caption.ts';
 import { MoveReferencePanel } from './ui/move-reference-panel.ts';
 import { SettingsPanel, codeLabel } from './ui/settings-panel.ts';
 import { shouldShowLeavePrompt } from './leave-prompt.ts';
@@ -143,6 +144,11 @@ const preferences = new PlayerPreferences();
 const attackHint = new AttackHint(appRoot, touchCapable ? touchControls : null, () =>
   codeLabel(preferences.bindings.p1.attack),
 );
+const itemPickupCaption = new ItemPickupCaption(appRoot, {
+  attackLabel: () => codeLabel(preferences.bindings.p1.attack),
+  isTouchActive: () => touchCapable,
+  isBlocked: () => matchIntro.isVisible || controlsHint.isVisible || attackHint.isVisible || eliminationRatingPanel.isVisible,
+});
 
 const settingsPanel = new SettingsPanel(
   appRoot,
@@ -216,6 +222,7 @@ const matchContext = {
   inMatchButtons,
   touchControls,
   controlsHint,
+  itemPickupCaption,
   isTouchActive: () => touchCapable,
   preferences,
   rendererFailure,

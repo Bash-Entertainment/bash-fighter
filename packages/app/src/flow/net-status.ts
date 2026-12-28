@@ -12,6 +12,11 @@ const STATE_LABEL: Record<ConnectionState, string> = {
   outdated: 'Out of date',
 };
 
+/** The detail NetMatch sends when a dropped connection is back. The player
+ * waited for it, so it shows briefly even though the match goes on. */
+const RECONNECTED = 'reconnected';
+const RECONNECTED_VISIBLE_MS = 3000;
+
 /** True while the connection has nothing to tell the player. A spectator who
  * asked for a seat and did not get one still sees why. */
 export function isQuietState(state: ConnectionState, hasNotice: boolean): boolean {
@@ -23,6 +28,7 @@ export function isQuietState(state: ConnectionState, hasNotice: boolean): boolea
 export class NetStatus {
   private readonly statusLine: HTMLDivElement;
   private readonly netModeLine: HTMLDivElement;
+  private confirmTimer: number | undefined;
 
   constructor(parent: HTMLElement) {
     this.statusLine = document.createElement('div');
@@ -47,7 +53,16 @@ export class NetStatus {
    * must be told even in a state that is otherwise quiet. */
   set(state: ConnectionState, detail?: string, notice?: string): void {
     const extra = notice ?? detail;
-    this.statusLine.classList.toggle('hidden', isQuietState(state, Boolean(notice)));
+    window.clearTimeout(this.confirmTimer);
+    const quiet = isQuietState(state, Boolean(notice));
+    if (quiet && detail === RECONNECTED) {
+      this.confirmTimer = window.setTimeout(() => this.statusLine.classList.add('hidden'), RECONNECTED_VISIBLE_MS);
+      this.statusLine.classList.remove('hidden');
+      this.statusLine.textContent = 'Reconnected';
+      this.statusLine.dataset.state = state;
+      return;
+    }
+    this.statusLine.classList.toggle('hidden', quiet);
     this.statusLine.textContent = extra ? `${STATE_LABEL[state].replace('…', '')}: ${extra}` : STATE_LABEL[state];
     this.statusLine.dataset.state = state;
   }
