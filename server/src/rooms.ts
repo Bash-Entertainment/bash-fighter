@@ -445,7 +445,7 @@ export class RoomManager {
       const slot = match.seats.length;
       const rng = seedRng((matchSeed ^ (slot * 0x9e3779b9)) >>> 0);
       const draw = nextBounded(rng, ALL_CHARACTERS.length);
-      const characterId = ALL_CHARACTERS[draw.value].id;
+      const characterId = ALL_CHARACTERS[draw.value]!.id;
       match.addSeat(botName(botIndex), true, characterId);
       botIndex++;
     }

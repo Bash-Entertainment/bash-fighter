@@ -344,7 +344,7 @@ export class Match {
   /** Win condition of the currently-running (or most recently run) sim,
    * for the [matchEnd] production log (2026-09-11, Timed Brawl). null
    * before start() has ever run. */
-  get winCondition(): string | null {
+  get winCondition(): WinCondition | null {
     return this.sim?.getMatchSettings().winCondition ?? null;
   }
 
@@ -863,8 +863,8 @@ export class Match {
       const pct = snap.percent;
       // A real hit landed this tick iff the sim moved LAST_HIT_TICK (#238).
       const hitThisTick = snap.lastHitTick !== this.lastSeenHitTick[seat.slot];
-      this.lastSeenHitTick[seat.slot] = snap.lastHitTick;
-      if (pct > this.lastPercent[seat.slot]) {
+      this.lastSeenHitTick[seat.slot] = snap.lastHitTick!;
+      if (pct > this.lastPercent[seat.slot]!) {
         this.lastDamageTick[seat.slot] = this.tick;
         // Credit whoever the sim says last hit this fighter for the %
         // gain this tick (see FighterSnapshot.lastAttacker), but only on a
@@ -885,7 +885,7 @@ export class Match {
         const attackerSeat = hitThisTick && attackerSlot >= 0 ? this.seats[attackerSlot] : undefined;
         if (attackerSeat) {
           attackerSeat.hitsLanded++;
-          attackerSeat.damageDealt += pct - this.lastPercent[seat.slot];
+          attackerSeat.damageDealt += pct - this.lastPercent[seat.slot]!;
         }
       }
       this.lastPercent[seat.slot] = pct;
@@ -897,7 +897,7 @@ export class Match {
       // eliminates, and timedKO enables respawns so ELIMINATED is never set
       // there either -- gating on winCondition === 'stocks' anyway keeps
       // this from ever firing outside the one mode it means something for.
-      if (this.winCondition === 'stocks' && !snap.eliminated && snap.deathCount > this.lastDeathCount[seat.slot]) {
+      if (this.winCondition === 'stocks' && !snap.eliminated && snap.deathCount > this.lastDeathCount[seat.slot]!) {
         const ev = sim.eliminationEvents.find((e) => e.fighterIndex === seat.slot);
         const cause = ev ? ev.cause : 'unknown';
         const attacker = ev ? ev.attacker : -1;
@@ -1079,10 +1079,10 @@ export class Match {
       durationSec,
       finalTick: this.tick,
       arenaId: this.arenaId,
-      winCondition: this.winCondition,
+      winCondition: this.winCondition!,
       totalSeats: this.seats.length,
       humanSeats: humanSlots.length,
-      humanSlotsEliminated: humanSlots.filter((slot) => this.seats[slot].eliminated).length,
+      humanSlotsEliminated: humanSlots.filter((slot) => this.seats[slot]!.eliminated).length,
       remainingAlive: this.seats.filter((s) => !s.eliminated).length,
       totalKOs: koCounts.reduce((sum, n) => sum + n, 0),
       maxKoCount: koCounts.length ? Math.max(...koCounts) : 0,

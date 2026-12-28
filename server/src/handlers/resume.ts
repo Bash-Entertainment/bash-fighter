@@ -133,7 +133,7 @@ export function handleResume(deps: HandlerDeps, conn: ClientConn, token: string)
     clientId: conn.id,
     slot,
     matchId: match.id,
-    resumeToken: seat.resumeToken,
+    resumeToken: seat!.resumeToken,
     resumed: true,
     ...(match.joinCode ? { joinCode: match.joinCode } : {}),
   });
