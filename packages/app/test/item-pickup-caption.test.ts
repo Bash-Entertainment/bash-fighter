@@ -52,12 +52,22 @@ function setup(blocked = false, touch = false) {
   };
 }
 
-test('item pickup caption uses the current keyboard binding and persists each kind once', () => {
+test('item pickup caption uses the current keyboard binding and persists each kind once after full duration', (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
   const t = setup();
   try {
     t.caption.pickup(0, 2, ItemTypeId.THROWN, 0);
     assert.equal(t.el.textContent, 'Brick: press F to throw it');
+    assert.deepEqual(JSON.parse(t.values.get(ITEM_PICKUP_CAPTION_STORAGE_KEY) ?? '[]'), []);
+
+    ctx.mock.timers.tick(999);
+    assert.equal(t.el.classList.values.has('hidden'), false);
+    assert.deepEqual(JSON.parse(t.values.get(ITEM_PICKUP_CAPTION_STORAGE_KEY) ?? '[]'), []);
+
+    ctx.mock.timers.tick(1);
+    assert.equal(t.el.classList.values.has('hidden'), true);
     assert.deepEqual(JSON.parse(t.values.get(ITEM_PICKUP_CAPTION_STORAGE_KEY) ?? '[]'), ['brick']);
+
     t.caption.release(0, 2);
     t.caption.pickup(0, 3, ItemTypeId.THROWN, 0);
     assert.equal(t.el.classList.values.has('hidden'), true);
@@ -114,26 +124,63 @@ test('item pickup caption hides early when the active item leaves the holder', (
   } finally { t.caption.clear(); t.restore(); }
 });
 
-test('item pickup caption hides if a blocking hint appears while it is visible', () => {
+test('item pickup caption hides if a blocking hint appears while it is visible and shows again on next pickup', (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
   const t = setup();
   try {
     t.caption.pickup(0, 9, ItemTypeId.BOMB, 0);
     assert.equal(t.el.classList.values.has('hidden'), false);
+    ctx.mock.timers.tick(500);
     t.block(true);
     t.caption.update();
+    assert.equal(t.el.classList.values.has('hidden'), true);
+    assert.deepEqual(JSON.parse(t.values.get(ITEM_PICKUP_CAPTION_STORAGE_KEY) ?? '[]'), []);
+
+    // Even once the original timer window would have elapsed, cutting it short leaves it unseen.
+    ctx.mock.timers.tick(1000);
+    t.block(false);
+    t.caption.release(0, 9);
+    t.caption.pickup(0, 10, ItemTypeId.BOMB, 0);
+    assert.equal(t.el.classList.values.has('hidden'), false);
+    assert.equal(t.el.textContent, 'Bomb: press F to drop it, then get away');
+
+    // Completing the full duration marks it seen and suppresses future pickups.
+    ctx.mock.timers.tick(1000);
+    assert.equal(t.el.classList.values.has('hidden'), true);
+    assert.deepEqual(JSON.parse(t.values.get(ITEM_PICKUP_CAPTION_STORAGE_KEY) ?? '[]'), ['bomb']);
+    t.caption.release(0, 10);
+    t.caption.pickup(0, 11, ItemTypeId.BOMB, 0);
     assert.equal(t.el.classList.values.has('hidden'), true);
   } finally { t.caption.clear(); t.restore(); }
 });
 
-test('item pickup caption keeps in-memory first-seen state when storage writes fail', () => {
+test('item pickup caption released early shows again on next pickup', (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
+  const t = setup();
+  try {
+    t.caption.pickup(0, 1, ItemTypeId.BAT, 0);
+    assert.equal(t.el.classList.values.has('hidden'), false);
+    ctx.mock.timers.tick(300);
+    t.caption.release(0, 1);
+    assert.equal(t.el.classList.values.has('hidden'), true);
+    assert.deepEqual(JSON.parse(t.values.get(ITEM_PICKUP_CAPTION_STORAGE_KEY) ?? '[]'), []);
+
+    t.caption.pickup(0, 2, ItemTypeId.BAT, 0);
+    assert.equal(t.el.classList.values.has('hidden'), false);
+  } finally { t.caption.clear(); t.restore(); }
+});
+
+test('item pickup caption keeps in-memory first-seen state when storage writes fail', (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] });
   const t = setup();
   const broken = { getItem: () => null, setItem: () => { throw new Error('blocked'); } };
   const elements: FakeElement[] = [];
   const original = new ItemPickupCaption({ appendChild: (item: FakeElement) => { elements.push(item); } } as unknown as HTMLElement, {
-    attackLabel: () => 'F', isTouchActive: () => false, isBlocked: () => false, storage: broken,
+    attackLabel: () => 'F', isTouchActive: () => false, isBlocked: () => false, storage: broken, durationMs: 1000,
   });
   try {
     original.pickup(0, 1, ItemTypeId.HEAL, 0);
+    ctx.mock.timers.tick(1000);
     original.release(0, 1);
     original.pickup(0, 2, ItemTypeId.HEAL, 0);
     assert.equal(elements[0]?.classList.values.has('hidden'), true);
