@@ -450,6 +450,52 @@ export class EffectsLayer {
     this.addShake(0.8, 1, shakeAttenuation);
   }
 
+  /** A falling rock hitting a surface (#370): a small dust/debris ring and
+   * pebbles at the impact spot, scaled to the rock's half-width in screen px. */
+  spawnHazardImpact(x: number, y: number, halfWidthPx: number): void {
+    const half = Math.max(4, halfWidthPx);
+    const ring = new Graphics();
+    ring.ellipse(0, 0, half, half * 0.35);
+    ring.stroke({ color: PALETTE.hazardFill, width: 2 });
+    if (!isReducedMotion()) {
+      ring.ellipse(0, 0, half * 0.65, half * 0.22);
+      ring.fill({ color: PALETTE.hazardOutline, alpha: 0.45 });
+    }
+    ring.position.set(x, y);
+    if (this.pops.length >= MAX_POPS) {
+      const oldest = this.pops.shift();
+      oldest?.g.destroy();
+    }
+    this.popLayer.addChild(ring);
+    this.pops.push({ g: ring, ageMs: 0, lifeMs: 180, baseScale: 1, grow: isReducedMotion() ? 0 : 0.4 });
+
+    if (isReducedMotion()) return;
+    const count = 5;
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length >= MAX_SPARK_PARTICLES) {
+        const oldest = this.particles.shift();
+        oldest?.g.destroy();
+      }
+      const g = new Graphics();
+      const size = 1.5 + (i % 2);
+      g.circle(0, 0, size);
+      g.fill({ color: i % 2 === 0 ? PALETTE.hazardFill : PALETTE.hazardOutline });
+      g.position.set(x, y);
+      this.particleLayer.addChild(g);
+      // Fan upward (-PI .. 0 in screen coords where -y is up).
+      const angle = -Math.PI * (0.15 + (i / (count - 1)) * 0.7);
+      const speed = Math.max(1.2, half * 0.22);
+      this.particles.push({
+        g,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        ageMs: 0,
+        lifeMs: 180,
+        size,
+      });
+    }
+  }
+
   /** Quadrature-ish combine so simultaneous hits (common with 20
    * fighters) approach a cap instead of summing linearly into nausea.
    * `distanceAttenuation` (0..1) is decided by the caller from how far

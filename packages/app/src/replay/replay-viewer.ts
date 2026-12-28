@@ -18,18 +18,22 @@ import {
   fixed as fx,
   MAX_ITEMS,
   MAX_HAZARDS,
+  type HazardSnapshot,
   type InputFrame,
   type CharacterData,
   type ArenaData,
 } from '@bash-fighter/sim';
+import { BASH_FIGHTER_HAZARD_HALF_WIDTH } from '@bash-fighter/content';
 import {
   Renderer,
   arenaDataToStageBounds,
   type RenderFighterState,
   type RenderItemState,
   type RenderHazardState,
+  type PendingHazardImpactEffect,
   type RenderFrame,
 } from '@bash-fighter/render';
+import { detectHazardEvents } from '../effects-events.ts';
 
 // Item HELD/ARMED state ids mirror packages/sim/src/sim.ts's private
 // ItemState enum -- same duplication match.ts already carries (see the
@@ -52,6 +56,7 @@ interface ReplayTickFrame {
   fighters: RenderFighterState[];
   items: RenderItemState[];
   hazards: RenderHazardState[];
+  hazardImpactEffects: PendingHazardImpactEffect[];
   tick: number;
   liveArenaBounds: { minX: number; maxX: number; minY: number; maxY: number };
 }
@@ -62,6 +67,8 @@ interface ReplayTickFrame {
 function precomputeFrames(fixture: ReplayFixture): { frames: ReplayTickFrame[]; characters: CharacterData[] } {
   const sim = new Sim(fixture.seed, fixture.characters.length, fixture.characters, fixture.arena, fixture.settings);
   const frames: ReplayTickFrame[] = [];
+  let prevHazards: HazardSnapshot[] = [];
+  for (let i = 0; i < MAX_HAZARDS; i++) prevHazards.push(sim.getHazard(i));
   for (const inputs of fixture.buildInputStream()) {
     sim.advance(inputs);
 
@@ -113,21 +120,28 @@ function precomputeFrames(fixture: ReplayFixture): { frames: ReplayTickFrame[]; 
       });
     }
 
+    const currHazards: HazardSnapshot[] = [];
     const hazards: RenderHazardState[] = [];
     for (let i = 0; i < MAX_HAZARDS; i++) {
       const hz = sim.getHazard(i);
+      currHazards.push(hz);
       hazards.push(
         hz.active
-          ? { active: true, x: fx.toFloat(hz.posX), y: fx.toFloat(hz.posY), halfWidth: 11 }
-          : { active: false, x: 0, y: 0, halfWidth: 11 },
+          ? { active: true, x: fx.toFloat(hz.posX), y: fx.toFloat(hz.posY), halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH }
+          : { active: false, x: 0, y: 0, halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH },
       );
     }
+    const hazardImpactEffects: PendingHazardImpactEffect[] = detectHazardEvents(prevHazards, currHazards, MAX_HAZARDS)
+      .filter((e): e is Extract<typeof e, { type: 'hazardImpact' }> => e.type === 'hazardImpact')
+      .map((e) => ({ worldX: e.worldX, worldY: e.worldY, halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH }));
+    prevHazards = currHazards;
 
     const rect = sim.getCurrentBlastRect();
     frames.push({
       fighters,
       items,
       hazards,
+      hazardImpactEffects,
       tick: sim.getTick(),
       liveArenaBounds: {
         minX: fx.toFloat(rect.minX),
@@ -248,6 +262,7 @@ export class ReplayViewer {
       characters: this.characters,
       items: f.items,
       hazards: f.hazards,
+      hazardImpactEffects: f.hazardImpactEffects,
       tick: f.tick,
       hash: '',
       liveArenaBounds: f.liveArenaBounds,

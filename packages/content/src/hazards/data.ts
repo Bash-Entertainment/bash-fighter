@@ -9,11 +9,15 @@ export const BASH_FIGHTER_HAZARD: HazardConfig = {
   spawnIntervalMaxTicks: 360, // 6s at the start of the match
   spawnIntervalMinTicks: 60, // 1s once the ring is fully closed
   fallAccel: fx.fromFloat(-0.6),
-  boxWidth: fx.fromFloat(2.4),
-  boxHeight: fx.fromFloat(2.4),
+  boxWidth: fx.fromInt(12),
+  boxHeight: fx.fromInt(12),
   damage: fx.fromInt(10),
   baseKnockback: fx.fromFloat(6.0),
   knockbackGrowth: fx.fromFloat(0.55),
   angleIdx: 256,
   maxLifetimeTicks: 600,
 };
+
+/** World-unit half-width of the falling rock, shared with renderers so the
+ * drawn rock and ground marker always match the sim's hitbox width. */
+export const BASH_FIGHTER_HAZARD_HALF_WIDTH = fx.toFloat(BASH_FIGHTER_HAZARD.boxWidth) / 2;
