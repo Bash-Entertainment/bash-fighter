@@ -14,27 +14,37 @@ import { setReducedMotion } from '@bash-fighter/render';
 // they get motion sickness from UI animation shouldn't have to also
 // find and flip an in-game toggle before their first match.
 const REDUCED_MOTION_KEY = 'bash-fighter-reduced-motion';
-function loadReducedMotionPref(): boolean {
+const CONTROLLER_VIBRATION_KEY = 'bash-fighter-controller-vibration';
+const PHONE_VIBRATION_KEY = 'bash-fighter-phone-vibration';
+
+function readStoredBoolPref(key: string): boolean | null {
   try {
-    const stored = localStorage.getItem(REDUCED_MOTION_KEY);
+    const stored = localStorage.getItem(key);
     if (stored === 'true') return true;
     if (stored === 'false') return false;
   } catch {
     // Storage blocked (strict cookie settings or embedded webviews):
-    // fall back to the OS-level query instead of failing the page boot.
+    // fall back cleanly instead of failing the page boot.
   }
-  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  return null;
 }
 
-const CONTROLLER_VIBRATION_KEY = 'bash-fighter-controller-vibration';
-function loadControllerVibrationPref(): boolean {
+function loadBoolPref(key: string, defaultValue: boolean): boolean {
+  return readStoredBoolPref(key) ?? defaultValue;
+}
+
+function saveBoolPref(key: string, value: boolean): void {
   try {
-    const stored = localStorage.getItem(CONTROLLER_VIBRATION_KEY);
-    if (stored === 'false') return false;
+    localStorage.setItem(key, String(value));
   } catch {
-    // Storage blocked: fall back to default (enabled).
+    // Storage blocked: keep the in-memory value for this session.
   }
-  return true;
+}
+
+function loadReducedMotionPref(): boolean {
+  const stored = readStoredBoolPref(REDUCED_MOTION_KEY);
+  if (stored !== null) return stored;
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 }
 
 /** Anything with per-slot key bindings: a local Match's or a NetMatch's input. */
@@ -53,6 +63,7 @@ export class PlayerPreferences {
   readonly bindings: { p1: KeyBinding; p2: KeyBinding };
   private reducedMotionPref: boolean;
   private controllerVibrationPref: boolean;
+  private phoneVibrationPref: boolean;
 
   constructor() {
     const persisted = loadPersistedBindings();
@@ -61,7 +72,8 @@ export class PlayerPreferences {
       p2: persisted ? persisted.p2 : DEFAULT_P2_BINDING,
     };
     this.reducedMotionPref = loadReducedMotionPref();
-    this.controllerVibrationPref = loadControllerVibrationPref();
+    this.controllerVibrationPref = loadBoolPref(CONTROLLER_VIBRATION_KEY, true);
+    this.phoneVibrationPref = loadBoolPref(PHONE_VIBRATION_KEY, true);
     setReducedMotion(this.reducedMotionPref);
   }
 
@@ -73,6 +85,10 @@ export class PlayerPreferences {
     return this.controllerVibrationPref;
   }
 
+  get phoneVibration(): boolean {
+    return this.phoneVibrationPref;
+  }
+
   setBinding(slot: 0 | 1, binding: KeyBinding): void {
     if (slot === 0) this.bindings.p1 = binding;
     else this.bindings.p2 = binding;
@@ -81,21 +97,18 @@ export class PlayerPreferences {
 
   setReducedMotion(reduced: boolean): void {
     this.reducedMotionPref = reduced;
-    try {
-      localStorage.setItem(REDUCED_MOTION_KEY, String(reduced));
-    } catch {
-      // Storage blocked: keep the in-memory value for this session.
-    }
+    saveBoolPref(REDUCED_MOTION_KEY, reduced);
     setReducedMotion(reduced);
   }
 
   setControllerVibration(enabled: boolean): void {
     this.controllerVibrationPref = enabled;
-    try {
-      localStorage.setItem(CONTROLLER_VIBRATION_KEY, String(enabled));
-    } catch {
-      // Storage blocked: keep the in-memory value for this session.
-    }
+    saveBoolPref(CONTROLLER_VIBRATION_KEY, enabled);
+  }
+
+  setPhoneVibration(enabled: boolean): void {
+    this.phoneVibrationPref = enabled;
+    saveBoolPref(PHONE_VIBRATION_KEY, enabled);
   }
 
   applyBindings(input: BindableInput): void {
