@@ -19,6 +19,7 @@ export type EffectEvent =
   | { type: 'block'; fighterIndex: number }
   | { type: 'eliminated'; fighterIndex: number; worldX: number; worldY: number }
   | { type: 'knockout'; fighterIndex: number }
+  | { type: 'itemSpawn'; slot: number; itemTypeId: number }
   | { type: 'itemPickup'; fighterIndex: number; slot: number; itemTypeId: number }
   | { type: 'itemRelease'; fighterIndex: number; slot: number; itemTypeId: number }
   | { type: 'itemUse'; slot: number; fighterIndex: number; worldX: number; worldY: number }
@@ -190,6 +191,7 @@ export function detectItemEvents(
   curr: readonly ItemSnapshot[],
   maxItems: number,
 ): EffectEvent[] {
+  const WORLD = 0;
   const HELD = 1;
   const ARMED = 3;
   const events: EffectEvent[] = [];
@@ -197,6 +199,9 @@ export function detectItemEvents(
     const p = prev[i];
     const c = curr[i];
     if (!p || !c) continue;
+    if (!p.active && c.active && c.state === WORLD) {
+      events.push({ type: 'itemSpawn', slot: i, itemTypeId: c.typeId });
+    }
     if (c.state === HELD && p.state !== HELD && c.holder >= 0) {
       events.push({ type: 'itemPickup', fighterIndex: c.holder, slot: i, itemTypeId: c.typeId });
     }

@@ -166,6 +166,8 @@ export class EffectsAudioBridge {
           this.audio.playKnockout();
           showKoPop();
         }
+      } else if (ev.type === 'itemSpawn') {
+        this.audio.playItemSpawn();
       } else if (ev.type === 'itemPickup') {
         this.audio.playItemPickup(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'itemUse') {
