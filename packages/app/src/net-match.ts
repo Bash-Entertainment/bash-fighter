@@ -225,6 +225,8 @@ export class NetMatch {
   private edgeDangerSounding = false;
   private spectating = false;
   private matchStarted = false;
+  /** True once the server has told us about the lobby our seat is in. */
+  private seatedInLobby = false;
   /** Whether this client actually watched a lobby countdown before play
    *  began. Presentation only: it decides whether the match-start intro
    *  says the fight is already going. */
@@ -655,12 +657,12 @@ export class NetMatch {
       if (ws !== this.ws) return;
       this.loop?.stop();
       if (this.stopped || this.over) return;
-      // Mid-match drop with a resume token in hand: try to get back in
-      // automatically instead of dumping the player to an error screen.
-      // A drop before ever reaching an in-progress match (still in lobby,
-      // or never got a token) has nothing useful to resume -- surface it
-      // as a plain disconnect instead of retrying forever.
-      if (this.resumeToken && this.matchStarted) {
+      // A drop from a seat we hold, in a match or still in its lobby: try to
+      // get back in automatically. Phones close the socket when the player
+      // switches to a chat app to send the invite link, so a lobby drop must
+      // bring them back to the same lobby. Without a seat there is nothing
+      // to resume, so that is a plain disconnect.
+      if (this.canReclaimSeat()) {
         this.scheduleReconnect();
       } else {
         this.events.onStateChange?.('disconnected');
@@ -669,10 +671,14 @@ export class NetMatch {
     ws.addEventListener('error', () => {
       if (ws !== this.ws) return;
       if (this.stopped || this.over) return;
-      if (!this.resumeToken || !this.matchStarted) {
+      if (!this.canReclaimSeat()) {
         this.events.onStateChange?.('error', 'connection error');
       }
     });
+  }
+
+  private canReclaimSeat(): boolean {
+    return this.resumeToken !== null && (this.matchStarted || this.seatedInLobby);
   }
 
   /** Exponential backoff (1s, 2s, 4s, 8s, capped at 10s) up to the
@@ -739,6 +745,7 @@ export class NetMatch {
         }
         break;
       case 'lobby':
+        this.seatedInLobby = !this.spectating;
         this.names = msg.names ?? [];
         if (msg.countdownTicks > 0) this.sawCountdown = true;
         this.events.onLobby?.(msg.players, msg.capacity, msg.countdownTicks, msg.modeName);
