@@ -94,7 +94,7 @@ test('spectate-by-code: lands on the coded lobby without taking a seat, and fall
   try {
     await waitForHealth(PORT, 90000);
 
-    // Host a coded lobby, as "Play with a friend" does: the client
+    // Host a coded lobby, as "Play with friends" does: the client
     // generates the code and sends it in hello.joinCode.
     const code = generateJoinCode();
     const host = await connect(PORT, { joinCode: code });
