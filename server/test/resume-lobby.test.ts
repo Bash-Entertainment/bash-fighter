@@ -208,3 +208,25 @@ test('disconnected lobby seat is excluded from filledSlots, controlled by a bot 
     match.stop();
   }
 });
+
+test('a private lobby host who is away for two minutes keeps their seat; a public one is held for 45 s', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'] });
+  const h = setupHarness();
+  const host = h.manager.joinLobby('Host', undefined, false, undefined, false, 'WXYZ');
+  const stranger = h.manager.joinLobby('Stranger', undefined, false, undefined, false);
+  assert.notEqual(host.match, stranger.match);
+  const hostToken = host.match.seats[host.slot]!.resumeToken!;
+  const strangerToken = stranger.match.seats[stranger.slot]!.resumeToken!;
+  h.manager.joinLobby('Friend', undefined, false, undefined, false, 'WXYZ');
+  try {
+    host.match.markDisconnected(host.slot);
+    stranger.match.markDisconnected(stranger.slot);
+    t.mock.timers.tick(120_000);
+    assert.equal(host.match.phase, 'lobby');
+    assert.equal(host.match.findReclaimableSeat(hostToken)?.slot, host.slot);
+    assert.equal(stranger.match.findReclaimableSeat(strangerToken), undefined);
+  } finally {
+    host.match.stop();
+    stranger.match.stop();
+  }
+});
