@@ -73,7 +73,7 @@ export class WaitingScreen {
           <span class="waiting-share-link" id="waiting-share-link"></span>
           <button type="button" class="btn btn-plain" id="waiting-share-copy">Copy link</button>
         </div>
-        <div class="waiting-explain">Waiting for friends. Bots fill the rest in 60 seconds.</div>
+        <div class="waiting-explain">Bots fill the empty places after 3 minutes, or when you press Start now.</div>
       </div>
       <button type="button" class="waiting-start-btn" id="waiting-start-btn">Start now</button>
       <div class="waiting-hint" id="waiting-hint"></div>
