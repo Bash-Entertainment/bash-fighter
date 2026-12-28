@@ -924,6 +924,10 @@ html, body {
   cursor: pointer;
 }
 
+.settings-volume-slider {
+  accent-color: var(--accent);
+}
+
 
 /* Single flex row anchored top-right that owns every overlay control
    (sound, and the in-match Controls/Moves buttons below) -- see the
@@ -2335,6 +2339,7 @@ body.end-screen-open #net-mode-line {
 }
 .replay-controls input[type='range'] {
   flex: 1;
+  accent-color: var(--accent);
 }
 .replay-tick-label {
   font-variant-numeric: tabular-nums;
