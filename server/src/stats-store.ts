@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MatchSummary } from './match.ts';
-import { computeDerivedPlayMetrics, type SessionEndConnLike } from './session-telemetry.ts';
+import { computeDerivedPlayMetrics, sessionEndReason, type SessionEndConnLike } from './session-telemetry.ts';
 import type { Match } from './match.ts';
 import type { TraceEntry } from './session-trace.ts';
 import { isKnownCharacterId, DEFAULT_CHARACTER_ID } from '@bash-fighter/content/src/index.ts';
@@ -368,11 +368,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
     if (!seat) return;
     const report = conn.lastReport;
     const profile = conn.profile;
-    const endReason: 'eliminated' | 'matchEnded' | 'disconnected' = seat.eliminated
-      ? 'eliminated'
-      : match.phase === 'ended' && match.endCause !== 'abandoned_by_humans'
-        ? 'matchEnded'
-        : 'disconnected';
+    const endReason = sessionEndReason(conn, match);
     const derived = computeDerivedPlayMetrics(conn, match);
     const endedAtMs = conn.leftAtMs ?? now();
     const record: StoredSessionEndRecord = {
