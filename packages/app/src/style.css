@@ -237,12 +237,17 @@ html, body {
 }
 
 .how-to-play-controls b {
-  display: inline-block;
   margin-right: 4px;
+}
+
+.how-to-play-controls b,
+.binding-keys kbd {
+  display: inline-block;
   padding: 2px 6px;
   border: 1px solid rgba(138, 143, 152, 0.5);
   border-radius: 3px;
   color: var(--accent);
+  font-family: inherit;
   font-weight: 700;
 }
 
@@ -530,10 +535,18 @@ html, body {
 .select-card .p2 .name { color: var(--accent-2); }
 
 .bindings {
-  font-family: var(--font-mono);
-  font-size: 12px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 6px 16px;
+  font-size: 13px;
   color: var(--ink-dim);
-  line-height: 1.7;
+}
+
+.binding-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .btn {

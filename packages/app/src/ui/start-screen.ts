@@ -5,6 +5,7 @@
 import { DEFAULT_P1_BINDING, DEFAULT_P2_BINDING, type KeyBinding } from '@bash-fighter/input';
 import { DEFAULT_CHARACTER_ID } from '@bash-fighter/content';
 import { MAX_NAME_LENGTH } from '@bash-fighter/net/src/protocol.ts';
+import { renderBindingRows } from './binding-keycaps.ts';
 import { CharacterSelect } from './character-select.ts';
 import { outboundLinksAllowed } from '../portal.ts';
 
@@ -35,21 +36,11 @@ function savePersistedName(name: string): void {
   }
 }
 
-function bindingLines(b: KeyBinding): string {
-  return [
-    `move  ${b.left}/${b.right}/${b.up}/${b.down}`,
-    `jump  ${b.jump}`,
-    `attack  ${b.attack}`,
-    `special  ${b.special}`,
-    `shield  ${b.shield}`,
-  ].join('\n');
-}
-
 export class StartScreen {
   readonly root: HTMLDivElement;
   private readonly characterSelect: CharacterSelect;
-  private readonly p1BindingsEl: HTMLPreElement;
-  private readonly p2BindingsEl: HTMLPreElement;
+  private readonly p1BindingsEl: HTMLDivElement;
+  private readonly p2BindingsEl: HTMLDivElement;
   private readonly nameInput: HTMLInputElement;
 
   /** Hide the full-bleed attract background when attract mode will not run
@@ -127,11 +118,11 @@ export class StartScreen {
           <div class="select-row">
             <div class="select-card p1">
               <h3>Player 1</h3>
-              <pre class="bindings p1-bindings">${bindingLines(DEFAULT_P1_BINDING)}</pre>
+              <div class="bindings p1-bindings"></div>
             </div>
             <div class="select-card p2">
               <h3>Player 2</h3>
-              <pre class="bindings p2-bindings">${bindingLines(DEFAULT_P2_BINDING)}</pre>
+              <div class="bindings p2-bindings"></div>
             </div>
           </div>
           <button class="btn btn-secondary" id="start-btn">Start local match</button>
@@ -141,8 +132,9 @@ export class StartScreen {
     `;
     parent.appendChild(this.root);
 
-    this.p1BindingsEl = this.root.querySelector('.p1-bindings') as HTMLPreElement;
-    this.p2BindingsEl = this.root.querySelector('.p2-bindings') as HTMLPreElement;
+    this.p1BindingsEl = this.root.querySelector('.p1-bindings') as HTMLDivElement;
+    this.p2BindingsEl = this.root.querySelector('.p2-bindings') as HTMLDivElement;
+    this.updateBindings(DEFAULT_P1_BINDING, DEFAULT_P2_BINDING);
 
     const rosterMount = this.root.querySelector('#roster-mount') as HTMLDivElement;
     this.characterSelect = new CharacterSelect(rosterMount, DEFAULT_CHARACTER_ID, () => {});
@@ -201,8 +193,8 @@ export class StartScreen {
    * the "Play locally" hint text stays in sync with reality instead of
    * always showing the hardcoded defaults after a rebind. */
   updateBindings(p1: KeyBinding, p2: KeyBinding): void {
-    this.p1BindingsEl.textContent = bindingLines(p1);
-    this.p2BindingsEl.textContent = bindingLines(p2);
+    renderBindingRows(this.p1BindingsEl, p1);
+    renderBindingRows(this.p2BindingsEl, p2);
   }
 
   show(): void {
