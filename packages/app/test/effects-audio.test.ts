@@ -89,7 +89,12 @@ test('consume plays nothing and returns empty queues when there are no events', 
   const result = bridge.consume([], [baseFighter(), baseFighter()]);
 
   assert.deepEqual(cues, []);
-  assert.deepEqual(result, { hitEffects: [], eliminationEffects: [], explosionEffects: [] });
+  assert.deepEqual(result, {
+    hitEffects: [],
+    eliminationEffects: [],
+    explosionEffects: [],
+    hazardImpactEffects: [],
+  });
 });
 
 test('hit event plays playHit once with weight, own/landed flags, seed, and emits hitEffect', () => {
