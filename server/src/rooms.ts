@@ -62,8 +62,9 @@ export const BOT_FILL_TARGET = Number(process.env.MATCH_BOT_FILL_TARGET ?? DEFAU
 // the entire point of this feature -- see [[Shareable lobby links]]. The
 // public-lobby countdown-on-minimum behaviour never applies to a coded
 // lobby at all (see joinLobby below); this timer, plus the "Start now"
-// button, are the only ways a coded lobby ever starts on its own.
-export const PRIVATE_BOT_FILL_SECONDS = Number(process.env.MATCH_PRIVATE_BOT_FILL_SECONDS ?? 60);
+// button, are the only ways a coded lobby ever starts on its own. It is long
+// enough to switch to a chat app, send the link and have a friend open it.
+export const PRIVATE_BOT_FILL_SECONDS = Number(process.env.MATCH_PRIVATE_BOT_FILL_SECONDS ?? 180);
 
 interface LobbyTimers {
   countdownTimer: NodeJS.Timeout | null;

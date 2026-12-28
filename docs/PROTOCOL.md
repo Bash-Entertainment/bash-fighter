@@ -107,7 +107,7 @@ necessarily the requested one.
 
 A coded lobby never becomes the public `filling` room and never runs the
 minimum-players countdown; it waits `MATCH_PRIVATE_BOT_FILL_SECONDS`
-(default 60) before bots fill it.
+(default 180) before bots fill it.
 
 `hello.spectate` asks for a seatless connection. The server resolves
 `joinCode` against lobbies and in-progress matches, falls back to the current

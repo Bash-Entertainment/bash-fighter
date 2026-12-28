@@ -268,7 +268,7 @@ export class OnlineMatchFlow {
         title: state === 'error' ? 'Could not reach the match server' : 'Disconnected from the match',
         message: 'The connection dropped and could not be resumed automatically. Your last match is over, but you can jump straight back into a new one.',
         tone: 'danger',
-        actions: [{ label: 'Retry', onClick: () => void this.begin() }],
+        actions: [{ label: 'Retry', onClick: () => void this.begin(false, this.requestedJoinCode, this.requestedSpectate) }],
       });
     } else if (state === 'reconnecting') {
       matchOverlay.show({
