@@ -40,7 +40,7 @@ ${crowd()}
 <li>Copy the link and send it to everyone. Opening it puts them straight into your lobby.</li>
 <li>Watch the player count. Press <b>Start now</b> when everyone is in.</li>
 </ol>
-<p>The match starts by itself after 60 seconds. A friend who opens the link after that waits in the lobby, and you join them there when you press Play again.</p>
+<p>The match starts by itself after 3 minutes, or as soon as someone presses Start now. A friend who opens the link after that waits in the lobby, and you join them there when you press Play again.</p>
 <p>Strangers never land in your match. Only people with the link can get in.</p>
 </section>
 <section id="group">

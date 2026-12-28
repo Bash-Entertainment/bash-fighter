@@ -105,7 +105,7 @@ async function withFakeEnv(run: (NetMatchCtor: typeof import('../src/net-match.t
   }
 }
 
-test('a dropped connection in the waiting room still reports disconnected and error', async () => {
+test('a connection dropped before the lobby arrives reports disconnected and error', async () => {
   await withFakeEnv((NetMatch) => {
     const states: ConnectionState[] = [];
     const match = new NetMatch('ws://localhost:9999', {
@@ -185,6 +185,43 @@ test('a mid-match drop before the match ends still schedules reconnect instead o
 
       ws.emit('close');
       assert.deepEqual(states, ['connecting', 'waiting', 'reconnecting']);
+    } finally {
+      match.stop();
+    }
+  });
+});
+
+test('a drop in a private lobby goes back to that lobby, by seat first and by code once the seat is gone', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await withFakeEnv((NetMatch) => {
+    const states: ConnectionState[] = [];
+    const match = new NetMatch(
+      'ws://localhost:9999',
+      { onStateChange: (s) => states.push(s) },
+      undefined, undefined, undefined, undefined,
+      'ABCD',
+    );
+    const latest = (): FakeWebSocket => FakeWebSocket.instances.at(-1)!;
+    const receive = (msg: object): void => latest().emit('message', { data: JSON.stringify(msg) });
+    const helloSent = (): Record<string, unknown> => {
+      latest().emit('open');
+      return JSON.parse(latest().sent[0]!);
+    };
+
+    try {
+      match.connect('Host');
+      receive({ t: 'welcome', slot: 0, resumed: false, resumeToken: 'tok-host', joinCode: 'ABCD' });
+      receive({ t: 'lobby', players: 1, capacity: 20, minimum: 2, countdownTicks: 9000 });
+
+      latest().emit('close');
+      assert.equal(states.at(-1), 'reconnecting');
+      t.mock.timers.tick(1000);
+      assert.equal(helloSent().resume, 'tok-host');
+
+      receive({ t: 'error', code: 'resume_invalid', message: '' });
+      const fresh = helloSent();
+      assert.equal(fresh.resume, undefined);
+      assert.equal(fresh.joinCode, 'ABCD');
     } finally {
       match.stop();
     }
