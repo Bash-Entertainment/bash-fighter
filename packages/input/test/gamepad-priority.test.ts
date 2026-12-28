@@ -74,7 +74,7 @@ class FakeWindow {
 }
 
 function press(win: FakeWindow, code: string): void {
-  win.fire('keydown', { code, target: { tagName: 'DIV', isContentEditable: false } });
+  win.fire('keydown', { preventDefault() {}, code, target: { tagName: 'DIV', isContentEditable: false } });
 }
 
 test('gamepad priority: neutral pad + held keyboard key -> keyboard frame and keyboard source', () => {

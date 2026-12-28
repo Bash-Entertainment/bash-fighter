@@ -7,7 +7,7 @@
 // see wiki "Gamepad Priority Fix"). Below that, touch still always wins
 // while a control is actively held.
 import { fixed as fx, makeInputFrame, type InputFrame } from '@bash-fighter/sim';
-import { BUTTON_BY_FIELD, BUTTON_FIELDS, DEFAULT_P1_BINDING, DEFAULT_P2_BINDING, type BindingField, type KeyBinding } from './bindings.ts';
+import { BINDING_FIELDS, BUTTON_BY_FIELD, BUTTON_FIELDS, DEFAULT_P1_BINDING, DEFAULT_P2_BINDING, type BindingField, type KeyBinding } from './bindings.ts';
 import { codesForField, MOUSE_ATTACK_CODE, type KeyAliases } from './aliases.ts';
 import { KeyboardSource } from './keyboard.ts';
 import { pollGamepad, listConnectedGamepads, isNeutralFrame } from './gamepad.ts';
@@ -64,7 +64,7 @@ function keyboardFrame(kb: KeyboardSource, binding: KeyBinding, aliases?: KeyAli
 /** Owns the keyboard listener and per-slot config for two local players,
  * and produces one InputFrame per slot per app frame. */
 export class InputManager {
-  private readonly keyboard = new KeyboardSource();
+  private readonly keyboard = new KeyboardSource((code) => this.usesKey(code));
   // Touch is keyed by slot rather than being a single global instance:
   // in principle any local slot could get a touch source, though in
   // practice only slot 0 (the local human on a touch device) ever will.
@@ -92,6 +92,10 @@ export class InputManager {
       this.keyboard.reset();
     }
   };
+
+  private usesKey(code: string): boolean {
+    return this.slots.some((slot) => BINDING_FIELDS.some((field) => codesForField(slot.binding, slot.aliases, field).includes(code)));
+  }
 
   attach(target: Window = window): void {
     this.keyboard.attach(target);
