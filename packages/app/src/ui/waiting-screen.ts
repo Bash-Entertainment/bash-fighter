@@ -59,7 +59,7 @@ export class WaitingScreen {
     // already uses to decide whether to show TouchControls at all.
     const hint = touchCapable
       ? 'Move with the on-screen stick, attack, special and shield with the buttons beside it.'
-      : 'Move with A/D, jump with Space, attack with F, special with G, shield with LShift. Press M any time for the full move list.';
+      : 'Move with A/D, jump with Space, attack with F, special with G, shield with E. Press M any time for the full move list.';
     this.root.innerHTML = `
       <div class="waiting-wordmark">BASH FIGHTER</div>
       <div class="waiting-mode" id="waiting-mode"></div>

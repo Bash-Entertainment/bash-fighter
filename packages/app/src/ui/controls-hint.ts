@@ -13,7 +13,7 @@ const URGENT_AFTER_MS = 5000;
 const LINGER_AFTER_INPUT_MS = 1200;
 const FADE_MS = 600;
 
-const KEYBOARD_TEXT = 'A/D move · Space jump · F attack · G special · Shift shield';
+const KEYBOARD_TEXT = 'A/D move · Space jump · F attack · G special · E shield';
 const TOUCH_TEXT = 'Drag the stick to move · tap Jump and Attack';
 const KEYBOARD_URGENT = 'You are in the match. A/D to move, Space to jump, F to attack';
 const TOUCH_URGENT = 'You are in the match. Drag the stick to move, tap Attack';
