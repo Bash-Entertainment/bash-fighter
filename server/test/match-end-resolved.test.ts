@@ -69,22 +69,24 @@ test('a match abandoned by every human (bot-only) reports resolved=false', () =>
 test('a match with a spectator watching stays alive, and with zero watchers waits ABANDONED_GRACE_TICKS before ending', () => {
   const calls: Array<[number | null, number[], number, boolean]> = [];
   const match = new Match('resolved-test-3', 3, 1, noopEvents((w, lb, t, r) => calls.push([w, lb, t, r])));
-  const a = match.addSeat('human-a', false);
-  match.addSeat('bot-1', true);
-  match.addSeat('bot-2', true);
-
-  a.connected = false;
-  a.resumeToken = null;
-  assert.equal(
-    (match as unknown as { isAbandonedByHumans(): boolean }).isAbandonedByHumans(),
-    true,
-    'sanity check: the old human-seat-only rule would call this abandoned',
-  );
+  // Players who drop after the start stand still. A seat that is empty at the
+  // start gets a bot, and a fight could decide the match before the wait is over.
+  const seats = ['human-a', 'human-b', 'human-c'].map((id) => match.addSeat(id, false));
 
   process.env.MATCH_SHRINK_FULLY_CLOSED_TICK = '600000';
   match.start();
   clearInterval((match as unknown as { timer: NodeJS.Timeout }).timer as NodeJS.Timeout);
   (match as unknown as { timer: null }).timer = null;
+
+  for (const seat of seats) {
+    seat.connected = false;
+    seat.resumeToken = null;
+  }
+  assert.equal(
+    (match as unknown as { isAbandonedByHumans(): boolean }).isAbandonedByHumans(),
+    true,
+    'sanity check: the old human-seat-only rule would call this abandoned',
+  );
 
   match.setWatcherCount(1);
   for (let i = 0; i < ABANDONED_GRACE_TICKS + 10; i++) {

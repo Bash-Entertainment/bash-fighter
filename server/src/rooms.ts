@@ -276,7 +276,7 @@ export class RoomManager {
 
     if (joinCode) {
       const existing = this.coded.get(joinCode);
-      if (existing && existing.phase === 'lobby') {
+      if (existing && existing.phase === 'lobby' && existing.seats.length < existing.capacity) {
         match = existing;
       } else {
         match = this.createMatchFor(requeued, matchesPlayed, this.capacity);
@@ -285,7 +285,7 @@ export class RoomManager {
         freshMatch = true;
       }
     } else {
-      if (!this.filling || this.filling.phase !== 'lobby') {
+      if (!this.filling || this.filling.phase !== 'lobby' || this.filling.seats.length >= this.filling.capacity) {
         match = this.createMatchFor(requeued, matchesPlayed);
         this.filling = match;
         freshMatch = true;
@@ -372,8 +372,12 @@ export class RoomManager {
       if (ticksLeft <= 0) {
         this.clearTimersFor(match.id);
         if (match.phase === 'lobby') {
-          match.start();
-          this.onLobbyLeft(match);
+          if (match.filledSlots === 0) {
+            this.closeEmptyLobby(match);
+          } else {
+            match.start();
+            this.onLobbyLeft(match);
+          }
         }
       }
     }, 200);
@@ -393,6 +397,10 @@ export class RoomManager {
     t.botFillTimer = setTimeout(() => {
       t.botFillTimer = null;
       if (match.phase !== 'lobby') return;
+      if (match.filledSlots === 0) {
+        this.closeEmptyLobby(match);
+        return;
+      }
       this.fillWithBots(match);
       this.clearTimersFor(match.id);
       match.start();
@@ -407,12 +415,19 @@ export class RoomManager {
     }, 1000);
   }
 
+  private closeEmptyLobby(match: Match): void {
+    this.clearTimersFor(match.id);
+    this.onLobbyLeft(match);
+    match.closeEmptyLobby();
+    this.matches.delete(match.id);
+  }
+
   /** Fills every empty seat up to BOT_FILL_TARGET (never below whatever is
    *  already filled, never above capacity) with bots. Shared by the
    *  lone-player grace-period timer and the "start now" request so both
    *  paths pick characters exactly the same deterministic way. */
   private fillWithBots(match: Match): void {
-    const target = Math.max(match.filledSlots, Math.min(match.botFillSeats, Math.max(BOT_FILL_TARGET, match.minimum)));
+    const target = Math.max(match.seats.length, Math.min(match.botFillSeats, Math.max(BOT_FILL_TARGET, match.minimum)));
     // Bots get a character deterministically drawn from the roster, seeded
     // from the match id + slot index (never Math.random), so every client
     // that reconstructs the sim from the same match id picks the same
@@ -421,8 +436,8 @@ export class RoomManager {
     // this only fills in a characterId for the isBot=true seats added here.
     const matchSeed = seedFromMatchId(match.id);
     let botIndex = 0;
-    while (match.filledSlots < target) {
-      const slot = match.filledSlots;
+    while (match.seats.length < target) {
+      const slot = match.seats.length;
       const rng = seedRng((matchSeed ^ (slot * 0x9e3779b9)) >>> 0);
       const draw = nextBounded(rng, ALL_CHARACTERS.length);
       const characterId = ALL_CHARACTERS[draw.value].id;
