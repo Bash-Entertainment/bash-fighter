@@ -2,7 +2,7 @@
 // to the player's own binding; local two-player must stay split P1/P2.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BUTTON_ATTACK, BUTTON_JUMP, BUTTON_SPECIAL, fixed as fx } from '@bash-fighter/sim';
+import { BUTTON_ATTACK, BUTTON_JUMP, BUTTON_SHIELD, BUTTON_SPECIAL, fixed as fx } from '@bash-fighter/sim';
 import { InputManager, ONLINE_ALIASES, DEFAULT_P1_BINDING, cloneBinding } from '../src/index.ts';
 
 class FakeSurface extends EventTarget {}
@@ -47,6 +47,18 @@ test('online: arrows move, ArrowUp jumps, J/Z attack, K/X special', () => {
   key('keyup', 'KeyZ');
   key('keydown', 'KeyX');
   assert.equal(input.poll()[0]!.buttons, BUTTON_SPECIAL);
+});
+
+test('online: E, Shift and L shield, also for someone whose saved shield key is Shift', () => {
+  const { input, key } = setup(true);
+  for (const saved of [DEFAULT_P1_BINDING, { ...DEFAULT_P1_BINDING, shield: 'ShiftLeft' }]) {
+    input.setBinding(0, saved);
+    for (const code of ['KeyE', 'ShiftLeft', 'KeyL']) {
+      key('keydown', code);
+      assert.equal(input.poll()[0]!.buttons, BUTTON_SHIELD, code);
+      key('keyup', code);
+    }
+  }
 });
 
 test('online: left mouse press on the canvas attacks; HUD, touch and other buttons do not', () => {

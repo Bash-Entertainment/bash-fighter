@@ -1,8 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { ALL_ARENAS, ALL_CHARACTERS } from '@bash-fighter/content';
 import { FIGHTER_ADVICE, STAGE_NOTES } from '../src/guide/guide-copy.ts';
+import { renderFriendsPage } from '../src/guide/friends-page.ts';
 import { renderGuidePage, stageMapSvg, stageName } from '../src/guide/guide-page.ts';
+import { PAGES, SITE } from '../src/guide/page-shell.ts';
+import { RIVALS } from '../src/guide/rivals-data.ts';
+import { renderRivalsPage } from '../src/guide/rivals-page.ts';
 import { silhouetteSvg } from '../src/guide/silhouette-svg.ts';
 
 const page = renderGuidePage('');
@@ -33,4 +38,30 @@ test('silhouettes are real shapes with finite coordinates, different for each fi
   const shapes = ALL_CHARACTERS.map(({ character }) => silhouetteSvg(character.name, 0xffffff));
   for (const svg of shapes) assert.doesNotMatch(svg, /NaN|Infinity|undefined/);
   assert.equal(new Set(shapes).size, ALL_CHARACTERS.length);
+});
+
+test('each page names its own address, links to the others and is in the sitemap', () => {
+  const sitemap = readFileSync(new URL('../public/sitemap.xml', import.meta.url), 'utf8');
+  const rendered: Record<string, string> = {
+    '/guide/': page,
+    '/play-with-friends/': renderFriendsPage(''),
+    '/browser-platform-fighters/': renderRivalsPage(''),
+  };
+  for (const [path] of PAGES) {
+    const html = rendered[path];
+    assert.ok(html, `no page for ${path}`);
+    assert.ok(html.includes(`<link rel="canonical" href="${SITE}${path}">`), path);
+    assert.ok(sitemap.includes(`<loc>${SITE}${path}</loc>`), `${path} is missing from sitemap.xml`);
+    for (const [other] of PAGES) if (other !== path) assert.ok(html.includes(`href="${other}"`), `${path} -> ${other}`);
+  }
+});
+
+test('every compared game has a table row that leads to its section and its site', () => {
+  const html = renderRivalsPage('');
+  for (const { name, url } of RIVALS) {
+    const link = html.match(new RegExp(`<a href="#([a-z-]+)">${name.replaceAll('.', '\\.')}</a></th>`));
+    assert.ok(link, `${name} has no table row`);
+    assert.ok(html.includes(`id="${link[1]}"`), `${name} has no section`);
+    assert.ok(html.includes(`href="${url}"`), `${name} has no link`);
+  }
 });
