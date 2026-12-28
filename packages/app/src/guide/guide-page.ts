@@ -23,7 +23,7 @@ const CONTROLS: readonly (readonly [action: string, keys: readonly string[], pad
   ['Jump, twice for a second jump', ['Space'], 'A', 'Jump'],
   ['Attack', ['F'], 'B', 'Attack'],
   ['Special', ['G'], 'X', 'Special'],
-  ['Shield, hold it', ['Shift'], 'Right bumper', 'Shield'],
+  ['Shield, hold it', ['E'], 'Right bumper', 'Shield'],
   ['Drop through a thin platform', ['S', 'Space'], 'Down and A', 'Stick down and Jump'],
 ];
 
@@ -101,7 +101,7 @@ export function renderGuidePage(stylesheet: string): string {
 <section id="controls">
 <h2>Controls</h2>
 ${controlsTable()}
-<p>You can change every key under Controls on the start screen. The arrow keys also move you, and J attacks.</p>
+<p>You can change every key under Controls on the start screen. The arrow keys also move you, J attacks and Shift shields.</p>
 <p>A shield wears down while it takes hits. When it breaks you cannot act for a moment, so let go of it between attacks.</p>
 <p>If you are knocked off the edge, steer back toward the stage and save your second jump for the end.</p>
 </section>

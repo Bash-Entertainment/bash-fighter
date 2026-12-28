@@ -19,7 +19,7 @@ test('the move reference shows one plain shield line with the player binding', a
       assert.equal(row?.querySelector('.move-reference-name')?.textContent, 'Shield');
       assert.equal(
         row?.querySelector('.move-reference-input')?.textContent,
-        'L Shift',
+        'E',
         'shows the default P1 shield binding when nothing is remapped',
       );
       assert.match(

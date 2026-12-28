@@ -26,7 +26,7 @@ export {
   type BindingField,
   type PersistedBindings,
 } from './bindings.ts';
-export { ONLINE_ALIASES, MOUSE_ATTACK_CODE, codesForField, type KeyAliases } from './aliases.ts';
+export { ONLINE_ALIASES, LOCAL_P1_ALIASES, MOUSE_ATTACK_CODE, codesForField, type KeyAliases } from './aliases.ts';
 export { shouldIgnoreKeydown } from './keyboard.ts';
 export { listConnectedGamepads, isNeutralFrame } from './gamepad.ts';
 export { isTouchCapable, prefersTouchUi, TouchSource, type TouchButton } from './touch.ts';
