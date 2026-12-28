@@ -29,7 +29,7 @@ export function tickMetricsSnapshot(): {
 } {
   const n = Math.min(count, RING_SIZE);
   const sorted = Array.from(ring.slice(0, n)).sort((a, b) => a - b);
-  const p99 = n > 0 ? sorted[Math.min(n - 1, Math.floor(n * 0.99))] : 0;
+  const p99 = n > 0 ? sorted[Math.min(n - 1, Math.floor(n * 0.99))]! : 0;
   return {
     sampleCount: count,
     meanMs: n > 0 ? sum / count : 0,

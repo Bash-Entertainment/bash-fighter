@@ -1,7 +1,7 @@
 // Lobby/room manager: assigns connecting clients to a filling match, starts
 // matches, and garbage-collects ended ones. Many independent Match objects;
 // this class never runs a sim itself.
-import { Match, TICK_HZ, seedFromMatchId, type MatchEvents } from './match.ts';
+import { Match, RECONNECT_GRACE_MS, TICK_HZ, seedFromMatchId, type MatchEvents } from './match.ts';
 import { botName } from '@bash-fighter/sim/src/ai/bot.ts';
 import { seedRng, nextBounded } from '@bash-fighter/sim/src/math/prng.ts';
 import { ALL_CHARACTERS } from '@bash-fighter/content/src/characters.ts';
@@ -414,6 +414,10 @@ export class RoomManager {
    *  waiting for friends to click the link is the point. */
   private startBotFillTimer(match: Match, fillSeconds: number): void {
     const t = this.timersFor(match.id);
+    // The host leaves the page to send the link, so their seat must still be
+    // theirs for as long as the lobby waits. A shorter hold gave a returning
+    // host a second seat and left a bot playing under their name.
+    match.lobbyGraceMs = Math.max(RECONNECT_GRACE_MS, fillSeconds * 1000);
     match.noteStartDeadline(Date.now() + Math.max(0, fillSeconds) * 1000);
     t.botFillTimer = setTimeout(() => {
       t.botFillTimer = null;
@@ -461,7 +465,7 @@ export class RoomManager {
       const slot = match.seats.length;
       const rng = seedRng((matchSeed ^ (slot * 0x9e3779b9)) >>> 0);
       const draw = nextBounded(rng, ALL_CHARACTERS.length);
-      const characterId = ALL_CHARACTERS[draw.value].id;
+      const characterId = ALL_CHARACTERS[draw.value]!.id;
       match.addSeat(botName(botIndex), true, characterId);
       botIndex++;
     }

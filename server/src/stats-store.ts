@@ -170,7 +170,12 @@ export interface StoredSessionEndRecord {
   resolutionDowngrades: number | null;
 }
 
-export type StatsRecord = StoredMatchEndRecord | StoredSessionEndRecord;
+export type StatsRecord =
+  | StoredMatchEndRecord
+  | StoredSessionEndRecord
+  | StoredShareRecord
+  | StoredTitleRecord
+  | StoredEndScreenRecord;
 
 /** Appends one JSON line. Never throws -- see module docs. Exported
  *  separately from the recorder so tests can exercise the

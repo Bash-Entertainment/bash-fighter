@@ -17,6 +17,7 @@ import {
   SnapshotStreamEncoder,
   sanitiseName,
   type ServerControlMessage,
+  type ErrorMessage,
   type ClientSessionProfile,
   type SessionReportMessage,
 } from '@bash-fighter/net/src/protocol.ts';
@@ -25,7 +26,7 @@ import { createStatsRecorder } from './stats-store.ts';
 import { RoomManager, DEFAULT_CAPACITY, DEFAULT_MINIMUM } from './rooms.ts';
 import { tickMetricsSnapshot } from './tick-metrics.ts';
 import { modeDisplayName } from './mode-rotation.ts';
-import { SNAPSHOT_EVERY_N_TICKS, type Match } from './match.ts';
+import { SNAPSHOT_EVERY_N_TICKS, type Match, type MatchSummary } from './match.ts';
 import { createFeedbackHandler } from './feedback.ts';
 import { createShareClickHandler, createEndScreenBeaconHandler, createTitleBeaconHandler } from './beacon-handlers.ts';
 import { allowPortalOrigin } from './portal-cors.ts';
@@ -99,7 +100,7 @@ function sendBinary(conn: ClientConn, bytes: Uint8Array): void {
 
 function closeWithError(
   conn: ClientConn,
-  code: 'protocol_mismatch' | 'bad_message' | 'match_full' | 'server_error' | 'resume_invalid' | 'resume_expired' | 'resume_seat_taken',
+  code: ErrorMessage['code'],
   message: string,
 ): void {
   logConn(conn, 'error_close', { code, message });
@@ -283,7 +284,7 @@ function makeEventsFor(matchId: string) {
         if (c) send(c, msg);
       }
     },
-    onMatchSummary(summary) {
+    onMatchSummary(summary: MatchSummary) {
       statsRecorder.recordMatchSummary(summary);
     },
     onMatchEnd(winner: number | null, leaderboard: number[], tick: number, resolved: boolean) {
@@ -607,7 +608,7 @@ function handleText(conn: ClientConn, text: string): void {
         clientId: conn.id,
         slot,
         matchId: match.id,
-        resumeToken: match.seats[slot].resumeToken,
+        resumeToken: match.seats[slot]!.resumeToken,
         resumed: false,
         ...(match.joinCode ? { joinCode: match.joinCode } : {}),
       });
