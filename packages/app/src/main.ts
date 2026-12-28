@@ -162,7 +162,12 @@ const itemPickupCaption = new ItemPickupCaption(appRoot, {
 
 const settingsPanel = new SettingsPanel(
   appRoot,
-  { ...preferences.bindings, reducedMotion: preferences.reducedMotion, volume: audio.volumeLevel },
+  {
+    ...preferences.bindings,
+    reducedMotion: preferences.reducedMotion,
+    controllerVibration: preferences.controllerVibration,
+    volume: audio.volumeLevel,
+  },
   {
     onBindingChange: (slot, binding) => {
       preferences.setBinding(slot, binding);
@@ -175,6 +180,9 @@ const settingsPanel = new SettingsPanel(
     onReducedMotionChange: (reduced) => {
       preferences.setReducedMotion(reduced);
       titleScreen.restartAttractMode();
+    },
+    onControllerVibrationChange: (enabled) => {
+      preferences.setControllerVibration(enabled);
     },
     // Volume slider (repo issue #14): a separate, independently persisted
     // control from mute/unmute -- setting it to 0 sounds identical to

@@ -246,6 +246,16 @@ export class InputManager {
     return this.lastSource[slot] ?? 'keyboard';
   }
 
+  /** Gamepad index currently driving `slot`, or null if another input source
+   *  owns the slot or no pad has claimed `'auto'` yet. */
+  activeGamepadIndexForSlot(slot: number): number | null {
+    if (this.lastSourceForSlot(slot) !== 'gamepad') return null;
+    const cfg = this.slots[slot];
+    if (!cfg || cfg.gamepadIndex === null) return null;
+    if (cfg.gamepadIndex === 'auto') return this.lastAutoGamepad.get(slot) ?? null;
+    return cfg.gamepadIndex;
+  }
+
   private pollAutoGamepad(slot: number): InputFrame | null {
     const lastIdx = this.lastAutoGamepad.get(slot);
     if (lastIdx !== undefined) {

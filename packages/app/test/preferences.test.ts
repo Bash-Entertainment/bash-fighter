@@ -13,6 +13,7 @@ import {
 } from '@bash-fighter/input';
 
 const REDUCED_MOTION_KEY = 'bash-fighter-reduced-motion';
+const CONTROLLER_VIBRATION_KEY = 'bash-fighter-controller-vibration';
 const BINDINGS_KEY = 'bash-fighter:key-bindings';
 
 interface FakeStorage {
@@ -161,5 +162,31 @@ test('saved bindings are loaded instead of the defaults', () => {
     const prefs = new PlayerPreferences();
     assert.deepEqual(prefs.bindings.p1, customP1);
     assert.deepEqual(prefs.bindings.p2, DEFAULT_P2_BINDING);
+  });
+});
+
+test('controllerVibration defaults to true and persists across reloads', () => {
+  const storage = memoryStorage();
+  withBrowser(storage, false, () => {
+    const prefs = new PlayerPreferences();
+    assert.equal(prefs.controllerVibration, true);
+
+    prefs.setControllerVibration(false);
+    assert.equal(prefs.controllerVibration, false);
+    assert.equal(storage.getItem(CONTROLLER_VIBRATION_KEY), 'false');
+  });
+
+  withBrowser(storage, false, () => {
+    const reloaded = new PlayerPreferences();
+    assert.equal(reloaded.controllerVibration, false);
+  });
+});
+
+test('blocked storage falls back to controllerVibration on by default', () => {
+  withBrowser(throwingStorage(), false, () => {
+    const prefs = new PlayerPreferences();
+    assert.equal(prefs.controllerVibration, true);
+    prefs.setControllerVibration(false);
+    assert.equal(prefs.controllerVibration, false);
   });
 });

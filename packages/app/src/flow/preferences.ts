@@ -26,6 +26,17 @@ function loadReducedMotionPref(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 }
 
+const CONTROLLER_VIBRATION_KEY = 'bash-fighter-controller-vibration';
+function loadControllerVibrationPref(): boolean {
+  try {
+    const stored = localStorage.getItem(CONTROLLER_VIBRATION_KEY);
+    if (stored === 'false') return false;
+  } catch {
+    // Storage blocked: fall back to default (enabled).
+  }
+  return true;
+}
+
 /** Anything with per-slot key bindings: a local Match's or a NetMatch's input. */
 interface BindableInput {
   setBinding(slot: number, binding: KeyBinding): void;
@@ -41,6 +52,7 @@ export class PlayerPreferences {
   // that would silently diverge from what the panel shows.
   readonly bindings: { p1: KeyBinding; p2: KeyBinding };
   private reducedMotionPref: boolean;
+  private controllerVibrationPref: boolean;
 
   constructor() {
     const persisted = loadPersistedBindings();
@@ -49,11 +61,16 @@ export class PlayerPreferences {
       p2: persisted ? persisted.p2 : DEFAULT_P2_BINDING,
     };
     this.reducedMotionPref = loadReducedMotionPref();
+    this.controllerVibrationPref = loadControllerVibrationPref();
     setReducedMotion(this.reducedMotionPref);
   }
 
   get reducedMotion(): boolean {
     return this.reducedMotionPref;
+  }
+
+  get controllerVibration(): boolean {
+    return this.controllerVibrationPref;
   }
 
   setBinding(slot: 0 | 1, binding: KeyBinding): void {
@@ -70,6 +87,15 @@ export class PlayerPreferences {
       // Storage blocked: keep the in-memory value for this session.
     }
     setReducedMotion(reduced);
+  }
+
+  setControllerVibration(enabled: boolean): void {
+    this.controllerVibrationPref = enabled;
+    try {
+      localStorage.setItem(CONTROLLER_VIBRATION_KEY, String(enabled));
+    } catch {
+      // Storage blocked: keep the in-memory value for this session.
+    }
   }
 
   applyBindings(input: BindableInput): void {

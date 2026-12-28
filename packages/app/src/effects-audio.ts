@@ -6,8 +6,17 @@ import { fixed as fx, type CharacterData, type FighterSnapshot } from '@bash-fig
 import type { PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect, PendingHazardImpactEffect } from '@bash-fighter/render';
 import { BASH_FIGHTER_HAZARD_HALF_WIDTH } from '@bash-fighter/content';
 import { AudioManager } from '@bash-fighter/audio';
+import type { InputSourceKind } from '@bash-fighter/input';
+import { playControllerRumble, type RumbleGamepad, type RumbleKind } from './controller-rumble.ts';
 import type { EffectEvent } from './effects-events.ts';
 import { showKoPop } from './ui/ko-pop.ts';
+
+export interface EffectsRumbleContext {
+  isEnabled: () => boolean;
+  getInputSource: () => InputSourceKind;
+  getGamepadIndex: () => number | null;
+  getGamepads?: () => ArrayLike<RumbleGamepad | null> | null | undefined;
+}
 
 export class EffectsAudioBridge {
   /** One entry per fighter slot, used only to look up weight for "a hit
@@ -22,9 +31,32 @@ export class EffectsAudioBridge {
   private localFighterIndex = 0;
 
   private readonly audio: AudioManager;
+  private rumble: EffectsRumbleContext | null;
 
-  constructor(audio: AudioManager) {
+  constructor(audio: AudioManager, rumble: EffectsRumbleContext | null = null) {
     this.audio = audio;
+    this.rumble = rumble;
+  }
+
+  /** Configures how this bridge checks controller vibration preference and
+   *  which active gamepad slot to rumble (safe to omit in non-pad contexts). */
+  setRumbleContext(rumble: EffectsRumbleContext | null): void {
+    this.rumble = rumble;
+  }
+
+  private triggerRumble(kind: RumbleKind, strength?: number, strong?: boolean): void {
+    if (!this.rumble) return;
+    playControllerRumble(
+      kind,
+      {
+        enabled: this.rumble.isEnabled(),
+        inputSource: this.rumble.getInputSource(),
+        gamepadIndex: this.rumble.getGamepadIndex(),
+        getGamepads: this.rumble.getGamepads,
+      },
+      strength,
+      strong,
+    );
   }
 
   /** Called once the caller knows its character roster / local slot
@@ -70,6 +102,7 @@ export class EffectsAudioBridge {
         const f = currFighters[ev.fighterIndex];
         if (!f) continue;
         const landed = this.landedByLocal(ev.attackerIndex, ev.fighterIndex);
+        const own = this.isOwn(ev.fighterIndex);
         hitEffects.push({
           fighterIndex: ev.fighterIndex,
           worldX: fx.toFloat(f.posX),
@@ -84,12 +117,14 @@ export class EffectsAudioBridge {
           damage: ev.damage,
           strength: ev.strength,
           weight: this.weightOf(ev.fighterIndex),
-          isOwn: this.isOwn(ev.fighterIndex) || landed,
+          isOwn: own || landed,
           landed,
           // Deterministic per-event seed from data the sim already gives
           // us (fighter index + this tick's damage), never Math.random().
           seed: ev.fighterIndex * 7919 + ev.damage * 1000,
         });
+        if (own) this.triggerRumble('taken', ev.strength, ev.strong);
+        else if (landed) this.triggerRumble('landed', ev.strength, ev.strong);
       } else if (ev.type === 'block') {
         this.audio.playHit({
           damage: 0,
@@ -99,8 +134,10 @@ export class EffectsAudioBridge {
           seed: ev.fighterIndex * 104729,
         });
       } else if (ev.type === 'eliminated') {
+        const own = this.isOwn(ev.fighterIndex);
         eliminationEffects.push({ worldX: ev.worldX, worldY: ev.worldY });
-        this.audio.playElimination(this.isOwn(ev.fighterIndex));
+        this.audio.playElimination(own);
+        if (own) this.triggerRumble('knockout');
       } else if (ev.type === 'knockout') {
         if (this.isOwn(ev.fighterIndex)) {
           this.audio.playKnockout();

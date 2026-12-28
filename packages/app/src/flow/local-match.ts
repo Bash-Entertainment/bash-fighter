@@ -120,6 +120,7 @@ export class LocalMatchFlow {
     }, undefined, audio, LOCAL_HUMAN_SLOT_COUNT, params.arenaOverride, params.settingsOverride);
     session.match = localMatch;
     this.ctx.preferences.applyBindings(localMatch.input);
+    localMatch.setRumbleEnabled?.(() => this.ctx.preferences.controllerVibration ?? true);
     session.adapter = new SimMatchAdapter(localMatch);
     session.spectator = new SpectatorController(session.adapter, LOCAL_SLOT, {
       centerX: (STATIC_ARENA.minX + STATIC_ARENA.maxX) / 2,

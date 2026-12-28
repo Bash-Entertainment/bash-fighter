@@ -265,6 +265,7 @@ export class NetMatch {
 
   readonly audio: AudioManager;
   private readonly effectsBridge: EffectsAudioBridge;
+  private isRumbleEnabled: () => boolean = () => true;
   // Set once per received snapshot (handleBinary), consumed once by the
   // next render() call. This is the ONLY source of hit/elimination
   // effects for online play -- deliberately driven off confirmed server
@@ -430,6 +431,11 @@ export class NetMatch {
     this.renderer = new Renderer(STAGE_BOUNDS);
     this.audio = audio;
     this.effectsBridge = new EffectsAudioBridge(audio);
+    this.effectsBridge.setRumbleContext({
+      isEnabled: () => this.isRumbleEnabled(),
+      getInputSource: () => this.input.lastSourceForSlot(0),
+      getGamepadIndex: () => this.input.activeGamepadIndexForSlot(0),
+    });
     this.qaMode = qaMode;
     this.arenaRequest = arenaRequest;
     this.requeued = requeued;
@@ -437,6 +443,10 @@ export class NetMatch {
     this.joinCodeRequest = joinCodeRequest;
     this.spectateRequest = spectateRequest;
     this.matchIndex = spectateRequest ? 0 : nextMatchIndex();
+  }
+
+  setRumbleEnabled(fn: () => boolean): void {
+    this.isRumbleEnabled = fn;
   }
 
   async init(parent: HTMLElement): Promise<void> {

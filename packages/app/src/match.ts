@@ -113,6 +113,7 @@ export class Match {
   private readonly numFighters: number;
   readonly audio: AudioManager;
   private readonly effectsBridge: EffectsAudioBridge;
+  private isRumbleEnabled: () => boolean = () => true;
   private readonly bots: Map<number, BotController>;
   // Local-play equivalent of NetMatch's server-broadcast names[] (see
   // packages/app/src/net-match.ts and the Player Names 2026-09-11 wiki
@@ -168,6 +169,14 @@ export class Match {
     // Local play: the human is always fighter slot 0 by convention (the
     // rest are bots) -- see InputManager wiring below.
     this.effectsBridge.setContext(characters, 0);
+    // The title-screen demo has no human player, so nothing in it may vibrate.
+    if (humanSlotCount > 0) {
+      this.effectsBridge.setRumbleContext({
+        isEnabled: () => this.isRumbleEnabled(),
+        getInputSource: () => this.input.lastSourceForSlot(0),
+        getGamepadIndex: () => this.input.activeGamepadIndexForSlot(0),
+      });
+    }
     // Local play must build its Sim through the same sanctioned path the
     // server and online clients use (createMatchSim) so it exercises the
     // real item set, hazard config, and arena resolution instead of the
@@ -243,6 +252,10 @@ export class Match {
       clearTimeout(this.renderWatchdogTimer);
       this.renderWatchdogTimer = null;
     }
+  }
+
+  setRumbleEnabled(fn: () => boolean): void {
+    this.isRumbleEnabled = fn;
   }
 
   setDebug(on: boolean): void {

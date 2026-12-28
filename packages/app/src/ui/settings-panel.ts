@@ -66,6 +66,8 @@ export interface SettingsPanelHost {
   onBindingChange: (slot: 0 | 1, binding: KeyBinding) => void;
   /** Called when the reduced-motion toggle changes. */
   onReducedMotionChange: (reduced: boolean) => void;
+  /** Called when the controller vibration toggle changes (#308). */
+  onControllerVibrationChange?: (enabled: boolean) => void;
   /** Called when the volume slider changes, 0..1 (issue #14). */
   onVolumeChange: (volume: number) => void;
 }
@@ -92,21 +94,30 @@ export class SettingsPanel {
   private unboundNotice: string | null = null;
 
   private reducedMotion: boolean;
+  private controllerVibration: boolean;
   private volume: number;
   private readonly host: SettingsPanelHost;
   private readonly reducedMotionCheckbox: HTMLInputElement;
+  private readonly controllerVibrationCheckbox: HTMLInputElement;
   private readonly volumeSlider: HTMLInputElement;
   private readonly volumeValueEl: HTMLSpanElement;
   private readonly noticeEl: HTMLDivElement;
 
   constructor(
     parent: HTMLElement,
-    initial: { p1: KeyBinding; p2: KeyBinding; reducedMotion: boolean; volume: number },
+    initial: {
+      p1: KeyBinding;
+      p2: KeyBinding;
+      reducedMotion: boolean;
+      controllerVibration?: boolean;
+      volume: number;
+    },
     host: SettingsPanelHost,
   ) {
     this.host = host;
     this.bindings = [cloneBinding(initial.p1), cloneBinding(initial.p2)];
     this.reducedMotion = initial.reducedMotion;
+    this.controllerVibration = initial.controllerVibration ?? true;
     setCameraReducedMotion(this.reducedMotion);
     this.volume = Math.max(0, Math.min(1, initial.volume));
     this.root = document.createElement('div');
@@ -128,6 +139,13 @@ export class SettingsPanel {
           <label class="settings-row settings-checkbox-row">
             <span class="settings-row-label">Reduce screen shake</span>
             <input type="checkbox" class="settings-reduced-motion-checkbox" aria-label="Reduce screen shake">
+          </label>
+        </div>
+        <div class="settings-group settings-controller-group">
+          <div class="settings-group-title">Controller</div>
+          <label class="settings-row settings-checkbox-row">
+            <span class="settings-row-label">Controller vibration</span>
+            <input type="checkbox" class="settings-controller-vibration-checkbox" aria-label="Controller vibration">
           </label>
         </div>
         <div class="settings-group settings-audio-group">
@@ -157,6 +175,14 @@ export class SettingsPanel {
       this.reducedMotion = this.reducedMotionCheckbox.checked;
       setCameraReducedMotion(this.reducedMotion);
       this.host.onReducedMotionChange(this.reducedMotion);
+    });
+    this.controllerVibrationCheckbox = this.root.querySelector(
+      '.settings-controller-vibration-checkbox',
+    ) as HTMLInputElement;
+    this.controllerVibrationCheckbox.checked = this.controllerVibration;
+    this.controllerVibrationCheckbox.addEventListener('change', () => {
+      this.controllerVibration = this.controllerVibrationCheckbox.checked;
+      this.host.onControllerVibrationChange?.(this.controllerVibration);
     });
     this.volumeSlider = this.root.querySelector('.settings-volume-slider') as HTMLInputElement;
     this.volumeValueEl = this.root.querySelector('.settings-volume-value') as HTMLSpanElement;
@@ -219,6 +245,10 @@ export class SettingsPanel {
     this.reducedMotionCheckbox.checked = false;
     setCameraReducedMotion(this.reducedMotion);
     this.host.onReducedMotionChange(this.reducedMotion);
+
+    this.controllerVibration = true;
+    this.controllerVibrationCheckbox.checked = true;
+    this.host.onControllerVibrationChange?.(this.controllerVibration);
 
     this.volume = 1;
     this.volumeSlider.value = '100';

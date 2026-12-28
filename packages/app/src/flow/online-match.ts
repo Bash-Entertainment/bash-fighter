@@ -188,6 +188,7 @@ export class OnlineMatchFlow {
     );
     session.netMatch = net;
     this.ctx.preferences.applyBindings(net.input);
+    net.setRumbleEnabled?.(() => this.ctx.preferences.controllerVibration ?? true);
     const ok = await this.ctx.rendererFailure.initWithTimeout(
       net.init(canvasRoot),
       'online match',
