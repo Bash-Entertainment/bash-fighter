@@ -455,6 +455,7 @@ export class NetMatch {
     if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugMatchState = () => this.qaState();
     this.input.attach(window);
     this.input.setAliases(0, ONLINE_ALIASES);
+    this.input.setGamepadIndex(0, 'auto');
     this.detachCanvasMouse = this.input.attachCanvasMouse(parent);
     this.canvasRoot = parent;
     window.addEventListener('keydown', this.unboundKeyHandler);

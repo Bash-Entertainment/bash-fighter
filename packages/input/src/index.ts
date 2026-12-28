@@ -33,8 +33,10 @@ export { isTouchCapable, prefersTouchUi, TouchSource, type TouchButton } from '.
 
 export interface PlayerSlotConfig {
   binding: KeyBinding;
-  /** Gamepad index to prefer for this slot, or null for keyboard-only. */
-  gamepadIndex: number | null;
+  /** Gamepad index to prefer for this slot, `'auto'` to pick whichever
+   * connected pad produces real input (used in online single-seat play),
+   * or null for keyboard-only. */
+  gamepadIndex: number | 'auto' | null;
   /** Extra keys that trigger an action in addition to `binding`. */
   aliases?: KeyAliases;
 }
@@ -74,6 +76,10 @@ export class InputManager {
   // read (not consumed) by the caller after poll(); a plain array, no
   // allocation per tick.
   private readonly lastSource: InputSourceKind[] = [];
+  // Last gamepad index that produced non-neutral input for a slot set
+  // to `'auto'`, so that pad keeps priority until disconnected or another
+  // connected pad takes over (#324).
+  private readonly lastAutoGamepad = new Map<number, number>();
   // Local slots are an array, not a fixed pair: this milestone plays 2
   // local humans, but nothing here assumes exactly 2 — a future local
   // multi-controller session (or a networked FFA where only your own
@@ -145,14 +151,15 @@ export class InputManager {
     };
   }
 
-  setGamepadIndex(slot: number, gamepadIndex: number | null): void {
+  setGamepadIndex(slot: number, gamepadIndex: number | 'auto' | null): void {
     (this.slots[slot] as PlayerSlotConfig).gamepadIndex = gamepadIndex;
+    this.lastAutoGamepad.delete(slot);
   }
 
   /** Which connected gamepads are currently unassigned to any slot, useful
    * for a "press a button to claim a controller" prompt in the UI. */
   unassignedGamepads(): number[] {
-    const assigned = new Set(this.slots.map((s) => s.gamepadIndex).filter((i): i is number => i !== null));
+    const assigned = new Set(this.slots.map((s) => s.gamepadIndex).filter((i): i is number => typeof i === 'number'));
     return listConnectedGamepads().filter((i) => !assigned.has(i));
   }
 
@@ -201,7 +208,13 @@ export class InputManager {
     // idling with a hair of stick drift the deadzone doesn't fully
     // absorb, must not silently swallow the keyboard for this slot --
     // that was the root cause of production's gamepad mis-attribution.
-    if (cfg.gamepadIndex !== null) {
+    if (cfg.gamepadIndex === 'auto') {
+      const pad = this.pollAutoGamepad(slot);
+      if (pad) {
+        this.lastSource[slot] = 'gamepad';
+        return pad;
+      }
+    } else if (cfg.gamepadIndex !== null) {
       const pad = pollGamepad(cfg.gamepadIndex);
       if (pad && !isNeutralFrame(pad)) {
         this.lastSource[slot] = 'gamepad';
@@ -231,5 +244,26 @@ export class InputManager {
    *  when nothing else claims the slot). See InputSourceKind. */
   lastSourceForSlot(slot: number): InputSourceKind {
     return this.lastSource[slot] ?? 'keyboard';
+  }
+
+  private pollAutoGamepad(slot: number): InputFrame | null {
+    const lastIdx = this.lastAutoGamepad.get(slot);
+    if (lastIdx !== undefined) {
+      const lastPad = pollGamepad(lastIdx);
+      if (lastPad === null) {
+        this.lastAutoGamepad.delete(slot);
+      } else if (!isNeutralFrame(lastPad)) {
+        return lastPad;
+      }
+    }
+    for (const idx of listConnectedGamepads()) {
+      if (idx === lastIdx) continue;
+      const pad = pollGamepad(idx);
+      if (pad && !isNeutralFrame(pad)) {
+        this.lastAutoGamepad.set(slot, idx);
+        return pad;
+      }
+    }
+    return null;
   }
 }
