@@ -40,12 +40,13 @@ const DANGER_ALTITUDE_WORLD = 40;
 
 export class HazardSprite {
   readonly root = new Graphics();
+  // 60Hz-equivalent ticks, so the marker pulses at the same speed on any display.
   private pulseT = 0;
 
-  draw(state: HazardVisualState): void {
+  draw(state: HazardVisualState, dtMs = 1000 / 60): void {
     const g = this.root;
     g.clear();
-    this.pulseT += 1;
+    this.pulseT += dtMs / (1000 / 60);
 
     const referenceY = state.groundY ?? state.warningReferenceY ?? 0;
     const heightAboveGround = state.posY - referenceY;

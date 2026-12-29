@@ -105,8 +105,10 @@ export class FighterSprite {
   private readonly localMarker = new Graphics();
   private readonly edgeWarning = new Graphics();
 
-  // Render-only 60Hz-equivalent pulse clock for the edge-danger ring.
-  private pulseTicks = 0;
+  // Render-only pulse phase for the edge-danger ring. Accumulated per frame
+  // because its rate follows danger: multiplying an elapsed time by a
+  // changing rate would jump the phase further the older the sprite is.
+  private edgePulsePhase = 0;
 
   constructor(playerIndex: number) {
     this.playerIndex = playerIndex;
@@ -184,10 +186,9 @@ export class FighterSprite {
 
     this.localMarker.visible = state.isLocalPlayer ?? false;
 
-    this.pulseTicks += dtMs / (1000 / 60);
     const danger = state.isLocalPlayer ? (state.edgeDangerFrac ?? 0) : 0;
     this.edgeWarning.visible = danger > 0;
-    if (danger > 0) this.drawEdgeWarning(danger);
+    if (danger > 0) this.drawEdgeWarning(danger, dtMs / (1000 / 60));
   }
 
   /** Offsets the rim copies by FIGHTER_RIM_PX on screen. The caller sets
@@ -246,11 +247,12 @@ export class FighterSprite {
    * not just a static icon. Tied to the fighter's own screen position
    * (not a full-screen flash) so a player in a 20-fighter crowd knows
    * unambiguously that it's *them* the warning is about. */
-  private drawEdgeWarning(danger: number): void {
+  private drawEdgeWarning(danger: number, dtTicks: number): void {
     const clamped = Math.min(1, danger);
     const color = clamped < 1 ? PALETTE.hazardWarning : PALETTE.danger;
     const pulseHz = 1.5 + clamped * 3.5; // calmer near the threshold, frantic once outside
-    const pulse = 0.5 + 0.5 * Math.sin(this.pulseTicks * (pulseHz * 0.1));
+    this.edgePulsePhase += dtTicks * pulseHz * 0.1;
+    const pulse = 0.5 + 0.5 * Math.sin(this.edgePulsePhase);
     const radius = BODY_WIDTH * 1.35;
     const alpha = 0.35 + 0.45 * clamped + 0.2 * pulse * clamped;
     this.edgeWarning.clear();
