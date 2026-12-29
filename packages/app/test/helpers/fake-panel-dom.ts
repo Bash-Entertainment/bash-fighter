@@ -49,6 +49,8 @@ export class FakeElement extends EventTarget {
   placeholder = '';
   autocomplete = '';
   disabled = false;
+  style: Record<string, string> = {};
+  isConnected = true;
 
   constructor(tagName: string) {
     super();
@@ -89,6 +91,54 @@ export class FakeElement extends EventTarget {
 
   append(...nodes: FakeElement[]): void {
     for (const node of nodes) this.appendChild(node);
+  }
+
+  focus(): void {
+    const doc = (globalThis as { document?: { activeElement?: unknown } }).document;
+    if (doc) doc.activeElement = this;
+  }
+
+  blur(): void {
+    const doc = (globalThis as { document?: { activeElement?: unknown; body?: unknown } }).document;
+    if (doc && doc.activeElement === this) doc.activeElement = doc.body ?? null;
+  }
+
+  contains(target: unknown): boolean {
+    if (this === target) return true;
+    const stack = [...this.children];
+    while (stack.length > 0) {
+      const el = stack.shift()!;
+      if (el === target) return true;
+      stack.push(...el.children);
+    }
+    return false;
+  }
+
+  closest(selector: string): FakeElement | null {
+    if (!selector.startsWith('.')) return null;
+    const cls = selector.slice(1);
+    if (this.classList.contains(cls)) return this;
+    for (let cur = this.parent; cur; cur = cur.parent) {
+      if (cur.classList.contains(cls)) return cur;
+    }
+    return null;
+  }
+
+  querySelectorAll(selector: string): FakeElement[] {
+    const tags = new Set(
+      selector
+        .split(',')
+        .map((part) => part.trim().split('[')[0]!.split(':')[0]!.toUpperCase())
+        .filter(Boolean),
+    );
+    const out: FakeElement[] = [];
+    const stack = [...this.children];
+    while (stack.length > 0) {
+      const el = stack.shift()!;
+      if (tags.has(el.tagName)) out.push(el);
+      stack.unshift(...el.children);
+    }
+    return out;
   }
 
   setAttribute(name: string, value: string): void {
@@ -169,7 +219,12 @@ function parseHtml(html: string): FakeElement[] {
 export function installFakeDom(): { restore: () => void } {
   const g = globalThis as Record<string, unknown>;
   const prev = { document: g.document, window: g.window };
-  g.document = { createElement: (tag: string) => new FakeElement(tag) };
+  const body = new FakeElement('body');
+  g.document = {
+    body,
+    activeElement: body,
+    createElement: (tag: string) => new FakeElement(tag),
+  };
   g.window = new EventTarget();
   return {
     restore(): void {

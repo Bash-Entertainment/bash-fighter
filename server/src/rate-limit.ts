@@ -60,6 +60,10 @@ export function createRateLimiter(windowMs: number, maxHits: number): RateLimite
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
+export function isLoopback(address: string): boolean {
+  return LOOPBACK.has(address);
+}
+
 /** In production nginx proxies /api from loopback and sets X-Real-IP, so the
  *  socket address is the same for every player. Trust the header only when
  *  the request really came through the local proxy. */

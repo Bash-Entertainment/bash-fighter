@@ -45,6 +45,7 @@ function makeConn(id: string): ClientConn {
     connectedAt: 1_700_000_000_000,
     reconnectCount: 0,
     requeuedAtJoin: false,
+    ignoredMessages: 0,
   };
 }
 
