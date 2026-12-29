@@ -369,6 +369,11 @@ export class SettingsPanel {
     } else {
       this.noticeEl.classList.add('hidden');
     }
+    // Rebuilding the rows drops keyboard focus to the page, so put it back on
+    // the same key button afterwards.
+    const focusedKey = Array.from(this.listEl.querySelectorAll('button')).indexOf(
+      document.activeElement as HTMLButtonElement,
+    );
     this.listEl.innerHTML = '';
     ([0, 1] as const).forEach((slot) => {
       const group = document.createElement('div');
@@ -397,5 +402,6 @@ export class SettingsPanel {
       }
       this.listEl.appendChild(group);
     });
+    if (focusedKey >= 0) this.listEl.querySelectorAll('button')[focusedKey]?.focus();
   }
 }

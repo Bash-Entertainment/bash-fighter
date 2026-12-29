@@ -117,7 +117,11 @@ test('Controls: Escape still cancels an active key capture before closing, and T
     // Start rebind capture on Player 1's second binding button, then press Escape twice:
     const listEl = (controls as unknown as { listEl: FakeElement }).listEl;
     const keyBtn = listEl.children[0]!.children[1]!.children[1]!;
+    keyBtn.focus();
     keyBtn.dispatchEvent(new Event('click'));
+    const rebuiltKeyBtn = listEl.children[0]!.children[1]!.children[1]!;
+    assert.notEqual(rebuiltKeyBtn, keyBtn);
+    assert.equal(doc.activeElement, rebuiltKeyBtn, 'focus stays on the key being changed when the rows are rebuilt');
     win.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape', code: 'Escape' }));
     assert.equal(controls.isOpen, true, 'first Escape cancels key capture without closing Controls');
 
