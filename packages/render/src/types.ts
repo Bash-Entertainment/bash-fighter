@@ -17,8 +17,9 @@ export interface RenderFighterState {
   /** Match-level elimination (battle-royale "out"), distinct from the
    * sim's per-life DEAD state. An eliminated fighter is never drawn. */
   eliminated?: boolean;
-  /** Taking ring (out-of-bounds) damage this tick -- the 2026-09-10 pressure
-   * redesign. Drives the red pulse overlay in drawFighters. */
+  /** Taking ring (out-of-bounds) damage this tick; used by the app layer
+   *  (`match.ts`, `net-match.ts`, and `effects-events.ts`) for ring-damage
+   *  sound and hit effects rather than rendering. */
   inRingDanger?: boolean;
 }
 
