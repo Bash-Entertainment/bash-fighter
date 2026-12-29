@@ -197,4 +197,24 @@ describe('Shields block item and hazard hits (#389)', () => {
     const after = sim.getFighter(1);
     assert.ok(after.shieldHealth > 0 && after.shieldHealth < SHIELD_MAX_HEALTH);
   });
+
+  it('a sim restored from saved state blocks the bat exactly like the original', () => {
+    const original = batSim();
+    holdShield(original);
+    const buf = original.createStateBuffer();
+    original.saveState(buf);
+    const restored = batSim();
+    restored.loadState(buf);
+    original.advance([ATTACK, SHIELD]);
+    restored.advance([ATTACK, SHIELD]);
+    assert.deepEqual(restored.getFighter(1), original.getFighter(1));
+    assert.equal(restored.getFighter(1).percent, 0);
+  });
+
+  it('a shield dropped on the tick of the swing no longer blocks', () => {
+    const sim = batSim();
+    holdShield(sim);
+    sim.advance([ATTACK, NEUTRAL]);
+    assert.equal(sim.getFighter(1).percent, fx.fromInt(14));
+  });
 });

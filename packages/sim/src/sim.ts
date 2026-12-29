@@ -1048,6 +1048,29 @@ export class Sim {
     for (let i = 0; i < this.numFighters; i++) {
       this.stepFighter(i, inputs[i] as InputFrame);
     }
+    // Same-frame trades (#219): every attacker's hitboxes come from where
+    // its move stood *before* any hit this tick, so a fighter hit by a
+    // lower slot still lands its own same-frame hit instead of having it
+    // cancelled by that hit's HITSTUN (which clears MOVE_ID/MOVE_FRAME).
+    // Only these three fields need snapshotting: a hit never changes an
+    // attacker's FACING, POS_X/POS_Y or MOVE_INSTANCE (only stepFighter
+    // does).
+    // The defender's shield state is snapshotted too (#264): whether a hit
+    // lands on the shield depends on whether the defender *started* the
+    // tick shielding, not on whether a lower slot already broke it this
+    // tick. Every other defender field stays live and is applied in slot
+    // order, so damage and knockback from several attackers still stack.
+    // Taken before the item swings below, which read the same shield state
+    // (#389): reading last tick's copy would also differ after loadState,
+    // since these arrays are not saved.
+    for (let i = 0; i < this.numFighters; i++) {
+      const base = i * FighterField.FIELD_COUNT;
+      const state = this.data[base + FighterField.STATE] as number;
+      this.hitAttacking[i] = state === FighterStateId.ATTACK ? 1 : 0;
+      this.hitMoveId[i] = this.data[base + FighterField.MOVE_ID] as number;
+      this.hitMoveFrame[i] = this.data[base + FighterField.MOVE_FRAME] as number;
+      this.hitShielding[i] = state === FighterStateId.SHIELD ? 1 : 0;
+    }
     // Apply item swings after every fighter has stepped (#390): a lower
     // slot's bat hit must not put a higher slot into HITSTUN before its own
     // swing is recorded, so both same-tick swings land.
@@ -1073,26 +1096,6 @@ export class Sim {
         return s !== FighterStateId.DEAD && s !== FighterStateId.RESPAWN;
       },
     );
-    // Same-frame trades (#219): every attacker's hitboxes come from where
-    // its move stood *before* any hit this tick, so a fighter hit by a
-    // lower slot still lands its own same-frame hit instead of having it
-    // cancelled by that hit's HITSTUN (which clears MOVE_ID/MOVE_FRAME).
-    // Only these three fields need snapshotting: a hit never changes an
-    // attacker's FACING, POS_X/POS_Y or MOVE_INSTANCE (only stepFighter
-    // does).
-    // The defender's shield state is snapshotted too (#264): whether a hit
-    // lands on the shield depends on whether the defender *started* the
-    // tick shielding, not on whether a lower slot already broke it this
-    // tick. Every other defender field stays live and is applied in slot
-    // order, so damage and knockback from several attackers still stack.
-    for (let i = 0; i < this.numFighters; i++) {
-      const base = i * FighterField.FIELD_COUNT;
-      const state = this.data[base + FighterField.STATE] as number;
-      this.hitAttacking[i] = state === FighterStateId.ATTACK ? 1 : 0;
-      this.hitMoveId[i] = this.data[base + FighterField.MOVE_ID] as number;
-      this.hitMoveFrame[i] = this.data[base + FighterField.MOVE_FRAME] as number;
-      this.hitShielding[i] = state === FighterStateId.SHIELD ? 1 : 0;
-    }
     for (let attacker = 0; attacker < this.numFighters; attacker++) {
       this.resolveHitsFor(attacker);
     }
