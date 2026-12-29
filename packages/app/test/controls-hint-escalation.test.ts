@@ -7,13 +7,14 @@ import { readFileSync } from 'node:fs';
 import { ControlsHint } from '../src/ui/controls-hint.ts';
 
 const src = readFileSync(new URL('../src/ui/controls-hint.ts', import.meta.url), 'utf8');
+const keycapsSrc = readFileSync(new URL('../src/ui/binding-keycaps.ts', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
 
 test('the hint escalates after a few seconds of no input', () => {
   assert.match(src, /URGENT_AFTER_MS = 5000/);
   assert.match(src, /setTimeout\(\(\) => this\.escalate\(\), URGENT_AFTER_MS\)/);
   assert.match(src, /classList\.add\('urgent'\)/);
-  assert.match(src, /You are in the match/);
+  assert.match(keycapsSrc, /You are in the match/);
 });
 
 test('acknowledging input drops the urgent state', () => {
