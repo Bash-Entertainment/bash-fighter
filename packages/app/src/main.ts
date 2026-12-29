@@ -70,8 +70,9 @@ const spectateChip = new SpectateChip(appRoot, () => void online.begin(true));
 const eliminationRatingOffer = new EliminationRatingOffer();
 const eliminationRatingPanel = new EliminationRatingPanel(appRoot, () => touchCapable);
 const matchIntro = new MatchIntro(appRoot);
+const preferences = new PlayerPreferences();
 const startCountdown = new StartCountdown(appRoot);
-const controlsHint = new ControlsHint(appRoot);
+const controlsHint = new ControlsHint(appRoot, () => preferences.bindings.p1);
 
 const touchControls = new TouchControls(appRoot, (px) => {
   setLocalReadoutBottomInset(px);
@@ -114,7 +115,12 @@ const replayScreen = new ReplayScreen(appRoot, () => titleScreen.enter());
 // blank screen. Local-match mode is untouched and remains the
 // offline/dev test harness.
 const netStatus = new NetStatus(appRoot);
-const waitingScreen = new WaitingScreen(appRoot, touchCapable, () => session.netMatch?.requestStartNow());
+const waitingScreen = new WaitingScreen(
+  appRoot,
+  touchCapable,
+  () => session.netMatch?.requestStartNow(),
+  () => preferences.bindings.p1,
+);
 const onlineButton = mountOnlineButton(startScreen);
 
 installErrorBuffer();
@@ -138,8 +144,6 @@ const movesPanel = new MoveReferencePanel(appRoot);
 // panel instance; every entry point just calls .show() with whatever
 // context it has.
 const feedbackPanel = new FeedbackPanel(appRoot, () => touchCapable);
-
-const preferences = new PlayerPreferences();
 
 const attackHint = new AttackHint(appRoot, touchCapable ? touchControls : null, () =>
   codeLabel(preferences.bindings.p1.attack),
@@ -168,6 +172,8 @@ const settingsPanel = new SettingsPanel(
       session.match?.input.setBinding(slot, binding);
       session.netMatch?.input.setBinding(slot, binding);
       startScreen.updateBindings(preferences.bindings.p1, preferences.bindings.p2);
+      waitingScreen.refreshHint();
+      controlsHint.refreshText();
     },
     onReducedMotionChange: (reduced) => {
       preferences.setReducedMotion(reduced);

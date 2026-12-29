@@ -35,7 +35,7 @@ test('Escape closes the panel and the listener is removed on hide, restoring nor
 
 test('there is an explicit close control independent of Escape (no unclosable-modal regression)', () => {
   assert.match(panel, /move-reference-close/);
-  assert.match(panel, /querySelector\('\.move-reference-close'[^]*?addEventListener\('click', \(\) =>\s*\n\s*this\.hide\(\)/);
+  assert.match(panel, /querySelector\('\.move-reference-close'[^]*?addEventListener\('click', \(\) =>\s*this\.hide\(\)/);
   // Clicking the dimmed backdrop also closes it.
   assert.match(panel, /if \(e\.target === this\.root\) this\.hide\(\)/);
 });

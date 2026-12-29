@@ -1,6 +1,6 @@
 import { sanitiseJoinCode } from '@bash-fighter/net';
 import { clearStoredResumeToken } from '../net-match.ts';
-import { generateJoinCode } from '../join-link.ts';
+import { generateJoinCode, searchWithJoinCode } from '../join-link.ts';
 import type { NetStatus } from './net-status.ts';
 import type { OnlineMatchFlow } from './online-match.ts';
 
@@ -11,7 +11,7 @@ export function hostPrivateLobby(online: OnlineMatchFlow): void {
   // Put the code in the address bar too, so the host's own URL is a
   // working invite link: reloading rejoins the same lobby, and copying
   // straight out of the address bar works as well as the Copy button.
-  history.replaceState(null, '', `${location.pathname}?join=${code}${location.hash}`);
+  history.replaceState(null, '', `${location.pathname}${searchWithJoinCode(location.search, code)}${location.hash}`);
   void online.begin(false, code);
 }
 

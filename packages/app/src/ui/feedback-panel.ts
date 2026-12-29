@@ -1,4 +1,5 @@
 import { apiRequest, outboundLinksAllowed } from '../portal.ts';
+import { DialogFocusController } from './dialog-focus.ts';
 // Account-free player feedback (2026-09-13, owner directive: an agent has
 // no human feel for the game, so real players need a dead-simple way to
 // say what felt off, landing somewhere it can actually be read and acted
@@ -55,6 +56,7 @@ export class FeedbackPanel {
   private readonly ratingsEl: HTMLDivElement;
   private readonly statusEl: HTMLDivElement;
   private readonly submitBtn: HTMLButtonElement;
+  private readonly dialogFocus: DialogFocusController;
   private readonly ratingButtons = new Map<FeedbackRatingKey, HTMLButtonElement[]>();
   private ratings: FeedbackRatings = {};
   private context: FeedbackContext = {};
@@ -97,8 +99,13 @@ export class FeedbackPanel {
     this.ratingsEl = this.root.querySelector('.feedback-ratings') as HTMLDivElement;
     this.statusEl = this.root.querySelector('.feedback-status') as HTMLDivElement;
     this.submitBtn = this.root.querySelector('.feedback-submit-btn') as HTMLButtonElement;
-    (this.root.querySelector('.move-reference-close') as HTMLButtonElement).addEventListener('click', () =>
-      this.hide(),
+    const closeBtn = this.root.querySelector('.move-reference-close') as HTMLButtonElement;
+    closeBtn.addEventListener('click', () => this.hide());
+    this.dialogFocus = new DialogFocusController(
+      this.root,
+      this.root.querySelector('.move-reference-title') as HTMLDivElement,
+      closeBtn,
+      'feedback-panel-title',
     );
     this.root.addEventListener('click', (e) => {
       if (e.target === this.root) this.hide();
@@ -169,9 +176,11 @@ export class FeedbackPanel {
     this.renderTouchVisibility();
     this.root.classList.remove('hidden');
     window.addEventListener('keydown', this.dismissHandler);
+    this.dialogFocus.onOpen();
   }
 
   hide(): void {
+    this.dialogFocus.onClose();
     this.root.classList.add('hidden');
     window.removeEventListener('keydown', this.dismissHandler);
   }
