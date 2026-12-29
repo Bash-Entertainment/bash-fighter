@@ -1048,6 +1048,29 @@ export class Sim {
     for (let i = 0; i < this.numFighters; i++) {
       this.stepFighter(i, inputs[i] as InputFrame);
     }
+    // Same-frame trades (#219): every attacker's hitboxes come from where
+    // its move stood *before* any hit this tick, so a fighter hit by a
+    // lower slot still lands its own same-frame hit instead of having it
+    // cancelled by that hit's HITSTUN (which clears MOVE_ID/MOVE_FRAME).
+    // Only these three fields need snapshotting: a hit never changes an
+    // attacker's FACING, POS_X/POS_Y or MOVE_INSTANCE (only stepFighter
+    // does).
+    // The defender's shield state is snapshotted too (#264): whether a hit
+    // lands on the shield depends on whether the defender *started* the
+    // tick shielding, not on whether a lower slot already broke it this
+    // tick. Every other defender field stays live and is applied in slot
+    // order, so damage and knockback from several attackers still stack.
+    // Taken before the item swings below, which read the same shield state
+    // (#389): reading last tick's copy would also differ after loadState,
+    // since these arrays are not saved.
+    for (let i = 0; i < this.numFighters; i++) {
+      const base = i * FighterField.FIELD_COUNT;
+      const state = this.data[base + FighterField.STATE] as number;
+      this.hitAttacking[i] = state === FighterStateId.ATTACK ? 1 : 0;
+      this.hitMoveId[i] = this.data[base + FighterField.MOVE_ID] as number;
+      this.hitMoveFrame[i] = this.data[base + FighterField.MOVE_FRAME] as number;
+      this.hitShielding[i] = state === FighterStateId.SHIELD ? 1 : 0;
+    }
     // Apply item swings after every fighter has stepped (#390): a lower
     // slot's bat hit must not put a higher slot into HITSTUN before its own
     // swing is recorded, so both same-tick swings land.
@@ -1073,26 +1096,6 @@ export class Sim {
         return s !== FighterStateId.DEAD && s !== FighterStateId.RESPAWN;
       },
     );
-    // Same-frame trades (#219): every attacker's hitboxes come from where
-    // its move stood *before* any hit this tick, so a fighter hit by a
-    // lower slot still lands its own same-frame hit instead of having it
-    // cancelled by that hit's HITSTUN (which clears MOVE_ID/MOVE_FRAME).
-    // Only these three fields need snapshotting: a hit never changes an
-    // attacker's FACING, POS_X/POS_Y or MOVE_INSTANCE (only stepFighter
-    // does).
-    // The defender's shield state is snapshotted too (#264): whether a hit
-    // lands on the shield depends on whether the defender *started* the
-    // tick shielding, not on whether a lower slot already broke it this
-    // tick. Every other defender field stays live and is applied in slot
-    // order, so damage and knockback from several attackers still stack.
-    for (let i = 0; i < this.numFighters; i++) {
-      const base = i * FighterField.FIELD_COUNT;
-      const state = this.data[base + FighterField.STATE] as number;
-      this.hitAttacking[i] = state === FighterStateId.ATTACK ? 1 : 0;
-      this.hitMoveId[i] = this.data[base + FighterField.MOVE_ID] as number;
-      this.hitMoveFrame[i] = this.data[base + FighterField.MOVE_FRAME] as number;
-      this.hitShielding[i] = state === FighterStateId.SHIELD ? 1 : 0;
-    }
     for (let attacker = 0; attacker < this.numFighters; attacker++) {
       this.resolveHitsFor(attacker);
     }
@@ -1671,37 +1674,7 @@ export class Sim {
     d[dBase + FighterField.LAST_ATTACKER] = attacker;
     d[dBase + FighterField.LAST_HIT_TICK] = this.tick;
 
-    // Same-tick shield hits (#264): use the defender's shield state from the
-    // start of the tick, so the outcome doesn't depend on slot order. A hit
-    // that lands on the same tick as a break is absorbed by the broken
-    // shield too (health stays 0, the break stun is kept), rather than
-    // ending the break and launching the defender only when its attacker
-    // happens to have the higher slot.
-    if ((this.hitShielding[defender] as number) === 1) {
-      const shieldLoss = fx.mul(hb.damage, SHIELD_DAMAGE_MULTIPLIER);
-      const healthBefore = d[dBase + FighterField.SHIELD_HEALTH] as number;
-      const healthAfter = fx.sub(healthBefore, shieldLoss);
-      d[dBase + FighterField.SHIELD_HEALTH] = healthAfter > 0 ? healthAfter : 0;
-      if (healthAfter <= 0) {
-        // Shield break (#217): drop the shield so the defender is actually
-        // open for the whole break stun. Staying in SHIELD meant the next
-        // hit landed on the shield again and overwrote the break stun with
-        // a small shieldstun. Health stays at 0 for the break and is
-        // refilled when the stun ends (stepFighter's shieldStun branch).
-        d[dBase + FighterField.SHIELD_STUN] = SHIELD_BREAK_HITSTUN_TICKS;
-        this.setState(dBase, FighterStateId.IDLE);
-      } else {
-        // Keep the longer shieldstun (#264): two chips on the same tick get
-        // the same stun in either slot order, and a chip never shortens a
-        // break stun set earlier this tick.
-        const stunTicks = fx.toInt(fx.mul(hb.damage, SHIELD_STUN_PER_DAMAGE));
-        const stun = stunTicks < 1 ? 1 : stunTicks;
-        if (stun > (d[dBase + FighterField.SHIELD_STUN] as number)) d[dBase + FighterField.SHIELD_STUN] = stun;
-      }
-      d[dBase + FighterField.VEL_X] = 0;
-      d[dBase + FighterField.VEL_Y] = 0;
-      return;
-    }
+    if (this.tryBlockWithShield(defender, dBase, hb.damage)) return;
 
     // Hit during a shield break (#217): the hit ends the break, as is the
     // genre convention for punishing a broken shield. Clear the break stun
@@ -1781,9 +1754,43 @@ export class Sim {
       currentAttackerHitstop > hitstopTicks ? currentAttackerHitstop : hitstopTicks;
   }
 
+  /** Same-tick shield hits (#264): use the defender's shield state from the
+   * start of the tick, so the outcome doesn't depend on slot order. A hit
+   * that lands on the same tick as a break is absorbed by the broken
+   * shield too (health stays 0, the break stun is kept), rather than
+   * ending the break and launching the defender only when its attacker
+   * happens to have the higher slot. Returns true when the hit was blocked. */
+  private tryBlockWithShield(defender: number, dBase: number, damage: Fixed): boolean {
+    if ((this.hitShielding[defender] as number) !== 1) return false;
+    const d = this.data;
+    const shieldLoss = fx.mul(damage, SHIELD_DAMAGE_MULTIPLIER);
+    const healthBefore = d[dBase + FighterField.SHIELD_HEALTH] as number;
+    const healthAfter = fx.sub(healthBefore, shieldLoss);
+    d[dBase + FighterField.SHIELD_HEALTH] = healthAfter > 0 ? healthAfter : 0;
+    if (healthAfter <= 0) {
+      // Shield break (#217): drop the shield so the defender is actually
+      // open for the whole break stun. Staying in SHIELD meant the next
+      // hit landed on the shield again and overwrote the break stun with
+      // a small shieldstun. Health stays at 0 for the break and is
+      // refilled when the stun ends (stepFighter's shieldStun branch).
+      d[dBase + FighterField.SHIELD_STUN] = SHIELD_BREAK_HITSTUN_TICKS;
+      this.setState(dBase, FighterStateId.IDLE);
+    } else {
+      // Keep the longer shieldstun (#264): two chips on the same tick get
+      // the same stun in either slot order, and a chip never shortens a
+      // break stun set earlier this tick.
+      const stunTicks = fx.toInt(fx.mul(damage, SHIELD_STUN_PER_DAMAGE));
+      const stun = stunTicks < 1 ? 1 : stunTicks;
+      if (stun > (d[dBase + FighterField.SHIELD_STUN] as number)) d[dBase + FighterField.SHIELD_STUN] = stun;
+    }
+    d[dBase + FighterField.VEL_X] = 0;
+    d[dBase + FighterField.VEL_Y] = 0;
+    return true;
+  }
+
   /** Shared damage/knockback/hitstun application for items and hazards:
-   * same magnitude/hitstun formulas as tryApplyHit but with no shield
-   * interaction and no dedup table (an item/hazard is a single discrete
+   * same magnitude/hitstun formulas as tryApplyHit, with the same shield
+   * interaction but no dedup table (an item/hazard is a single discrete
    * event, not a multi-frame active window, so there is nothing to
    * dedupe against). Ignores DEAD/RESPAWN/invulnerable defenders like
    * combat hits do. `mirror` is true when the source point is to the
@@ -1806,6 +1813,11 @@ export class Sim {
     const defenderState = d[dBase + FighterField.STATE] as number;
     if (defenderState === FighterStateId.DEAD || defenderState === FighterStateId.RESPAWN) return;
     if ((d[dBase + FighterField.INVULN_TIMER] as number) > 0) return;
+
+    // A raised shield blocks item and hazard hits the same way it blocks a
+    // normal attack: shield health and shieldstun, no damage, knockback or
+    // KO credit.
+    if (this.tryBlockWithShield(defender, dBase, damage)) return;
 
     // Same as a melee hit (tryApplyHit): a hit ends any shield break or
     // shieldstun. A leftover SHIELD_STUN would freeze the fighter in place
