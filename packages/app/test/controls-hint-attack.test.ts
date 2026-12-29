@@ -7,6 +7,7 @@ import { buildLocalBots, hasHumanAttackPress } from '../src/local-crowd-bots.ts'
 // Real newcomers moved for 25-30s and never attacked: the hint vanished on
 // the first key of any kind. Only an actual attack may dismiss it now.
 const hint = readFileSync(new URL('../src/ui/controls-hint.ts', import.meta.url), 'utf8');
+const keycaps = readFileSync(new URL('../src/ui/binding-keycaps.ts', import.meta.url), 'utf8');
 const net = readFileSync(new URL('../src/net-match.ts', import.meta.url), 'utf8');
 const localMatch = readFileSync(new URL('../src/match.ts', import.meta.url), 'utf8');
 
@@ -14,7 +15,7 @@ test('controls hint: movement points at attack, only the attack event acknowledg
   assert.match(hint, /onInput = \(\): void => this\.noteMovement\(\)/);
   assert.match(hint, /onAttack = \(\): void => this\.acknowledge\(\)/);
   assert.match(hint, /addEventListener\(LOCAL_ATTACK_EVENT, this\.onAttack\)/);
-  assert.match(hint, /Now press F to attack/);
+  assert.match(keycaps, /Now press \$\{attack\} to attack/);
   assert.match(hint, /Now tap Attack to hit/);
 });
 
