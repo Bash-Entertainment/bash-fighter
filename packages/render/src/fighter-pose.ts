@@ -22,7 +22,6 @@ import {
   type FrameWindowKind,
   type MoveDef,
   type FighterStateValue,
-  type MoveIdValue,
 } from '@bash-fighter/sim';
 import type { AnimationParams } from '@bash-fighter/content';
 
@@ -91,7 +90,7 @@ export function computePose(input: PoseInput): Pose {
       return runPose(stateTicks, anim);
     case FighterStateId.JUMP:
     case FighterStateId.AIRBORNE:
-      return airbornePose(stateTicks, anim);
+      return airbornePose(stateTicks);
     case FighterStateId.IDLE:
       return idlePose(stateTicks, anim);
     case FighterStateId.DEAD:
@@ -123,7 +122,7 @@ function runPose(ticks: number, anim: AnimationParams): Pose {
   };
 }
 
-function airbornePose(ticks: number, anim: AnimationParams): Pose {
+function airbornePose(ticks: number): Pose {
   // Tuck on jump entry, settling back toward neutral over ~12 ticks --
   // we don't have vertical velocity here, just "how long have we been
   // airborne", which is enough for a legible jump read without the pose
@@ -136,7 +135,7 @@ function airbornePose(ticks: number, anim: AnimationParams): Pose {
     bodyScaleX: 1 + 0.08 * tuck,
     limbAngle: -0.3 * tuck,
     limbExtend: 0.3 * tuck,
-    bodyBob: 1.5 * tuck * (anim.runBobAmplitude > 0 ? 1 : 1),
+    bodyBob: 1.5 * tuck,
   };
 }
 
@@ -163,21 +162,6 @@ function deadPose(ticks: number): Pose {
   };
 }
 
-// Shape drawers already multiply horizontal limb offset by `facing`, while
-// vertical offset uses `Math.sin(limbAngle)` directly in screen coords (+Y is
-// down). `limbAngle` must therefore be facing-independent so left and right
-// attacks mirror cleanly: negative angles lift the limb upward (countering
-// positive forward `bodyLean` on horizontal strikes or reaching above for
-// `UAIR`), and positive angles aim downward for `DAIR`.
-function swingAngleForMove(moveId: MoveIdValue, anim: AnimationParams): number {
-  switch (moveId) {
-    case MoveId.JAB:
-    case MoveId.FTILT:
-    default:
-      return -anim.swing;
-  }
-}
-
 function attackPose(
   moveId: number,
   moveFrame: number,
@@ -201,7 +185,13 @@ function attackPose(
   // `swing` radians would carry it past the hitbox the limb has to end at.
   const forward = moveId === MoveId.JAB || moveId === MoveId.FTILT;
   const lean = forward ? anim.swing * STRIKE_LEAN : anim.swing;
-  const swingAngle = forward ? -anim.swing * STRIKE_ANGLE : swingAngleForMove(moveId as MoveIdValue, anim);
+  // Shape drawers already multiply horizontal limb offset by `facing`, while
+  // vertical offset uses `Math.sin(limbAngle)` directly in screen coords (+Y is
+  // down). `limbAngle` must therefore be facing-independent so left and right
+  // attacks mirror cleanly: negative angles lift the limb upward (countering
+  // positive forward `bodyLean` on horizontal strikes or reaching above for
+  // `UAIR`), and positive angles aim downward for `DAIR`.
+  const swingAngle = -anim.swing * (forward ? STRIKE_ANGLE : 1);
   const reachWorld = forward ? forwardReach(move) : 0;
 
   if (window.kind === 'startup') {
