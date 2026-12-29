@@ -81,6 +81,17 @@ describe('Sim: moving during a grounded attack', () => {
     assert.ok(x(sim) > 20, 'and it did advance');
   });
 
+  it('two fighters running at each other are stopped alike, whatever their slots', () => {
+    for (let gap = 16; gap <= 90; gap += 2) {
+      const sim = setup(gap);
+      const start = x(sim) + x(sim, 1);
+      const towards = (buttons: number) => [makeInputFrame(buttons, fx.ONE), makeInputFrame(buttons, fx.neg(fx.ONE))];
+      sim.advance(towards(0));
+      for (let i = 0; i < 25; i++) sim.advance(towards(BUTTON_ATTACK));
+      assert.ok(Math.abs(x(sim) + x(sim, 1) - start) < 0.01, `gap ${gap}: ${x(sim)} and ${x(sim, 1)}`);
+    }
+  });
+
   it('never slides off the edge of its platform', () => {
     const sim = setup();
     for (let i = 0; i < 200 && x(sim) < EDGE - 6; i++) sim.advance([RIGHT, IDLE]);
