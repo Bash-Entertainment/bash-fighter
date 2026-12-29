@@ -1410,6 +1410,11 @@ export class Sim {
       return;
     }
 
+    // Turn before any attack or item use starts, so a direction pressed
+    // together with the button (or while it is held) aims that way.
+    if (input.stickX > 0) facing = 1;
+    else if (input.stickX < 0) facing = -1;
+
     // The special reads the held button only, with no press buffer: a
     // buffer would need a new FighterField, and growing the state layout
     // would change every recorded golden hash for a button those
@@ -1448,8 +1453,6 @@ export class Sim {
     }
 
     velX = fx.mul(input.stickX, MOVE_SPEED);
-    if (velX > 0) facing = 1;
-    else if (velX < 0) facing = -1;
 
     // Deliberate drop-through: holding stick-down and pressing jump while
     // grounded on a 'pass-through' platform drops the fighter through it
