@@ -7,7 +7,7 @@ import { DEFAULT_CHARACTER_ID } from '@bash-fighter/content';
 import { MAX_NAME_LENGTH } from '@bash-fighter/net/src/protocol.ts';
 import { renderBindingRows, renderHeroControlChips } from './binding-keycaps.ts';
 import { CharacterSelect } from './character-select.ts';
-import { outboundLinksAllowed } from '../portal.ts';
+import { outboundLinksAllowed, shareOrigin } from '../portal.ts';
 
 /** localStorage key the chosen display name is persisted under, so a
  *  returning player never has to retype it. Deliberately separate from
@@ -105,7 +105,7 @@ export class StartScreen {
           <h2 class="section-label">How to play</h2>
           <p>Knock other fighters off the arena. Your first matches are short timed brawls: you respawn, and the most knockouts wins. The in-match HUD always shows the current rules.</p>
           <p>Damage makes you fly farther, so a damaged fighter is one hit from being knocked out.</p>
-          ${outboundLinksAllowed() ? '<p><a id="guide-link" href="/guide/" target="_blank">Read the full guide: controls, fighters, moves and stages</a></p>' : ''}
+          ${outboundLinksAllowed() ? `<p><a id="guide-link" href="${shareOrigin()}/guide/" target="_blank">Read the full guide: controls, fighters, moves and stages</a></p>` : ''}
         </section>
         <section class="fighter-select">
           <h2 class="section-label">Choose your fighter</h2>

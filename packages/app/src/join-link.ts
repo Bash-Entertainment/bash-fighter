@@ -21,9 +21,18 @@ export function generateJoinCode(): string {
   return code;
 }
 
-/** The link a host sends a friend: always built from the page's actual
- *  origin, never a hardcoded domain -- so it works the same on
- *  localhost, a preview deploy, and production. */
+/** The host's own query string with the code added. Everything else stays:
+ *  portal builds find the match server through ?server=, and ?ref= and ?qa=
+ *  still have to describe this visit. */
+export function searchWithJoinCode(search: string, code: string): string {
+  const params = new URLSearchParams(search);
+  params.delete('watch');
+  params.set('join', code);
+  return `?${params.toString()}`;
+}
+
+/** The link a host sends a friend. The origin comes from shareOrigin()
+ *  (portal.ts): the page's own, except inside a portal's embed. */
 export function buildShareLink(origin: string, code: string): string {
   return `${origin}/?join=${code}`;
 }
