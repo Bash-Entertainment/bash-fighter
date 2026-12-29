@@ -429,6 +429,9 @@ export class Sim {
   // deferred until every fighter has stepped so two same-tick swings both
   // land instead of the lower slot's hit cancelling the higher slot's.
   private readonly pendingItemUse: Int32Array;
+  /** Positions when the tick began; rebuilt every tick, so not saved. */
+  private readonly tickStartX: Int32Array;
+  private readonly tickStartY: Int32Array;
   private readonly itemsData: Int32Array;
   private readonly hazardsData: Int32Array;
   private readonly itemSet: ItemSet;
@@ -461,6 +464,8 @@ export class Sim {
     this.hitMoveFrame = new Int32Array(numFighters);
     this.hitShielding = new Uint8Array(numFighters);
     this.pendingItemUse = new Int32Array(numFighters).fill(-1);
+    this.tickStartX = new Int32Array(numFighters);
+    this.tickStartY = new Int32Array(numFighters);
     this.grid = new SpatialGrid(numFighters);
     this.rng = seedRng(seed);
     this.characters =
@@ -1057,6 +1062,11 @@ export class Sim {
       return;
     }
     for (let i = 0; i < this.numFighters; i++) {
+      const base = i * FighterField.FIELD_COUNT;
+      this.tickStartX[i] = this.data[base + FighterField.POS_X] as number;
+      this.tickStartY[i] = this.data[base + FighterField.POS_Y] as number;
+    }
+    for (let i = 0; i < this.numFighters; i++) {
       this.stepFighter(i, inputs[i] as InputFrame);
     }
     // Same-frame trades (#219): every attacker's hitboxes come from where
@@ -1556,15 +1566,17 @@ export class Sim {
     return x;
   }
 
-  /** Is a living opponent right in front, in the direction of travel? */
+  /** Is a living opponent right in front, in the direction of travel?
+   * Reads where opponents stood when the tick began, so the answer does not
+   * depend on which slot moved first. */
   private opponentAhead(index: number, posX: Fixed, posY: Fixed, velX: Fixed): boolean {
     const d = this.data;
     for (let i = 0; i < this.numFighters; i++) {
       const base = i * FighterField.FIELD_COUNT;
       if (i === index || d[base + FighterField.ELIMINATED] !== 0) continue;
-      const dx = fx.sub(d[base + FighterField.POS_X] as Fixed, posX);
+      const dx = fx.sub(this.tickStartX[i] as Fixed, posX);
       if (velX > 0 ? dx <= 0 : dx >= 0) continue;
-      const dy = fx.sub(d[base + FighterField.POS_Y] as Fixed, posY);
+      const dy = fx.sub(this.tickStartY[i] as Fixed, posY);
       if (fx.abs(dx) <= GROUND_ATTACK_STOP_GAP_X && fx.abs(dy) < GROUND_ATTACK_STOP_GAP_Y) return true;
     }
     return false;
