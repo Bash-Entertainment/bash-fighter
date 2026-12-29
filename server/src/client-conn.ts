@@ -60,6 +60,8 @@ export interface ClientConn {
    *  connection because an auto-requeued player often never unloads the page
    *  and so sends no end-of-session report to carry the same flag. */
   requeuedAtJoin: boolean;
+  /** Unreadable control messages dropped on this socket. */
+  ignoredMessages: number;
 }
 
 /** See pendingSessionEnds in index.ts for what this is and when it is
