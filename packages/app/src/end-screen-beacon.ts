@@ -3,7 +3,7 @@
 // the others closed the page at once or stayed on a stopped countdown.
 import { apiRequest } from './portal.ts';
 
-export type EndScreenOutcome = 'button' | 'auto' | 'left';
+export type EndScreenOutcome = 'button' | 'other-fighter' | 'auto' | 'left';
 
 export interface EndScreenBeaconBody {
   outcome: EndScreenOutcome;

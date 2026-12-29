@@ -303,7 +303,8 @@ export function parseTitleBeacon(raw: unknown): TitleBeaconEvent | null {
 /** How one visit to the online end screen finished
  *  (packages/app/src/end-screen-beacon.ts). */
 export interface EndScreenEvent {
-  outcome: 'button' | 'auto' | 'left';
+  /** 'button' is "Play again"; 'other-fighter' is the offer to switch. */
+  outcome: 'button' | 'other-fighter' | 'auto' | 'left';
   seconds: number;
   countdown: boolean;
   touch: boolean;
@@ -316,7 +317,7 @@ export type StoredEndScreenRecord = { type: 'endScreen'; ts: string } & EndScree
 export function parseEndScreenBeacon(raw: unknown): EndScreenEvent | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const b = raw as Record<string, unknown>;
-  if (b.outcome !== 'button' && b.outcome !== 'auto' && b.outcome !== 'left') return null;
+  if (b.outcome !== 'button' && b.outcome !== 'auto' && b.outcome !== 'left' && b.outcome !== 'other-fighter') return null;
   if (typeof b.seconds !== 'number' || !Number.isFinite(b.seconds)) return null;
   return {
     outcome: b.outcome,
