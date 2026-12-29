@@ -5,6 +5,7 @@ import { readPlayedFighters, recordPlayedFighter, suggestFighter } from '../figh
 import { activeTrail, finishMatch, readFinished, trailHintDue } from '../trail-unlocks.ts';
 import { isTimedBrawl, ticksRemaining } from '../timed-brawl.ts';
 import { buildShareLink } from '../join-link.ts';
+import { shareOrigin } from '../portal.ts';
 import type { EliminationRatingOffer } from '../elimination-rating.ts';
 import type { EliminationRatingPanel } from '../ui/elimination-rating-panel.ts';
 import type { SpectateChip } from '../ui/spectate-chip.ts';
@@ -311,7 +312,7 @@ export class OnlineMatchFlow {
     const watching = (this.ctx.session.netMatch?.localSlot() ?? 0) < 0;
     waitingScreen.setSpectating(watching);
     waitingScreen.setShareLink(
-      !watching && this.currentJoinCode ? buildShareLink(location.origin, this.currentJoinCode) : null,
+      !watching && this.currentJoinCode ? buildShareLink(shareOrigin(), this.currentJoinCode) : null,
     );
     waitingScreen.setCount(players, capacity, countdownTicks);
     waitingScreen.show();

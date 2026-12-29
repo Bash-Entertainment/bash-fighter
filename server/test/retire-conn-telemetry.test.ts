@@ -54,6 +54,7 @@ function makeConn(id: string, readyState: number): ClientConn {
     connectedAt: Date.now(),
     reconnectCount: 0,
     requeuedAtJoin: false,
+    ignoredMessages: 0,
   };
 }
 

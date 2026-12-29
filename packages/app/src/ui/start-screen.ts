@@ -5,9 +5,9 @@
 import { DEFAULT_P1_BINDING, DEFAULT_P2_BINDING, type KeyBinding } from '@bash-fighter/input';
 import { DEFAULT_CHARACTER_ID } from '@bash-fighter/content';
 import { MAX_NAME_LENGTH } from '@bash-fighter/net/src/protocol.ts';
-import { renderBindingRows } from './binding-keycaps.ts';
+import { renderBindingRows, renderHeroControlChips } from './binding-keycaps.ts';
 import { CharacterSelect } from './character-select.ts';
-import { outboundLinksAllowed } from '../portal.ts';
+import { outboundLinksAllowed, shareOrigin } from '../portal.ts';
 
 /** localStorage key the chosen display name is persisted under, so a
  *  returning player never has to retype it. Deliberately separate from
@@ -42,6 +42,7 @@ export class StartScreen {
   private readonly p1BindingsEl: HTMLDivElement;
   private readonly p2BindingsEl: HTMLDivElement;
   private readonly nameInput: HTMLInputElement;
+  private touchControlsActive = false;
 
   /** Hide the full-bleed attract background when attract mode will not run
    *  (narrow viewports skip it for performance), so a phone gets the plain
@@ -55,6 +56,7 @@ export class StartScreen {
    *  which is where touch capability is decided once at load: a phone player
    *  reading "A/D move / Space jump" has been told nothing at all. */
   useTouchControls(): void {
+    this.touchControlsActive = true;
     const row = this.root.querySelector('.how-to-play-controls');
     if (!row) return;
     row.textContent = '';
@@ -103,7 +105,7 @@ export class StartScreen {
           <h2 class="section-label">How to play</h2>
           <p>Knock other fighters off the arena. Your first matches are short timed brawls: you respawn, and the most knockouts wins. The in-match HUD always shows the current rules.</p>
           <p>Damage makes you fly farther, so a damaged fighter is one hit from being knocked out.</p>
-          ${outboundLinksAllowed() ? '<p><a id="guide-link" href="/guide/" target="_blank">Read the full guide: controls, fighters, moves and stages</a></p>' : ''}
+          ${outboundLinksAllowed() ? `<p><a id="guide-link" href="${shareOrigin()}/guide/" target="_blank">Read the full guide: controls, fighters, moves and stages</a></p>` : ''}
         </section>
         <section class="fighter-select">
           <h2 class="section-label">Choose your fighter</h2>
@@ -199,6 +201,9 @@ export class StartScreen {
   updateBindings(p1: KeyBinding, p2: KeyBinding): void {
     renderBindingRows(this.p1BindingsEl, p1);
     renderBindingRows(this.p2BindingsEl, p2);
+    if (this.touchControlsActive) return;
+    const row = this.root.querySelector('.how-to-play-controls') as HTMLElement | null;
+    if (row) renderHeroControlChips(row, p1);
   }
 
   show(): void {
