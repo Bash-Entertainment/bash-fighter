@@ -1671,10 +1671,11 @@ export class Sim {
     if (!aabbOverlap(hitboxBox, defenderBox)) return;
 
     this.dedup[dedupIdx] = moveInstance;
-    d[dBase + FighterField.LAST_ATTACKER] = attacker;
-    d[dBase + FighterField.LAST_HIT_TICK] = this.tick;
 
     if (this.tryBlockWithShield(defender, dBase, hb.damage)) return;
+
+    d[dBase + FighterField.LAST_ATTACKER] = attacker;
+    d[dBase + FighterField.LAST_HIT_TICK] = this.tick;
 
     // Hit during a shield break (#217): the hit ends the break, as is the
     // genre convention for punishing a broken shield. Clear the break stun

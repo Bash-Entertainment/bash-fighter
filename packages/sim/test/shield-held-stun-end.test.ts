@@ -70,10 +70,11 @@ describe('Held shield stays active when shieldstun ends (#328)', () => {
       const a2 = t === 3 ? JAB : NEUTRAL;
       sim.advance([SHIELD, a1, a2]);
       const d = sim.getFighter(0);
+      const tickSimulated = sim.getTick() - 1;
       if (firstHitTick < 0 && d.shieldStun > 0) {
-        firstHitTick = d.lastHitTick ?? (sim.getTick() - 1);
+        firstHitTick = tickSimulated;
         assert.equal(d.shieldStun, 3, 'first jab applies 3 ticks of shieldstun');
-      } else if (firstHitTick >= 0 && d.lastHitTick === firstHitTick + 3) {
+      } else if (firstHitTick >= 0 && tickSimulated === firstHitTick + 3) {
         assert.equal(d.percent, 0, 'held shield must block the second hit with no damage leak');
         assert.equal(d.state, FighterStateId.SHIELD, 'defender must stay in SHIELD on expiry tick');
         assert.ok(d.shieldHealth < fx.fromInt(97), 'second hit also drains shield health');
@@ -93,9 +94,10 @@ describe('Held shield stays active when shieldstun ends (#328)', () => {
       const releaseNow = firstHitTick >= 0 && sim.getTick() === firstHitTick + 3;
       sim.advance([releaseNow ? NEUTRAL : SHIELD, t === 0 ? JAB : NEUTRAL, t === 3 ? JAB : NEUTRAL]);
       const d = sim.getFighter(0);
+      const tickSimulated = sim.getTick() - 1;
       if (firstHitTick < 0 && d.shieldStun > 0) {
-        firstHitTick = d.lastHitTick ?? (sim.getTick() - 1);
-      } else if (firstHitTick >= 0 && d.lastHitTick === firstHitTick + 3) {
+        firstHitTick = tickSimulated;
+      } else if (firstHitTick >= 0 && tickSimulated === firstHitTick + 3) {
         assert.ok(d.percent > 0, 'releasing shield on expiry tick lets the second hit land');
         assert.equal(d.state, FighterStateId.HITSTUN);
         return;
