@@ -55,6 +55,13 @@ export const JUMP_VELOCITY: Fixed = fx.fromFloat(14.0);
 // feel per the wiki's "Combat Model" doc guidance to document tuning calls.
 export const DOUBLE_JUMP_VELOCITY: Fixed = fx.fromFloat(14.0 * 0.85);
 export const MOVE_SPEED: Fixed = fx.fromFloat(4.5);
+/** Walking speed while a grounded attack plays (stick fully held). */
+const GROUND_ATTACK_WALK_SPEED: Fixed = fx.fromFloat(1.5);
+/** Share of the speed above that walk kept each tick of a grounded attack. */
+const GROUND_ATTACK_SLIDE_KEEP: Fixed = fx.fromFloat(0.8);
+/** An attacker stops this far from an opponent instead of sliding through. */
+const GROUND_ATTACK_STOP_GAP_X: Fixed = fx.fromInt(12);
+const GROUND_ATTACK_STOP_GAP_Y: Fixed = fx.fromInt(20);
 export const TERMINAL_VELOCITY: Fixed = fx.fromFloat(-20.0);
 
 // --- Control feel: input buffer, coyote time, short hop, fast-fall --------
@@ -112,6 +119,10 @@ export const SHIELD_MAX_HEALTH: Fixed = fx.fromInt(100);
 export const SHIELD_DAMAGE_MULTIPLIER: Fixed = fx.fromFloat(1.2);
 export const SHIELD_STUN_PER_DAMAGE: Fixed = fx.fromFloat(1.0);
 export const SHIELD_BREAK_HITSTUN_TICKS = 120;
+/** Ticks for shield health to refill from empty to max while not shielding
+ * and not in shieldstun (10s at 60Hz). */
+export const SHIELD_REFILL_TICKS = 600;
+export const SHIELD_REGEN_PER_TICK: Fixed = fx.fromFloat(fx.toFloat(SHIELD_MAX_HEALTH) / SHIELD_REFILL_TICKS);
 
 // --- Items (this task's item 1) -------------------------------------------
 // Small fixed pool of concurrently-live item instances, preallocated like
@@ -272,6 +283,12 @@ const RING_HARD_MARGIN_DECAY_START_DEN = 4;
 /** Small constant inward nudge applied to velocity while taking ring damage -- what makes the
  * ring push fighters together rather than just hurt them in place. */
 const RING_INWARD_PUSH = fx.fromFloat(0.35);
+/** Least distance per tick that a rookie-boosted seat is carried back from
+ * past the outer edge: new players often don't steer back and would die. */
+export const ROOKIE_GLIDE_STEP = fx.fromInt(12);
+/** How far inside the ring's side edges a stocks respawn must land. */
+const RESPAWN_RING_INSET = fx.fromInt(20);
+const PASS_THROUGH_PENALTY = 2 ** 32;
 
 /** Max jumps allowed per airborne phase: one grounded jump + one aerial
  * ("double") jump, matching standard platform-fighter convention. */
@@ -369,10 +386,11 @@ const DEFAULT_CHARACTER: CharacterData = {
 };
 
 const STICK_MOVE_THRESHOLD: Fixed = fx.fromFloat(0.5);
-// Fighters mid-RESPAWN/DEAD are parked far below the arena so they can
+// Fighters mid-RESPAWN/DEAD are parked far outside the arena so they can
 // never be a candidate in the broad-phase grid or blast-zone check while
-// inactive; this is simpler than adding an "active" bit to every hot-path
-// read and is itself a deterministic constant, not wall-clock/random.
+// inactive. Note: fx.fromInt(-100000) is outside Q16.16's +/-32767 range and
+// wraps to about y = +31072, so they actually sit far ABOVE the arena, which
+// is still outside every blast rect. Deterministic constant, not wall-clock/random.
 const LIMBO_Y: Fixed = fx.fromInt(-100000);
 
 export class Sim {
@@ -407,6 +425,13 @@ export class Sim {
   private readonly hitMoveId: Int32Array;
   private readonly hitMoveFrame: Int32Array;
   private readonly hitShielding: Uint8Array;
+  // Item slot each fighter swung this tick, or -1 (#390). Item use is
+  // deferred until every fighter has stepped so two same-tick swings both
+  // land instead of the lower slot's hit cancelling the higher slot's.
+  private readonly pendingItemUse: Int32Array;
+  /** Positions when the tick began; rebuilt every tick, so not saved. */
+  private readonly tickStartX: Int32Array;
+  private readonly tickStartY: Int32Array;
   private readonly itemsData: Int32Array;
   private readonly hazardsData: Int32Array;
   private readonly itemSet: ItemSet;
@@ -438,6 +463,9 @@ export class Sim {
     this.hitMoveId = new Int32Array(numFighters);
     this.hitMoveFrame = new Int32Array(numFighters);
     this.hitShielding = new Uint8Array(numFighters);
+    this.pendingItemUse = new Int32Array(numFighters).fill(-1);
+    this.tickStartX = new Int32Array(numFighters);
+    this.tickStartY = new Int32Array(numFighters);
     this.grid = new SpatialGrid(numFighters);
     this.rng = seedRng(seed);
     this.characters =
@@ -524,6 +552,43 @@ export class Sim {
     return points[bestIdx] as { x: Fixed; y: Fixed };
   }
 
+  /** The seat's spawn point while it is well inside the current ring,
+   * otherwise the nearest solid ground that is: late in a match the ring
+   * can leave every spawn point outside, where a respawn dies instantly. */
+  private ringSafeSpawnPoint(index: number): { x: Fixed; y: Fixed } {
+    const usual = this.spawnPoint(index);
+    const minX = fx.add(this.blastMinX, RESPAWN_RING_INSET);
+    const maxX = fx.sub(this.blastMaxX, RESPAWN_RING_INSET);
+    if (usual.x >= minX && usual.x <= maxX && usual.y >= this.blastMinY && usual.y <= this.blastMaxY) return usual;
+
+    let best = usual;
+    let bestShift = Number.POSITIVE_INFINITY;
+    for (const p of this.arena.platforms) {
+      if (p.y < this.blastMinY || p.y > this.blastMaxY) continue;
+      // The platform's edge wins over the inset when the ring barely reaches it.
+      const x = fx.min(fx.max(fx.min(fx.max(usual.x, minX), maxX), p.minX), p.maxX);
+      if (x < this.blastMinX || x > this.blastMaxX) continue;
+      // Any solid ground beats a pass-through ledge, however far.
+      const shift = Math.abs(x - usual.x) + (p.kind === 'pass-through' ? PASS_THROUGH_PENALTY : 0);
+      if (shift < bestShift) {
+        bestShift = shift;
+        best = { x, y: p.y };
+      }
+    }
+    return { x: this.clearOfWalls(best.x, best.y, index), y: best.y };
+  }
+
+  /** Moves a respawn x that would sit inside a wall to its stage-side face. */
+  private clearOfWalls(x: Fixed, y: Fixed, index: number): Fixed {
+    const character = this.characters[index] as CharacterData;
+    const halfWidth = fx.div(character.hurtboxWidth, fx.fromInt(2));
+    for (const w of this.arena.walls ?? []) {
+      if (y < w.minY || y > w.maxY || Math.abs(x - w.x) >= halfWidth) continue;
+      return w.x > 0 ? fx.sub(w.x, halfWidth) : fx.add(w.x, halfWidth);
+    }
+    return x;
+  }
+
   /** Full reset for match start: stocks, KO/death counts, placement, and
    * elimination state all cleared. Distinct from `respawnFighter`, which
    * is a mid-match life reset that preserves match-level stats. */
@@ -581,12 +646,9 @@ export class Sim {
     const base = index * FighterField.FIELD_COUNT;
     const d = this.data;
     // 'timedKO' uses the scrum-avoiding spawn choice (see
-    // respawnSpawnPoint's comment); 'stocks' keeps the original
-    // round-robin spawnPoint unchanged -- it predates this task, is
-    // golden-hash-fixed (replay-hashes.json uses 'stocks'), and changing
-    // its respawn spot choice is a real behaviour change with no bug
-    // report behind it, not something to bundle into this task silently.
-    const sp = this.settings.winCondition === 'timedKO' ? this.respawnSpawnPoint(index) : this.spawnPoint(index);
+    // respawnSpawnPoint's comment); 'stocks' keeps the seat's own point
+    // unless the closing ring has passed it.
+    const sp = this.settings.winCondition === 'timedKO' ? this.respawnSpawnPoint(index) : this.ringSafeSpawnPoint(index);
     d[base + FighterField.POS_X] = sp.x as number;
     d[base + FighterField.POS_Y] = sp.y as number;
     d[base + FighterField.VEL_X] = 0;
@@ -774,6 +836,22 @@ export class Sim {
       // field -- it cannot affect determinism or the replay-hash goldens.
       inRingDanger: (d[base + FighterField.RING_DAMAGE_TICK] as number) === this.tick - 1,
     };
+  }
+
+  /** Fuse ticks left on the armed bomb `owner` set down in `slot`, or -1 if
+   * the slot holds none of theirs. Bots ask this for every slot every tick
+   * (#316), so unlike getItem it allocates nothing. */
+  getArmedFuse(slot: number, owner: number): number {
+    const base = slot * ItemField.FIELD_COUNT;
+    const d = this.itemsData;
+    if (d[base + ItemField.ACTIVE] === 0 || d[base + ItemField.STATE] !== ItemState.ARMED) return -1;
+    if (d[base + ItemField.OWNER] !== owner) return -1;
+    return d[base + ItemField.FUSE] as number;
+  }
+
+  /** Tuning of an item type in this match's item set. */
+  getItemType(typeId: number): ItemTypeDef | undefined {
+    return findItemType(this.itemSet, typeId);
   }
 
   /** Read-only view of item slot `slot` for tests/tools — not used in the
@@ -984,7 +1062,45 @@ export class Sim {
       return;
     }
     for (let i = 0; i < this.numFighters; i++) {
+      const base = i * FighterField.FIELD_COUNT;
+      this.tickStartX[i] = this.data[base + FighterField.POS_X] as number;
+      this.tickStartY[i] = this.data[base + FighterField.POS_Y] as number;
+    }
+    for (let i = 0; i < this.numFighters; i++) {
       this.stepFighter(i, inputs[i] as InputFrame);
+    }
+    // Same-frame trades (#219): every attacker's hitboxes come from where
+    // its move stood *before* any hit this tick, so a fighter hit by a
+    // lower slot still lands its own same-frame hit instead of having it
+    // cancelled by that hit's HITSTUN (which clears MOVE_ID/MOVE_FRAME).
+    // Only these three fields need snapshotting: a hit never changes an
+    // attacker's FACING, POS_X/POS_Y or MOVE_INSTANCE (only stepFighter
+    // does).
+    // The defender's shield state is snapshotted too (#264): whether a hit
+    // lands on the shield depends on whether the defender *started* the
+    // tick shielding, not on whether a lower slot already broke it this
+    // tick. Every other defender field stays live and is applied in slot
+    // order, so damage and knockback from several attackers still stack.
+    // Taken before the item swings below, which read the same shield state
+    // (#389): reading last tick's copy would also differ after loadState,
+    // since these arrays are not saved.
+    for (let i = 0; i < this.numFighters; i++) {
+      const base = i * FighterField.FIELD_COUNT;
+      const state = this.data[base + FighterField.STATE] as number;
+      this.hitAttacking[i] = state === FighterStateId.ATTACK ? 1 : 0;
+      this.hitMoveId[i] = this.data[base + FighterField.MOVE_ID] as number;
+      this.hitMoveFrame[i] = this.data[base + FighterField.MOVE_FRAME] as number;
+      this.hitShielding[i] = state === FighterStateId.SHIELD ? 1 : 0;
+    }
+    // Apply item swings after every fighter has stepped (#390): a lower
+    // slot's bat hit must not put a higher slot into HITSTUN before its own
+    // swing is recorded, so both same-tick swings land.
+    for (let i = 0; i < this.numFighters; i++) {
+      const slot = this.pendingItemUse[i] as number;
+      if (slot >= 0) {
+        this.pendingItemUse[i] = -1;
+        this.useHeldItem(i, slot);
+      }
     }
     // Hit resolution runs after movement, in fixed ascending fighter-index
     // order for attackers, and the broad-phase grid's candidate order is
@@ -1001,26 +1117,6 @@ export class Sim {
         return s !== FighterStateId.DEAD && s !== FighterStateId.RESPAWN;
       },
     );
-    // Same-frame trades (#219): every attacker's hitboxes come from where
-    // its move stood *before* any hit this tick, so a fighter hit by a
-    // lower slot still lands its own same-frame hit instead of having it
-    // cancelled by that hit's HITSTUN (which clears MOVE_ID/MOVE_FRAME).
-    // Only these three fields need snapshotting: a hit never changes an
-    // attacker's FACING, POS_X/POS_Y or MOVE_INSTANCE (only stepFighter
-    // does).
-    // The defender's shield state is snapshotted too (#264): whether a hit
-    // lands on the shield depends on whether the defender *started* the
-    // tick shielding, not on whether a lower slot already broke it this
-    // tick. Every other defender field stays live and is applied in slot
-    // order, so damage and knockback from several attackers still stack.
-    for (let i = 0; i < this.numFighters; i++) {
-      const base = i * FighterField.FIELD_COUNT;
-      const state = this.data[base + FighterField.STATE] as number;
-      this.hitAttacking[i] = state === FighterStateId.ATTACK ? 1 : 0;
-      this.hitMoveId[i] = this.data[base + FighterField.MOVE_ID] as number;
-      this.hitMoveFrame[i] = this.data[base + FighterField.MOVE_FRAME] as number;
-      this.hitShielding[i] = state === FighterStateId.SHIELD ? 1 : 0;
-    }
     for (let attacker = 0; attacker < this.numFighters; attacker++) {
       this.resolveHitsFor(attacker);
     }
@@ -1066,8 +1162,32 @@ export class Sim {
     this.trySpawnItem();
     this.refillWeapons();
     this.trySpawnHazard();
+    let eliminatedThisTick = 0;
     for (let i = 0; i < this.numFighters; i++) {
-      this.checkBlastZone(i);
+      if (this.checkBlastZone(i)) {
+        eliminatedThisTick++;
+      }
+    }
+    if (eliminatedThisTick > 0) {
+      const remainingAfter = this.numFighters - (this.eliminatedCount + eliminatedThisTick);
+      const isFinalDraw = remainingAfter === 0 && eliminatedThisTick > 1;
+      if (isFinalDraw) {
+        this.eliminatedCount = (this.eliminatedCount + eliminatedThisTick) | 0;
+      }
+      for (let i = 0; i < this.numFighters; i++) {
+        const base = i * FighterField.FIELD_COUNT;
+        if (
+          (this.data[base + FighterField.ELIMINATED] as number) !== 0 &&
+          (this.data[base + FighterField.ELIMINATED_TICK] as number) === this.tick
+        ) {
+          if (isFinalDraw) {
+            this.data[base + FighterField.PLACEMENT] = 2;
+          } else {
+            this.eliminatedCount = (this.eliminatedCount + 1) | 0;
+            this.data[base + FighterField.PLACEMENT] = this.numFighters - this.eliminatedCount + 1;
+          }
+        }
+      }
     }
     // Draw one RNG value per tick so PRNG progression is itself part of the
     // deterministic, hashable state (exercises the RNG in the hot path
@@ -1173,6 +1293,15 @@ export class Sim {
     let moveId = d[base + FighterField.MOVE_ID] as number;
     let moveFrame = d[base + FighterField.MOVE_FRAME] as number;
 
+    // Shield slowly refills while it is down and out of shieldstun (#391).
+    if (state !== FighterStateId.SHIELD && shieldStun === 0) {
+      const health = d[base + FighterField.SHIELD_HEALTH] as number;
+      if (health < SHIELD_MAX_HEALTH) {
+        const next = fx.add(health, SHIELD_REGEN_PER_TICK);
+        d[base + FighterField.SHIELD_HEALTH] = next > SHIELD_MAX_HEALTH ? SHIELD_MAX_HEALTH : next;
+      }
+    }
+
     const character = this.characters[index] as CharacterData;
 
     // Coyote time: the value read here is this tick's allowance; grounded and
@@ -1225,11 +1354,16 @@ export class Sim {
       shieldStun = (shieldStun - 1) | 0;
       if (shieldStun === 0) {
         // Only a shield break leaves health at 0 (#217): refill it as the
-        // break stun ends. Ordinary shieldstun keeps whatever health is left.
+        // break stun ends. Ordinary shieldstun keeps whatever health is left,
+        // and stays in SHIELD if still grounded and holding shield (#328).
         if ((d[base + FighterField.SHIELD_HEALTH] as number) <= 0) {
           d[base + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
+          this.setState(base, FighterStateId.IDLE);
+        } else if (grounded && (input.buttons & BUTTON_SHIELD) !== 0) {
+          this.setState(base, FighterStateId.SHIELD);
+        } else {
+          this.setState(base, FighterStateId.IDLE);
         }
-        this.setState(base, FighterStateId.IDLE);
       }
       this.writeBack(base, { posX, posY, velX: 0, velY: 0, grounded, facing, moveId: -1, moveFrame: 0, hitstun, shieldStun });
       return;
@@ -1256,14 +1390,14 @@ export class Sim {
         // definition); one already under way carries through it.
         velY = this.applyAirborneGravity(base, velY, input.stickY, false);
       } else {
-        velX = 0;
+        velX = this.groundAttackVelocity(index, posX, posY, velX, input.stickX);
       }
       const prevY = posY;
       const prevX = posX;
       posX = fx.add(posX, velX);
       const wallHalfWidth = fx.div(character.hurtboxWidth, fx.fromInt(2));
       posX = this.clampToWalls(prevX, posX, posY, wallHalfWidth);
-      posX = this.clampToStageExtent(posX);
+      posX = this.clampToStageExtent(index, prevX, posX);
       posY = fx.add(posY, velY);
       const dropThroughTimer = d[base + FighterField.DROP_THROUGH_TIMER] as number;
       const landing = this.findLandingPlatform(posX, prevY, posY, dropThroughTimer > 0);
@@ -1293,6 +1427,11 @@ export class Sim {
       return;
     }
 
+    // Turn before any attack or item use starts, so a direction pressed
+    // together with the button (or while it is held) aims that way.
+    if (input.stickX > 0) facing = 1;
+    else if (input.stickX < 0) facing = -1;
+
     // The special reads the held button only, with no press buffer: a
     // buffer would need a new FighterField, and growing the state layout
     // would change every recorded golden hash for a button those
@@ -1301,7 +1440,7 @@ export class Sim {
     if (wantsSpecial && findMove(character, MoveId.SPECIAL)) {
       this.startMove(index, base, MoveId.SPECIAL);
       d[base + FighterField.ATTACK_BUFFER] = 0;
-      this.writeBack(base, { posX, posY, velX: grounded ? 0 : velX, velY, grounded, facing, moveId: MoveId.SPECIAL, moveFrame: 0, hitstun, shieldStun });
+      this.writeBack(base, { posX, posY, velX, velY, grounded, facing, moveId: MoveId.SPECIAL, moveFrame: 0, hitstun, shieldStun });
       return;
     }
 
@@ -1310,7 +1449,7 @@ export class Sim {
     if (heldItemSlot >= 0) {
       // Holding an item takes over the attack button entirely; the
       // character's own moves don't fire until the item is used/gone.
-      this.useHeldItem(index, heldItemSlot);
+      this.pendingItemUse[index] = heldItemSlot;
       d[base + FighterField.ATTACK_BUFFER] = 0;
       this.writeBack(base, { posX, posY, velX, velY, grounded, facing, moveId, moveFrame, hitstun, shieldStun });
       return;
@@ -1325,14 +1464,12 @@ export class Sim {
       if (findMove(character, chosen)) {
         this.startMove(index, base, chosen);
         d[base + FighterField.ATTACK_BUFFER] = 0;
-        this.writeBack(base, { posX, posY, velX: grounded ? 0 : velX, velY, grounded, facing, moveId: chosen, moveFrame: 0, hitstun, shieldStun });
+        this.writeBack(base, { posX, posY, velX, velY, grounded, facing, moveId: chosen, moveFrame: 0, hitstun, shieldStun });
         return;
       }
     }
 
     velX = fx.mul(input.stickX, MOVE_SPEED);
-    if (velX > 0) facing = 1;
-    else if (velX < 0) facing = -1;
 
     // Deliberate drop-through: holding stick-down and pressing jump while
     // grounded on a 'pass-through' platform drops the fighter through it
@@ -1383,7 +1520,7 @@ export class Sim {
     posX = fx.add(posX, velX);
     const wallHalfWidth = fx.div(character.hurtboxWidth, fx.fromInt(2));
     posX = this.clampToWalls(prevX, posX, posY, wallHalfWidth);
-    posX = this.clampToStageExtent(posX);
+    posX = this.clampToStageExtent(index, prevX, posX);
     posY = fx.add(posY, velY);
 
     const ignorePassThrough = droppingThrough || dropThroughTimer > 0;
@@ -1408,19 +1545,51 @@ export class Sim {
     this.writeBack(base, { posX, posY, velX, velY, grounded, facing, moveId: -1, moveFrame: 0, hitstun, shieldStun });
   }
 
-  /** Clamp posX to the stage's outer extent (leftmost minX to rightmost
-   * maxX over all platforms), so voluntary movement cannot walk off the
-   * stage's outer edges (only knockback can, matching the original
-   * 2-fighter behavior). Gaps *between* platforms are deliberately not
-   * clamped: a fighter can walk or drift into them and fall. */
-  private clampToStageExtent(posX: Fixed): Fixed {
-    let lo = posX;
-    let hi = posX;
-    this.arena.platforms.forEach((p, i) => {
-      lo = i === 0 ? p.minX : fx.min(lo, p.minX);
-      hi = i === 0 ? p.maxX : fx.max(hi, p.maxX);
-    });
-    return fx.clamp(posX, lo, hi);
+  /** Clamp a voluntary move to the stage's outer extent (leftmost minX to
+   * rightmost maxX over all platforms), so only knockback takes a fighter
+   * past the outer edges. One already past an edge is left where they are:
+   * they can come back, but not go further out. A seat with the rookie
+   * boost is also carried back (see ROOKIE_GLIDE_STEP). Gaps *between*
+   * platforms are deliberately not clamped: a fighter can walk or drift
+   * into them and fall. */
+  private clampToStageExtent(index: number, prevX: Fixed, candidateX: Fixed): Fixed {
+    let left = (this.arena.platforms[0] as Platform).minX;
+    let right = (this.arena.platforms[0] as Platform).maxX;
+    for (const p of this.arena.platforms) {
+      left = fx.min(left, p.minX);
+      right = fx.max(right, p.maxX);
+    }
+    const x = fx.clamp(candidateX, fx.min(prevX, left), fx.max(prevX, right));
+    if (this.rookieScaleFixed[index] === 1 << 16) return x;
+    if (prevX < left) return fx.max(x, fx.min(fx.add(prevX, ROOKIE_GLIDE_STEP), left));
+    if (prevX > right) return fx.min(x, fx.max(fx.sub(prevX, ROOKIE_GLIDE_STEP), right));
+    return x;
+  }
+
+  /** Is a living opponent right in front, in the direction of travel?
+   * Reads where opponents stood when the tick began, so the answer does not
+   * depend on which slot moved first. */
+  private opponentAhead(index: number, posX: Fixed, posY: Fixed, velX: Fixed): boolean {
+    const d = this.data;
+    for (let i = 0; i < this.numFighters; i++) {
+      const base = i * FighterField.FIELD_COUNT;
+      if (i === index || d[base + FighterField.ELIMINATED] !== 0) continue;
+      const dx = fx.sub(this.tickStartX[i] as Fixed, posX);
+      if (velX > 0 ? dx <= 0 : dx >= 0) continue;
+      const dy = fx.sub(this.tickStartY[i] as Fixed, posY);
+      if (fx.abs(dx) <= GROUND_ATTACK_STOP_GAP_X && fx.abs(dy) < GROUND_ATTACK_STOP_GAP_Y) return true;
+    }
+    return false;
+  }
+
+  /** Horizontal speed during a grounded attack: running speed bleeds off
+   * into a slow walk in the held direction, instead of stopping dead. It
+   * never carries the fighter through an opponent or off its platform. */
+  private groundAttackVelocity(index: number, posX: Fixed, posY: Fixed, velX: Fixed, stickX: Fixed): Fixed {
+    const walk = fx.mul(stickX, GROUND_ATTACK_WALK_SPEED);
+    const next = fx.add(walk, fx.mul(fx.sub(velX, walk), GROUND_ATTACK_SLIDE_KEEP));
+    if (this.opponentAhead(index, posX, posY, next)) return 0;
+    return this.findStandingPlatform(fx.add(posX, next), posY) ? next : 0;
   }
 
   /** Short hop: releasing jump inside the window after a grounded takeoff
@@ -1561,40 +1730,11 @@ export class Sim {
     if (!aabbOverlap(hitboxBox, defenderBox)) return;
 
     this.dedup[dedupIdx] = moveInstance;
+
+    if (this.tryBlockWithShield(defender, dBase, hb.damage)) return;
+
     d[dBase + FighterField.LAST_ATTACKER] = attacker;
     d[dBase + FighterField.LAST_HIT_TICK] = this.tick;
-
-    // Same-tick shield hits (#264): use the defender's shield state from the
-    // start of the tick, so the outcome doesn't depend on slot order. A hit
-    // that lands on the same tick as a break is absorbed by the broken
-    // shield too (health stays 0, the break stun is kept), rather than
-    // ending the break and launching the defender only when its attacker
-    // happens to have the higher slot.
-    if ((this.hitShielding[defender] as number) === 1) {
-      const shieldLoss = fx.mul(hb.damage, SHIELD_DAMAGE_MULTIPLIER);
-      const healthBefore = d[dBase + FighterField.SHIELD_HEALTH] as number;
-      const healthAfter = fx.sub(healthBefore, shieldLoss);
-      d[dBase + FighterField.SHIELD_HEALTH] = healthAfter > 0 ? healthAfter : 0;
-      if (healthAfter <= 0) {
-        // Shield break (#217): drop the shield so the defender is actually
-        // open for the whole break stun. Staying in SHIELD meant the next
-        // hit landed on the shield again and overwrote the break stun with
-        // a small shieldstun. Health stays at 0 for the break and is
-        // refilled when the stun ends (stepFighter's shieldStun branch).
-        d[dBase + FighterField.SHIELD_STUN] = SHIELD_BREAK_HITSTUN_TICKS;
-        this.setState(dBase, FighterStateId.IDLE);
-      } else {
-        // Keep the longer shieldstun (#264): two chips on the same tick get
-        // the same stun in either slot order, and a chip never shortens a
-        // break stun set earlier this tick.
-        const stunTicks = fx.toInt(fx.mul(hb.damage, SHIELD_STUN_PER_DAMAGE));
-        const stun = stunTicks < 1 ? 1 : stunTicks;
-        if (stun > (d[dBase + FighterField.SHIELD_STUN] as number)) d[dBase + FighterField.SHIELD_STUN] = stun;
-      }
-      d[dBase + FighterField.VEL_X] = 0;
-      d[dBase + FighterField.VEL_Y] = 0;
-      return;
-    }
 
     // Hit during a shield break (#217): the hit ends the break, as is the
     // genre convention for punishing a broken shield. Clear the break stun
@@ -1674,9 +1814,43 @@ export class Sim {
       currentAttackerHitstop > hitstopTicks ? currentAttackerHitstop : hitstopTicks;
   }
 
+  /** Same-tick shield hits (#264): use the defender's shield state from the
+   * start of the tick, so the outcome doesn't depend on slot order. A hit
+   * that lands on the same tick as a break is absorbed by the broken
+   * shield too (health stays 0, the break stun is kept), rather than
+   * ending the break and launching the defender only when its attacker
+   * happens to have the higher slot. Returns true when the hit was blocked. */
+  private tryBlockWithShield(defender: number, dBase: number, damage: Fixed): boolean {
+    if ((this.hitShielding[defender] as number) !== 1) return false;
+    const d = this.data;
+    const shieldLoss = fx.mul(damage, SHIELD_DAMAGE_MULTIPLIER);
+    const healthBefore = d[dBase + FighterField.SHIELD_HEALTH] as number;
+    const healthAfter = fx.sub(healthBefore, shieldLoss);
+    d[dBase + FighterField.SHIELD_HEALTH] = healthAfter > 0 ? healthAfter : 0;
+    if (healthAfter <= 0) {
+      // Shield break (#217): drop the shield so the defender is actually
+      // open for the whole break stun. Staying in SHIELD meant the next
+      // hit landed on the shield again and overwrote the break stun with
+      // a small shieldstun. Health stays at 0 for the break and is
+      // refilled when the stun ends (stepFighter's shieldStun branch).
+      d[dBase + FighterField.SHIELD_STUN] = SHIELD_BREAK_HITSTUN_TICKS;
+      this.setState(dBase, FighterStateId.IDLE);
+    } else {
+      // Keep the longer shieldstun (#264): two chips on the same tick get
+      // the same stun in either slot order, and a chip never shortens a
+      // break stun set earlier this tick.
+      const stunTicks = fx.toInt(fx.mul(damage, SHIELD_STUN_PER_DAMAGE));
+      const stun = stunTicks < 1 ? 1 : stunTicks;
+      if (stun > (d[dBase + FighterField.SHIELD_STUN] as number)) d[dBase + FighterField.SHIELD_STUN] = stun;
+    }
+    d[dBase + FighterField.VEL_X] = 0;
+    d[dBase + FighterField.VEL_Y] = 0;
+    return true;
+  }
+
   /** Shared damage/knockback/hitstun application for items and hazards:
-   * same magnitude/hitstun formulas as tryApplyHit but with no shield
-   * interaction and no dedup table (an item/hazard is a single discrete
+   * same magnitude/hitstun formulas as tryApplyHit, with the same shield
+   * interaction but no dedup table (an item/hazard is a single discrete
    * event, not a multi-frame active window, so there is nothing to
    * dedupe against). Ignores DEAD/RESPAWN/invulnerable defenders like
    * combat hits do. `mirror` is true when the source point is to the
@@ -1699,6 +1873,11 @@ export class Sim {
     const defenderState = d[dBase + FighterField.STATE] as number;
     if (defenderState === FighterStateId.DEAD || defenderState === FighterStateId.RESPAWN) return;
     if ((d[dBase + FighterField.INVULN_TIMER] as number) > 0) return;
+
+    // A raised shield blocks item and hazard hits the same way it blocks a
+    // normal attack: shield health and shieldstun, no damage, knockback or
+    // KO credit.
+    if (this.tryBlockWithShield(defender, dBase, damage)) return;
 
     // Same as a melee hit (tryApplyHit): a hit ends any shield break or
     // shieldstun. A leftover SHIELD_STUN would freeze the fighter in place
@@ -1762,7 +1941,8 @@ export class Sim {
 
   /** Attack button pressed while holding an item: resolve its use-effect
    * per item kind (see items/types.ts for why each kind behaves as it
-   * does). Called from stepFighter instead of starting a character move. */
+   * does). Called from advance() after every fighter has stepped, for the
+   * swings noted during stepFighter (#390). */
   private useHeldItem(fighterIndex: number, slot: number): void {
     const base = slot * ItemField.FIELD_COUNT;
     const typeId = this.itemsData[base + ItemField.TYPE] as number;
@@ -1785,8 +1965,8 @@ export class Sim {
       return;
     }
     if (type.kind === 'melee') {
-      const offsetX = fx.mul(fx.fromFloat(0.9), fx.fromInt(facing < 0 ? -1 : 1));
-      const box = makeBoxCentered(fx.add(posX, offsetX), posY, type.boxWidth, type.boxHeight);
+      const offsetX = facing < 0 ? fx.neg(type.hitOffsetX) : type.hitOffsetX;
+      const box = makeBoxCentered(fx.add(posX, offsetX), posY, type.hitWidth, type.hitHeight);
       for (let target = 0; target < this.numFighters; target++) {
         if (target === fighterIndex || !this.isTargetable(target)) continue;
         const tBase = target * FighterField.FIELD_COUNT;
@@ -1880,7 +2060,7 @@ export class Sim {
         this.itemsData[base + ItemField.POS_X] = posX;
         const owner = this.itemsData[base + ItemField.OWNER] as number;
         let hit = false;
-        const box = makeBoxCentered(posX, posY, type.boxWidth, type.boxHeight);
+        const box = makeBoxCentered(posX, posY, type.hitWidth, type.hitHeight);
         for (let target = 0; target < this.numFighters && !hit; target++) {
           if (target === owner || !this.isTargetable(target)) continue;
           const tBase = target * FighterField.FIELD_COUNT;
@@ -1922,7 +2102,7 @@ export class Sim {
         const fuse = ((this.itemsData[base + ItemField.FUSE] as number) - 1) | 0;
         this.itemsData[base + ItemField.FUSE] = fuse;
         if (fuse <= 0) {
-          const blastBox = makeBoxCentered(posX, posY, type.boxWidth, type.boxHeight);
+          const blastBox = makeBoxCentered(posX, posY, type.hitWidth, type.hitHeight);
           const owner = this.itemsData[base + ItemField.OWNER] as number;
           for (let target = 0; target < this.numFighters; target++) {
             if (!this.isTargetable(target)) continue;
@@ -2081,8 +2261,11 @@ export class Sim {
       const cfg = this.hazardConfig;
       const velY = fx.add(this.hazardsData[base + HazardField.VEL_Y] as number, cfg.fallAccel);
       const posX = this.hazardsData[base + HazardField.POS_X] as number;
-      const posY = fx.add(this.hazardsData[base + HazardField.POS_Y] as number, velY);
-      this.hazardsData[base + HazardField.VEL_Y] = velY;
+      const prevY = this.hazardsData[base + HazardField.POS_Y] as number;
+      const nextY = fx.add(prevY, velY);
+      const landing = this.findLandingPlatform(posX, prevY, nextY);
+      const posY = landing ? landing.y : nextY;
+      this.hazardsData[base + HazardField.VEL_Y] = landing ? 0 : velY;
       this.hazardsData[base + HazardField.POS_Y] = posY;
 
       let hit = false;
@@ -2090,10 +2273,13 @@ export class Sim {
       for (let target = 0; target < this.numFighters && !hit; target++) {
         if (!this.isTargetable(target)) continue;
         const tBase = target * FighterField.FIELD_COUNT;
+        const tPosY = this.data[tBase + FighterField.POS_Y] as number;
+        // A rock stopped on a surface cannot hit a fighter standing below that surface (#370).
+        if (landing && tPosY < (landing.y as number)) continue;
         const tChar = this.characters[target] as CharacterData;
         const tBox = makeBoxCentered(
           this.data[tBase + FighterField.POS_X] as number,
-          this.data[tBase + FighterField.POS_Y] as number,
+          tPosY,
           tChar.hurtboxWidth,
           tChar.hurtboxHeight,
         );
@@ -2105,7 +2291,7 @@ export class Sim {
 
       const timer = ((this.hazardsData[base + HazardField.TIMER] as number) - 1) | 0;
       this.hazardsData[base + HazardField.TIMER] = timer;
-      if (hit || timer <= 0 || (posY as number) < (this.blastMinY as number)) {
+      if (hit || landing !== null || timer <= 0 || (posY as number) < (this.blastMinY as number)) {
         this.hazardsData[base + HazardField.ACTIVE] = 0;
       }
     }
@@ -2156,17 +2342,17 @@ export class Sim {
     return fx.mul(RING_HARD_MARGIN, t);
   }
 
-  private checkBlastZone(index: number): void {
+  private checkBlastZone(index: number): boolean {
     const base = index * FighterField.FIELD_COUNT;
     const d = this.data;
     const state = d[base + FighterField.STATE] as number;
-    if (state === FighterStateId.DEAD || state === FighterStateId.RESPAWN) return;
+    if (state === FighterStateId.DEAD || state === FighterStateId.RESPAWN) return false;
     const posX = d[base + FighterField.POS_X] as number;
     const posY = d[base + FighterField.POS_Y] as number;
 
     const outsideSoft =
       posX < this.blastMinX || posX > this.blastMaxX || posY < this.blastMinY || posY > this.blastMaxY;
-    if (!outsideSoft) return;
+    if (!outsideSoft) return false;
 
     // Falling below the stage floor (posY < blastMinY) is categorically different from being
     // pushed out through the shrinking ring's sides/top: it is a plain fall/self-destruct/walk-
@@ -2220,7 +2406,7 @@ export class Sim {
         // A gap in the platforms, not the ring: no ring chip damage, no RING_DAMAGE_TICK, no
         // inward nudge. Let them keep falling under ordinary physics; if nobody hit them
         // recently this resolves as a plain 'fall' once they cross the hard margin below.
-        return;
+        return false;
       }
       // Soft boundary: damaging pressure, not a kill. Accumulating percent both threatens the
       // hard backstop on its own over time and makes this fighter far easier for anyone else to
@@ -2240,7 +2426,7 @@ export class Sim {
       if (posX < this.blastMinX) d[base + FighterField.VEL_X] = fx.add(d[base + FighterField.VEL_X] as number, RING_INWARD_PUSH);
       else if (posX > this.blastMaxX) d[base + FighterField.VEL_X] = fx.sub(d[base + FighterField.VEL_X] as number, RING_INWARD_PUSH);
       if (posY > this.blastMaxY) d[base + FighterField.VEL_Y] = fx.sub(d[base + FighterField.VEL_Y] as number, RING_INWARD_PUSH);
-      return;
+      return false;
     }
 
     d[base + FighterField.DEATH_COUNT] = (d[base + FighterField.DEATH_COUNT] as number) + 1;
@@ -2301,12 +2487,10 @@ export class Sim {
     if (!respawns && stocksAfter <= 0) {
       d[base + FighterField.ELIMINATED] = 1;
       d[base + FighterField.ELIMINATED_TICK] = this.tick;
-      this.eliminatedCount = (this.eliminatedCount + 1) | 0;
-      d[base + FighterField.PLACEMENT] = this.numFighters - this.eliminatedCount + 1;
       d[base + FighterField.POS_X] = 0;
       d[base + FighterField.POS_Y] = LIMBO_Y;
       this.setState(base, FighterStateId.DEAD);
-      return;
+      return true;
     }
 
     d[base + FighterField.RESPAWN_TIMER] = this.settings.respawnDelayTicks;
@@ -2318,5 +2502,6 @@ export class Sim {
     d[base + FighterField.PERCENT] = 0;
     d[base + FighterField.SHIELD_HEALTH] = SHIELD_MAX_HEALTH;
     this.setState(base, FighterStateId.RESPAWN);
+    return false;
   }
 }

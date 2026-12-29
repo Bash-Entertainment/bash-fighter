@@ -84,7 +84,7 @@ export interface LobbyMessage {
   countdownTicks: number;
   names: string[];
   /** Plain-language name of the mode this lobby's match will run, e.g.
-   *  "Battle Royale — last fighter standing wins" or "Timed Brawl — most
+   *  "Battle Royale: last fighter standing wins" or "Timed Brawl: most
    *  knockouts in 90 seconds wins" (2026-09-11, mode rotation launch --
    *  see server/src/mode-rotation.ts's modeDisplayName). Never the raw
    *  internal identifier ('timedKO'/'battleRoyale'): a player must be
@@ -147,6 +147,7 @@ export interface ErrorMessage {
   t: 'error';
   code:
     | 'protocol_mismatch'
+    | 'no_match_to_spectate'
     | 'bad_message'
     | 'match_full'
     | 'server_error'

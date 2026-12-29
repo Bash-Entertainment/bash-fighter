@@ -2,7 +2,7 @@
 // or spectating it. Matches are fully isolated: no shared mutable state
 // between matches, no global game instance.
 import { randomBytes } from 'node:crypto';
-import { Sim, rookieScaleForMatchesPlayed, BUTTON_ATTACK, ONLINE_INTRO_FREEZE_TICKS, ONLINE_WEAPON_UNTIL_TICK, ONLINE_WEAPON_REFILL_TICKS, ONLINE_ITEM_SPAWN_INTERVAL_TICKS, type InputFrame, type MatchSettings, type WinCondition } from '@bash-fighter/sim/src/index.ts';
+import { Sim, rookieScaleForMatchesPlayed, BUTTON_ATTACK, BUTTON_SPECIAL, ONLINE_INTRO_FREEZE_TICKS, ONLINE_WEAPON_UNTIL_TICK, ONLINE_WEAPON_REFILL_TICKS, ONLINE_ITEM_SPAWN_INTERVAL_TICKS, type InputFrame, type MatchSettings, type WinCondition } from '@bash-fighter/sim/src/index.ts';
 import { newSeatTrace, observeTick, sampleSecond, type SeatTrace } from './session-trace.ts';
 import { BotController, BotDifficulty, deriveBotSeed, type BotDifficultyValue } from '@bash-fighter/sim/src/ai/bot.ts';
 import { createMatchSim, resolveCharacterId, DEFAULT_CHARACTER_ID, pickArenaId, pickFirstMatchArenaId, isKnownArenaId } from '@bash-fighter/content/src/index.ts';
@@ -76,6 +76,11 @@ function botDifficultyFromEnv(): BotDifficultyValue {
 export const TICK_HZ = 60;
 export const TICK_MS = 1000 / TICK_HZ;
 export const SNAPSHOT_EVERY_N_TICKS = Math.round(TICK_HZ / SNAPSHOT_HZ);
+/** How many consecutive sim ticks a playing match keeps running with zero
+ *  connected watchers before being declared abandoned (15s at 60Hz), so a
+ *  lone player reloading or briefly losing connection can reconnect without
+ *  losing their fight or score. Overridable for tests. */
+export const ABANDONED_GRACE_TICKS = Number(process.env.MATCH_ABANDONED_GRACE_TICKS ?? 15 * TICK_HZ);
 
 export interface Seat {
   slot: number;
@@ -108,9 +113,9 @@ export interface Seat {
    *  id, and is invalidated (set back to null) once the grace window
    *  expires or the fighter is eliminated. */
   resumeToken: string | null;
-  /** Wall-clock time (Date.now()) the seat's socket most recently closed,
-   *  or null while connected. */
-  disconnectedAt: number | null;
+  /** Wall-clock time (Date.now()) until which the disconnected player can
+   *  take this seat back, or null while connected. */
+  graceEndsAt: number | null;
   /** Wall-clock time (Date.now()) this seat was created. Used only for
    *  the engagement-telemetry `[sessionEnd]` log (server/src/index.ts) to
    *  measure how long a human sat in this seat before their session
@@ -146,6 +151,9 @@ export interface Seat {
    *  button held, used only to detect the next rising edge for
    *  attackPresses above. Not meaningful on its own. */
   attackHeldLast: boolean;
+  /** Same two fields for the special button. */
+  specialPresses: number;
+  specialHeldLast: boolean;
   /** Hits this seat's fighter landed on another fighter, and total %
    *  damage dealt doing so -- derived every tick in tickOnce by watching
    *  each *victim's* percent rise alongside their lastAttacker snapshot
@@ -236,6 +244,9 @@ export function seedFromMatchId(matchId: string): number {
 export class Match {
   readonly id: string;
   readonly capacity: number;
+  /** Bots fill the lobby up to this many seats. Lower than capacity in a
+   *  newcomer's private lobby, where every seat is open to friends. */
+  botFillSeats: number;
   readonly minimum: number;
   phase: MatchPhase = 'lobby';
   /** Why the match ended. 'abandoned_by_humans' means every human left,
@@ -333,7 +344,7 @@ export class Match {
   /** Win condition of the currently-running (or most recently run) sim,
    * for the [matchEnd] production log (2026-09-11, Timed Brawl). null
    * before start() has ever run. */
-  get winCondition(): string | null {
+  get winCondition(): WinCondition | null {
     return this.sim?.getMatchSettings().winCondition ?? null;
   }
 
@@ -435,6 +446,9 @@ export class Match {
    *  after elimination) stays alive (2026-09-09, see wiki 'Match
    *  Duration Contradiction: The Spire Firing Squad'). */
   private watcherCount = -1;
+  /** Consecutive sim ticks elapsed with watcherCount === 0. Reset whenever
+   *  watcherCount > 0 so each disconnect gets a full grace window. */
+  private emptyWatcherTicks = 0;
   /** Absolute upper bound on match ticks regardless of watcherCount, so a
    *  stuck client, a bot stalemate, or a bug that never lets
    *  sim.isMatchOver() return true can't tie up a Match/CPU slot forever
@@ -447,16 +461,23 @@ export class Match {
    *  if it fires before a reconnect cancels it. Cleared on reconnect,
    *  elimination, match end, or stop(). */
   private graceTimers = new Map<number, NodeJS.Timeout>();
+  /** How long a seat stays reclaimable when its player drops out of the
+   *  waiting room. Private lobbies raise this to their own waiting time. */
+  lobbyGraceMs = RECONNECT_GRACE_MS;
 
   constructor(id: string, capacity: number, minimum: number, events: MatchEvents) {
     this.id = id;
     this.capacity = capacity;
+    this.botFillSeats = capacity;
     this.minimum = minimum;
     this.events = events;
   }
 
+  /** Number of active (connected human or bot) seats in this match.
+   *  Disconnected seats are excluded so players who left a waiting room
+   *  don't inflate lobby player counts or trigger premature auto-starts. */
   get filledSlots(): number {
-    return this.seats.length;
+    return this.seats.filter((s) => s.connected || s.isBot).length;
   }
 
   addSeat(
@@ -467,17 +488,15 @@ export class Match {
     rookieMatchesPlayed: number | null = null,
   ): Seat {
     const slot = this.seats.length;
-    // De-duplicate against every name already in this match (human or
-    // bot -- a human called "Rex" showing up alongside a bot already
-    // named "Rex" is just as confusing as two humans colliding) so two
-    // fighters are never indistinguishable by name alone in the HUD, the
-    // win screen, or the elimination log. Empty names (no name chosen)
-    // are left alone -- see dedupeName's own comment.
-    // A human who leaves the name field empty used to show as a bare slot
-    // number ("1") while every bot beside them had a name, so a first-time
-    // player looked like the one anonymous fighter on screen (2026-09-23).
+    // De-duplicate against every active name already in this match (connected
+    // humans or bots -- excluding disconnected waiting-room seats so rejoining a
+    // private lobby in a fresh tab doesn't turn "Ana" into "Ana (2)"). Empty
+    // names are replaced with "Fighter N".
     const chosenName = !isBot && name === '' ? `Fighter ${slot + 1}` : name;
-    const dedupedName = dedupeName(chosenName, this.seats.map((s) => s.name));
+    const takenNames = this.seats
+      .filter((s) => this.phase !== 'lobby' || s.connected || s.isBot)
+      .map((s) => s.name);
+    const dedupedName = dedupeName(chosenName, takenNames);
     const seat: Seat = {
       slot,
       name: dedupedName,
@@ -489,11 +508,13 @@ export class Match {
       inputs: new InputQueue(),
       attackPresses: 0,
       attackHeldLast: false,
+      specialPresses: 0,
+      specialHeldLast: false,
       hitsLanded: 0,
       damageDealt: 0,
       trace: newSeatTrace(),
       resumeToken: isBot ? null : generateResumeToken(),
-      disconnectedAt: null,
+      graceEndsAt: null,
       joinedAt: Date.now(),
       qa: !isBot && qa,
       rookieMatchesPlayed: !isBot ? rookieMatchesPlayed : null,
@@ -524,7 +545,7 @@ export class Match {
     // the timer callback simply hasn't run yet. Re-check elapsed wall-clock
     // time here so expiry is correct regardless of scheduler lag, and
     // self-heal by releasing the seat immediately if it is found stale.
-    if (seat.disconnectedAt !== null && Date.now() - seat.disconnectedAt >= RECONNECT_GRACE_MS) {
+    if (seat.graceEndsAt !== null && Date.now() >= seat.graceEndsAt) {
       this.releaseSeat(seat.slot, true);
       return undefined;
     }
@@ -541,7 +562,7 @@ export class Match {
     const seat = this.seats.find((s) => s.resumeToken !== null && s.resumeToken === token);
     if (!seat) return undefined;
     if (seat.eliminated && this.phase !== 'ended') return undefined;
-    if (!seat.connected && seat.disconnectedAt !== null && Date.now() - seat.disconnectedAt >= RECONNECT_GRACE_MS) {
+    if (!seat.connected && seat.graceEndsAt !== null && Date.now() >= seat.graceEndsAt) {
       this.releaseSeat(seat.slot, true);
       return undefined;
     }
@@ -559,8 +580,18 @@ export class Match {
     const seat = this.seats[slot];
     if (!seat || seat.connected || seat.resumeToken === null) return false;
     seat.connected = true;
-    seat.disconnectedAt = null;
+    seat.graceEndsAt = null;
+    seat.inputs.clear();
+    // If a bot took over this seat while its player was absent, hand
+    // control right back to the human now that they've returned.
+    this.bots.delete(slot);
     this.clearGraceTimer(slot);
+    if (this.phase === 'lobby') {
+      const otherNames = this.seats
+        .filter((s) => s.slot !== slot && (s.connected || s.isBot))
+        .map((s) => s.name);
+      seat.name = dedupeName(seat.name, otherNames);
+    }
     return true;
   }
 
@@ -600,6 +631,9 @@ export class Match {
     const attackHeldNow = (input.buttons & BUTTON_ATTACK) !== 0;
     if (attackHeldNow && !seat.attackHeldLast) seat.attackPresses++;
     seat.attackHeldLast = attackHeldNow;
+    const specialHeldNow = (input.buttons & BUTTON_SPECIAL) !== 0;
+    if (specialHeldNow && !seat.specialHeldLast) seat.specialPresses++;
+    seat.specialHeldLast = specialHeldNow;
     if (input.buttons !== 0 || input.stickX !== 0 || input.stickY !== 0) seat.trace.hadInput = true;
     seat.inputs.push(input, tick);
   }
@@ -615,10 +649,12 @@ export class Match {
     if (!seat) return;
     seat.connected = false;
     seat.inputs.clear();
-    seat.disconnectedAt = Date.now();
+    const graceMs = this.phase === 'lobby' ? this.lobbyGraceMs : RECONNECT_GRACE_MS;
+    seat.graceEndsAt = Date.now() + graceMs;
     this.clearGraceTimer(slot);
+    if (this.phase === 'lobby') this.events.onLobbyUpdate?.();
     if (seat.isBot || seat.eliminated || seat.resumeToken === null || this.phase === 'ended') return;
-    const timer = setTimeout(() => this.releaseSeat(slot, true), RECONNECT_GRACE_MS);
+    const timer = setTimeout(() => this.releaseSeat(slot, true), graceMs);
     // Never keep the process alive just for this timer (tests spawn many
     // short-lived matches; production always has the tick-loop timer/http
     // server keeping it alive regardless).
@@ -626,10 +662,39 @@ export class Match {
     this.graceTimers.set(slot, timer);
   }
 
+  /** Closes an unstarted lobby when every connected player has left before
+   *  the start countdown or bot-fill timer completed. */
+  closeEmptyLobby(): void {
+    if (this.phase !== 'lobby') return;
+    // Release disconnected human seats before leaving 'lobby' so pending
+    // sessionEnd records flush with endReason: 'disconnected' and don't leak.
+    for (const seat of this.seats) {
+      if (!seat.isBot && !seat.connected) {
+        this.releaseSeat(seat.slot, true);
+      }
+    }
+    this.phase = 'ended';
+    this.ended = true;
+    this.endedAt = Date.now();
+    this.stop();
+    for (const seat of this.seats) {
+      seat.resumeToken = null;
+    }
+  }
+
   /** Starts the fixed tick loop. Idempotent. */
   start(): void {
     if (this.phase !== 'lobby') return;
     this.phase = 'playing';
+    // Ensure disconnected waiting-room seats whose names were reused by a
+    // newer joiner don't produce duplicate names when matchStart locks them.
+    const takenNames = this.seats.filter((s) => s.connected || s.isBot).map((s) => s.name);
+    for (const seat of this.seats) {
+      if (!seat.connected && !seat.isBot) {
+        seat.name = dedupeName(seat.name, takenNames);
+        takenNames.push(seat.name);
+      }
+    }
     this.seed = seedFromMatchId(this.id);
     // Seeded, not wall-clock-rotated: two matches created in the same
     // second must not collide, and a match must be able to replay
@@ -701,7 +766,10 @@ export class Match {
     const humanSlots = new Set(this.seats.filter((s) => !s.isBot).map((s) => s.slot));
     this.bots.clear();
     for (const seat of this.seats) {
-      if (seat.isBot) {
+      // Any seat still disconnected at match start gets a bot controller so it
+      // actively plays instead of standing still; reclaimSeat deletes it if the
+      // player returns mid-match.
+      if (seat.isBot || !seat.connected) {
         this.bots.set(seat.slot, new BotController(seat.slot, difficulty, deriveBotSeed(this.seed, seat.slot), humanSlots));
       }
     }
@@ -795,8 +863,8 @@ export class Match {
       const pct = snap.percent;
       // A real hit landed this tick iff the sim moved LAST_HIT_TICK (#238).
       const hitThisTick = snap.lastHitTick !== this.lastSeenHitTick[seat.slot];
-      this.lastSeenHitTick[seat.slot] = snap.lastHitTick;
-      if (pct > this.lastPercent[seat.slot]) {
+      this.lastSeenHitTick[seat.slot] = snap.lastHitTick!;
+      if (pct > this.lastPercent[seat.slot]!) {
         this.lastDamageTick[seat.slot] = this.tick;
         // Credit whoever the sim says last hit this fighter for the %
         // gain this tick (see FighterSnapshot.lastAttacker), but only on a
@@ -817,7 +885,7 @@ export class Match {
         const attackerSeat = hitThisTick && attackerSlot >= 0 ? this.seats[attackerSlot] : undefined;
         if (attackerSeat) {
           attackerSeat.hitsLanded++;
-          attackerSeat.damageDealt += pct - this.lastPercent[seat.slot];
+          attackerSeat.damageDealt += pct - this.lastPercent[seat.slot]!;
         }
       }
       this.lastPercent[seat.slot] = pct;
@@ -829,7 +897,7 @@ export class Match {
       // eliminates, and timedKO enables respawns so ELIMINATED is never set
       // there either -- gating on winCondition === 'stocks' anyway keeps
       // this from ever firing outside the one mode it means something for.
-      if (this.winCondition === 'stocks' && !snap.eliminated && snap.deathCount > this.lastDeathCount[seat.slot]) {
+      if (this.winCondition === 'stocks' && !snap.eliminated && snap.deathCount > this.lastDeathCount[seat.slot]!) {
         const ev = sim.eliminationEvents.find((e) => e.fighterIndex === seat.slot);
         const cause = ev ? ev.cause : 'unknown';
         const attacker = ev ? ev.attacker : -1;
@@ -928,6 +996,12 @@ export class Match {
     // "Keep spectating" button only means something if the match keeps
     // running while someone is using it (2026-09-09, see wiki 'Match
     // Duration Contradiction: The Spire Firing Squad').
+    if (this.watcherCount === 0) {
+      this.emptyWatcherTicks++;
+    } else {
+      this.emptyWatcherTicks = 0;
+    }
+
     if (!this.ended && this.isAbandoned()) {
       this.ended = true;
       this.phase = 'ended';
@@ -956,15 +1030,19 @@ export class Match {
    *  Match with no transport layer at all. */
   setWatcherCount(count: number): void {
     this.watcherCount = count;
+    if (count > 0) this.emptyWatcherTicks = 0;
   }
 
-  /** A match is abandoned once nobody -- playing or spectating -- is left
-   *  connected to it. When the transport layer has told us a real
-   *  watcher count (watcherCount >= 0), that decides it outright. Only
-   *  when it hasn't (unit tests with no transport layer) do we fall back
-   *  to the older, narrower isAbandonedByHumans() check. */
+  /** A match is abandoned once nobody -- playing or spectating -- has been
+   *  connected for ABANDONED_GRACE_TICKS consecutive sim ticks (15s at
+   *  60Hz). Waiting lets a lone player against bots reload or survive a
+   *  brief drop without losing their match. Only when the transport layer
+   *  has not wired watcherCount (unit tests with no transport layer, -1)
+   *  do we fall back to isAbandonedByHumans(). */
   private isAbandoned(): boolean {
-    if (this.watcherCount >= 0) return this.watcherCount === 0;
+    if (this.watcherCount >= 0) {
+      return this.watcherCount === 0 && this.emptyWatcherTicks >= ABANDONED_GRACE_TICKS;
+    }
     return this.isAbandonedByHumans();
   }
 
@@ -1001,10 +1079,10 @@ export class Match {
       durationSec,
       finalTick: this.tick,
       arenaId: this.arenaId,
-      winCondition: this.winCondition,
+      winCondition: this.winCondition!,
       totalSeats: this.seats.length,
       humanSeats: humanSlots.length,
-      humanSlotsEliminated: humanSlots.filter((slot) => this.seats[slot].eliminated).length,
+      humanSlotsEliminated: humanSlots.filter((slot) => this.seats[slot]!.eliminated).length,
       remainingAlive: this.seats.filter((s) => !s.eliminated).length,
       totalKOs: koCounts.reduce((sum, n) => sum + n, 0),
       maxKoCount: koCounts.length ? Math.max(...koCounts) : 0,

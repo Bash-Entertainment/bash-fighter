@@ -25,6 +25,7 @@ export { THE_UNDERCROFT_ARENA } from './arenas/the-undercroft/data.ts';
 export { THE_SPIRE_ARENA } from './arenas/the-spire/data.ts';
 export {
   ALL_ARENAS,
+  ROTATION_ARENA_IDS,
   DEFAULT_ARENA_ID,
   resolveArenaId,
   isKnownArenaId,
@@ -34,7 +35,7 @@ export {
   type ArenaEntry,
 } from './arenas.ts';
 export { BASH_FIGHTER_ITEM_SET } from './items/data.ts';
-export { BASH_FIGHTER_HAZARD } from './hazards/data.ts';
+export { BASH_FIGHTER_HAZARD, BASH_FIGHTER_HAZARD_HALF_WIDTH } from './hazards/data.ts';
 export { createMatchSim } from './match-sim.ts';
 export type { AnimationParams } from './animation/types.ts';
 export { PLACEHOLDER_ANIMATION } from './characters/placeholder/animation.ts';

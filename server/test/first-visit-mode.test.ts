@@ -139,7 +139,7 @@ test('RoomManager: a re-queued newcomer (fewer than 3 matches played) still gets
   }
 });
 
-test('RoomManager: a fresh visitor\'s first match fills to 8 fighters, a normal room to 20', () => {
+test('RoomManager: a fresh visitor\'s first match fills to 8 fighters, the next two to 10, a normal room to 20', () => {
   const noopEvents = () => ({ onSnapshot: () => {}, onEliminated: () => {} });
   const manager = new RoomManager(noopEvents);
   const first = manager.joinLobby('newcomer', undefined, false, undefined, false, undefined, 0);
@@ -147,6 +147,19 @@ test('RoomManager: a fresh visitor\'s first match fills to 8 fighters, a normal 
   manager.startNow(first.match);
   assert.equal(first.match.filledSlots, 8);
   first.match.stop();
+
+  for (const played of [1, 2]) {
+    const { match } = manager.joinLobby('newcomer', undefined, false, undefined, true, undefined, played);
+    assert.equal(match.capacity, 10, `matchesPlayed=${played}`);
+    manager.startNow(match);
+    assert.equal(match.filledSlots, 10);
+    match.stop();
+  }
+
+  const third = manager.joinLobby('settled', undefined, false, undefined, true, undefined, 3);
+  assert.equal(third.match.capacity, 20);
+  manager.startNow(third.match);
+  third.match.stop();
 
   const normal = manager.joinLobby('regular', undefined, false, undefined, true, undefined, 5);
   assert.equal(normal.match.capacity, 20);

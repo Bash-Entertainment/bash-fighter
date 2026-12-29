@@ -33,6 +33,7 @@ export class WinScreen {
         <div class="win-headline" id="win-headline">&mdash;</div>
         <div class="subtitle" id="win-subtitle">Match over.</div>
       </div>
+      <div class="trail-line" role="status"></div>
       <button class="btn btn-primary" id="rematch-btn">Play again</button>
       <div class="match-rating-slot"></div>
       <div class="feedback-end-screen-block">
@@ -61,8 +62,10 @@ export class WinScreen {
    *   ended with no survivor (a simultaneous double knockout).
    * @param localSlot the slot this client was playing, when known, so the
    *   winner is told they won rather than reading their own slot number.
+   * @param trailLine cosmetic trail progress (trail-unlocks.ts), '' for none.
    */
-  show(winnerIndex: number | null, localSlot?: number, nameFor?: (slot: number) => string): void {
+  show(winnerIndex: number | null, localSlot?: number, nameFor?: (slot: number) => string, trailLine = ''): void {
+    (this.root.querySelector('.trail-line') as HTMLDivElement).textContent = trailLine;
     if (winnerIndex === null) {
       this.headline.textContent = 'Nobody survived';
       this.headline.style.color = '';

@@ -396,3 +396,24 @@ test('settleFollowedBadges: a badge clamped off the edge onto a neighbour is hid
     for (let j = i + 1; j < visible.length; j++) assert.equal(boxesOverlap(visible[i]!.box, visible[j]!.box), false);
   }
 });
+
+test('two local players with explicit localLabel render P1 and P2 and stagger if overlapping', () => {
+  const bodyBoxes: BodyBox[] = [makeBodyBox(0, 400, 300), makeBodyBox(1, 410, 300)];
+  const candidates: BadgeCandidate[] = [
+    { ...makeCandidate(0, 400, 300, true), localLabel: 'P1' },
+    { ...makeCandidate(1, 410, 300, true), localLabel: 'P2' },
+  ];
+  const placements = computeBadgePlacements(candidates, bodyBoxes, ['', ''], VIEW, fakeMeasureText);
+  const p1 = placements.find((p) => p.candidate.slot === 0);
+  const p2 = placements.find((p) => p.candidate.slot === 1);
+  assert.equal(p1?.label, 'P1');
+  assert.equal(p2?.label, 'P2');
+  assert.equal(boxesOverlap(p1!.box, p2!.box), false);
+});
+
+test('a local player without localLabel still renders YOU', () => {
+  const bodyBoxes: BodyBox[] = [makeBodyBox(0, 400, 300)];
+  const candidates: BadgeCandidate[] = [makeCandidate(0, 400, 300, true)];
+  const placements = computeBadgePlacements(candidates, bodyBoxes, ['Alice'], VIEW, fakeMeasureText);
+  assert.equal(placements[0]?.label, 'YOU');
+});

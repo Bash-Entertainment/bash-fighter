@@ -43,14 +43,23 @@ export function shouldIgnoreKeydown(target: EventTarget | null, code: string): b
   return false;
 }
 
+/** Keystrokes the browser must still act on: its own shortcuts (Ctrl+F) and
+ * arrows changing a focused dropdown. */
+function keepsBrowserAction(e: KeyboardEvent): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey) return true;
+  return (e.target as { tagName?: string } | null)?.tagName === 'SELECT';
+}
+
 export class KeyboardSource {
   private readonly held = new Set<string>();
   // Keys pressed since the last poll. The game samples input once per 60Hz
   // tick, so a tap shorter than a tick (down and up between two samples)
   // used to vanish; this keeps it visible to exactly one sample.
   private readonly pressedSincePoll = new Set<string>();
+  private readonly isGameKey: (code: string) => boolean;
   private readonly onDown = (e: KeyboardEvent): void => {
     if (shouldIgnoreKeydown(e.target, e.code)) return;
+    if (this.isGameKey(e.code) && !keepsBrowserAction(e)) e.preventDefault();
     this.press(e.code);
   };
   private readonly onUp = (e: KeyboardEvent): void => {
@@ -60,6 +69,13 @@ export class KeyboardSource {
     // would ghost-hold forever -- same reasoning as reset() below.
     this.held.delete(e.code);
   };
+
+  /** `isGameKey` names the keys the game uses. Their default action is
+   * cancelled: when the game is embedded (itch.io), Space and the arrows
+   * otherwise scroll the surrounding page and carry the game off screen. */
+  constructor(isGameKey: (code: string) => boolean = () => false) {
+    this.isGameKey = isGameKey;
+  }
 
   attach(target: Window = window): void {
     target.addEventListener('keydown', this.onDown);

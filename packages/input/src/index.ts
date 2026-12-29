@@ -7,7 +7,7 @@
 // see wiki "Gamepad Priority Fix"). Below that, touch still always wins
 // while a control is actively held.
 import { fixed as fx, makeInputFrame, type InputFrame } from '@bash-fighter/sim';
-import { BUTTON_BY_FIELD, BUTTON_FIELDS, DEFAULT_P1_BINDING, DEFAULT_P2_BINDING, type BindingField, type KeyBinding } from './bindings.ts';
+import { BINDING_FIELDS, BUTTON_BY_FIELD, BUTTON_FIELDS, DEFAULT_P1_BINDING, DEFAULT_P2_BINDING, type BindingField, type KeyBinding } from './bindings.ts';
 import { codesForField, MOUSE_ATTACK_CODE, type KeyAliases } from './aliases.ts';
 import { KeyboardSource } from './keyboard.ts';
 import { pollGamepad, listConnectedGamepads, isNeutralFrame } from './gamepad.ts';
@@ -26,15 +26,17 @@ export {
   type BindingField,
   type PersistedBindings,
 } from './bindings.ts';
-export { ONLINE_ALIASES, MOUSE_ATTACK_CODE, codesForField, type KeyAliases } from './aliases.ts';
+export { ONLINE_ALIASES, LOCAL_P1_ALIASES, MOUSE_ATTACK_CODE, codesForField, type KeyAliases } from './aliases.ts';
 export { shouldIgnoreKeydown } from './keyboard.ts';
 export { listConnectedGamepads, isNeutralFrame } from './gamepad.ts';
 export { isTouchCapable, prefersTouchUi, TouchSource, type TouchButton } from './touch.ts';
 
 export interface PlayerSlotConfig {
   binding: KeyBinding;
-  /** Gamepad index to prefer for this slot, or null for keyboard-only. */
-  gamepadIndex: number | null;
+  /** Gamepad index to prefer for this slot, `'auto'` to pick whichever
+   * connected pad produces real input (used in online single-seat play),
+   * or null for keyboard-only. */
+  gamepadIndex: number | 'auto' | null;
   /** Extra keys that trigger an action in addition to `binding`. */
   aliases?: KeyAliases;
 }
@@ -64,7 +66,7 @@ function keyboardFrame(kb: KeyboardSource, binding: KeyBinding, aliases?: KeyAli
 /** Owns the keyboard listener and per-slot config for two local players,
  * and produces one InputFrame per slot per app frame. */
 export class InputManager {
-  private readonly keyboard = new KeyboardSource();
+  private readonly keyboard = new KeyboardSource((code) => this.usesKey(code));
   // Touch is keyed by slot rather than being a single global instance:
   // in principle any local slot could get a touch source, though in
   // practice only slot 0 (the local human on a touch device) ever will.
@@ -74,6 +76,10 @@ export class InputManager {
   // read (not consumed) by the caller after poll(); a plain array, no
   // allocation per tick.
   private readonly lastSource: InputSourceKind[] = [];
+  // Last gamepad index that produced non-neutral input for a slot set
+  // to `'auto'`, so that pad keeps priority until disconnected or another
+  // connected pad takes over (#324).
+  private readonly lastAutoGamepad = new Map<number, number>();
   // Local slots are an array, not a fixed pair: this milestone plays 2
   // local humans, but nothing here assumes exactly 2 — a future local
   // multi-controller session (or a networked FFA where only your own
@@ -92,6 +98,10 @@ export class InputManager {
       this.keyboard.reset();
     }
   };
+
+  private usesKey(code: string): boolean {
+    return this.slots.some((slot) => BINDING_FIELDS.some((field) => codesForField(slot.binding, slot.aliases, field).includes(code)));
+  }
 
   attach(target: Window = window): void {
     this.keyboard.attach(target);
@@ -141,14 +151,15 @@ export class InputManager {
     };
   }
 
-  setGamepadIndex(slot: number, gamepadIndex: number | null): void {
+  setGamepadIndex(slot: number, gamepadIndex: number | 'auto' | null): void {
     (this.slots[slot] as PlayerSlotConfig).gamepadIndex = gamepadIndex;
+    this.lastAutoGamepad.delete(slot);
   }
 
   /** Which connected gamepads are currently unassigned to any slot, useful
    * for a "press a button to claim a controller" prompt in the UI. */
   unassignedGamepads(): number[] {
-    const assigned = new Set(this.slots.map((s) => s.gamepadIndex).filter((i): i is number => i !== null));
+    const assigned = new Set(this.slots.map((s) => s.gamepadIndex).filter((i): i is number => typeof i === 'number'));
     return listConnectedGamepads().filter((i) => !assigned.has(i));
   }
 
@@ -197,7 +208,13 @@ export class InputManager {
     // idling with a hair of stick drift the deadzone doesn't fully
     // absorb, must not silently swallow the keyboard for this slot --
     // that was the root cause of production's gamepad mis-attribution.
-    if (cfg.gamepadIndex !== null) {
+    if (cfg.gamepadIndex === 'auto') {
+      const pad = this.pollAutoGamepad(slot);
+      if (pad) {
+        this.lastSource[slot] = 'gamepad';
+        return pad;
+      }
+    } else if (cfg.gamepadIndex !== null) {
       const pad = pollGamepad(cfg.gamepadIndex);
       if (pad && !isNeutralFrame(pad)) {
         this.lastSource[slot] = 'gamepad';
@@ -227,5 +244,36 @@ export class InputManager {
    *  when nothing else claims the slot). See InputSourceKind. */
   lastSourceForSlot(slot: number): InputSourceKind {
     return this.lastSource[slot] ?? 'keyboard';
+  }
+
+  /** Gamepad index currently driving `slot`, or null if another input source
+   *  owns the slot or no pad has claimed `'auto'` yet. */
+  activeGamepadIndexForSlot(slot: number): number | null {
+    if (this.lastSourceForSlot(slot) !== 'gamepad') return null;
+    const cfg = this.slots[slot];
+    if (!cfg || cfg.gamepadIndex === null) return null;
+    if (cfg.gamepadIndex === 'auto') return this.lastAutoGamepad.get(slot) ?? null;
+    return cfg.gamepadIndex;
+  }
+
+  private pollAutoGamepad(slot: number): InputFrame | null {
+    const lastIdx = this.lastAutoGamepad.get(slot);
+    if (lastIdx !== undefined) {
+      const lastPad = pollGamepad(lastIdx);
+      if (lastPad === null) {
+        this.lastAutoGamepad.delete(slot);
+      } else if (!isNeutralFrame(lastPad)) {
+        return lastPad;
+      }
+    }
+    for (const idx of listConnectedGamepads()) {
+      if (idx === lastIdx) continue;
+      const pad = pollGamepad(idx);
+      if (pad && !isNeutralFrame(pad)) {
+        this.lastAutoGamepad.set(slot, idx);
+        return pad;
+      }
+    }
+    return null;
   }
 }

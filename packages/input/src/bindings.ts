@@ -23,7 +23,8 @@ export const DEFAULT_P1_BINDING: KeyBinding = {
   jump: 'Space',
   attack: 'KeyF',
   special: 'KeyG',
-  shield: 'ShiftLeft',
+  // Not Shift: five taps of it open the Sticky Keys dialog on Windows.
+  shield: 'KeyE',
 };
 
 export const DEFAULT_P2_BINDING: KeyBinding = {
@@ -79,7 +80,8 @@ function isValidBinding(v: unknown): v is KeyBinding {
   if (!v || typeof v !== 'object') return false;
   return BINDING_FIELDS.every((f) => {
     const code = (v as Record<string, unknown>)[f];
-    return typeof code === 'string' && code.trim().length > 0;
+    // '' is an action the player left without a key (see SettingsPanel).
+    return code === '' || (typeof code === 'string' && code.trim().length > 0);
   });
 }
 

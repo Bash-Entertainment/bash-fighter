@@ -16,6 +16,12 @@
 //   fighter who is behind on damage has a reason to fight for neutral
 //   items instead of only avoiding the leader.
 //
+// Sizes: fighters are 10-24 wide and 24-36 tall. The box fields are the
+// pickup area, kept small so an item is only taken by walking over it. The
+// hit fields match what packages/render/src/item-sprite.ts draws: the brick's
+// body, the held bat from fist to the end of its glow (24 units in front of
+// the holder), and the armed bomb's warning ring.
+//
 // Numbers are this project's own first-cut tuning (see the per-move table
 // in Combat Model wiki page for the scale they should feel consistent
 // with), not balanced against real playtesting yet.
@@ -29,6 +35,9 @@ export const BASH_FIGHTER_ITEM_SET: ItemSet = [
     kind: 'thrown',
     boxWidth: fx.fromFloat(1.0),
     boxHeight: fx.fromFloat(1.0),
+    hitWidth: fx.fromFloat(10.0),
+    hitHeight: fx.fromFloat(10.0),
+    hitOffsetX: 0,
     damage: fx.fromInt(7),
     baseKnockback: fx.fromFloat(5.0),
     knockbackGrowth: fx.fromFloat(0.45),
@@ -44,6 +53,9 @@ export const BASH_FIGHTER_ITEM_SET: ItemSet = [
     kind: 'melee',
     boxWidth: fx.fromFloat(2.4),
     boxHeight: fx.fromFloat(1.6),
+    hitWidth: fx.fromFloat(20.0),
+    hitHeight: fx.fromFloat(16.0),
+    hitOffsetX: fx.fromFloat(14.0),
     damage: fx.fromInt(14),
     baseKnockback: fx.fromFloat(12.0),
     knockbackGrowth: fx.fromFloat(0.9),
@@ -59,6 +71,9 @@ export const BASH_FIGHTER_ITEM_SET: ItemSet = [
     kind: 'explosive',
     boxWidth: fx.fromFloat(4.0),
     boxHeight: fx.fromFloat(4.0),
+    hitWidth: fx.fromFloat(40.0),
+    hitHeight: fx.fromFloat(40.0),
+    hitOffsetX: 0,
     damage: fx.fromInt(18),
     baseKnockback: fx.fromFloat(9.0),
     knockbackGrowth: fx.fromFloat(0.7),
@@ -74,6 +89,9 @@ export const BASH_FIGHTER_ITEM_SET: ItemSet = [
     kind: 'heal',
     boxWidth: fx.fromFloat(1.2),
     boxHeight: fx.fromFloat(1.2),
+    hitWidth: 0,
+    hitHeight: 0,
+    hitOffsetX: 0,
     damage: 0,
     baseKnockback: 0,
     knockbackGrowth: 0,

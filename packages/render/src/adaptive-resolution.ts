@@ -105,6 +105,9 @@ export class AdaptiveResolutionGovernor {
     if (p95(this.recent) < UPGRADE_P95_THRESHOLD_MS) {
       this.stepIndex--;
       this.upgrades++;
+      // These frames were measured at the lower resolution; the next step
+      // up has to be earned by frames measured at this one.
+      this.recent.length = 0;
     }
   }
 }

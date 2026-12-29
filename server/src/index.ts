@@ -17,15 +17,17 @@ import {
   SnapshotStreamEncoder,
   sanitiseName,
   type ServerControlMessage,
+  type ErrorMessage,
   type ClientSessionProfile,
   type SessionReportMessage,
 } from '@bash-fighter/net/src/protocol.ts';
-import { logSessionEnd } from './session-telemetry.ts';
+import { logSessionEnd, type SessionEndConnLike } from './session-telemetry.ts';
 import { createStatsRecorder } from './stats-store.ts';
 import { RoomManager, DEFAULT_CAPACITY, DEFAULT_MINIMUM } from './rooms.ts';
 import { tickMetricsSnapshot } from './tick-metrics.ts';
 import { modeDisplayName } from './mode-rotation.ts';
-import { SNAPSHOT_EVERY_N_TICKS, type Match } from './match.ts';
+import { SNAPSHOT_EVERY_N_TICKS, type Match, type MatchSummary } from './match.ts';
+import { connectionKey, createConnectionCap } from './connection-cap.ts';
 import { createFeedbackHandler } from './feedback.ts';
 import { createShareClickHandler, createTitleBeaconHandler } from './beacon-handlers.ts';
 import { allowPortalOrigin } from './portal-cors.ts';
@@ -77,16 +79,7 @@ function seatKey(matchId: string, slot: number): string {
 /** Writes the one-and-only [sessionEnd] log line + durable stats record
  *  for a seat's whole stay, or does nothing if one has already been
  *  written for this matchId+slot. */
-function emitSessionEndOnce(
-  connLike: {
-    slot: number;
-    profile: ClientSessionProfile | null;
-    lastReport: SessionReportMessage | null;
-    reconnectCount: number;
-    requeuedAtJoin: boolean;
-  },
-  match: Match,
-): void {
+function emitSessionEndOnce(connLike: SessionEndConnLike, match: Match): void {
   const key = seatKey(match.id, connLike.slot);
   if (emittedSessionEnds.has(key)) return;
   rememberSessionEnd(emittedSessionEnds, key, EMITTED_SESSION_END_KEYS_MAX);
@@ -108,7 +101,7 @@ function sendBinary(conn: ClientConn, bytes: Uint8Array): void {
 
 function closeWithError(
   conn: ClientConn,
-  code: 'protocol_mismatch' | 'bad_message' | 'match_full' | 'server_error' | 'resume_invalid' | 'resume_expired' | 'resume_seat_taken',
+  code: ErrorMessage['code'],
   message: string,
 ): void {
   logConn(conn, 'error_close', { code, message });
@@ -202,7 +195,7 @@ function broadcastLobby(match: Match): void {
     capacity: match.capacity,
     minimum: match.minimum,
     countdownTicks: match.remainingStartTicks(),
-    names: match.seats.map((s) => s.name),
+    names: match.seats.filter((s) => s.connected).map((s) => s.name),
     modeName,
   };
   for (const cid of watcherSet(match.id)) {
@@ -292,7 +285,7 @@ function makeEventsFor(matchId: string) {
         if (c) send(c, msg);
       }
     },
-    onMatchSummary(summary) {
+    onMatchSummary(summary: MatchSummary) {
       statsRecorder.recordMatchSummary(summary);
     },
     onMatchEnd(winner: number | null, leaderboard: number[], tick: number, resolved: boolean) {
@@ -391,9 +384,22 @@ const server = http.createServer((req, res) => {
   res.end('not found');
 });
 
+// Room for a school or office behind one address, too few to load the server.
+const MAX_SOCKETS_PER_ADDRESS = 40;
+const connectionCap = createConnectionCap(MAX_SOCKETS_PER_ADDRESS);
+
 const wss = new WebSocketServer({ server, path: '/socket', maxPayload: 64 * 1024 });
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+  const capKey = connectionKey(req);
+  if (capKey !== null) {
+    if (!connectionCap.acquire(capKey)) {
+      ws.on('error', () => ws.terminate());
+      ws.close(1013, 'too many connections');
+      return;
+    }
+    ws.on('close', () => connectionCap.release(capKey));
+  }
   const conn: ClientConn = {
     id: randomUUID(),
     ws,
@@ -408,6 +414,7 @@ const wss = new WebSocketServer({ server, path: '/socket', maxPayload: 64 * 1024
     connectedAt: Date.now(),
     reconnectCount: 0,
     requeuedAtJoin: false,
+    ignoredMessages: 0,
   };
   clients.set(conn.id, conn);
   logConn(conn, 'connected');
@@ -435,7 +442,11 @@ const wss = new WebSocketServer({ server, path: '/socket', maxPayload: 64 * 1024
     // server-initiated close (closeWithError always sets a reason string).
     // Never anything sensitive here -- code is a number, reason is a short
     // protocol string, never a token or IP.
-    const closeInfo = { code, reason: reason.toString('utf8').slice(0, 120) || null };
+    const closeInfo = {
+      code,
+      reason: reason.toString('utf8').slice(0, 120) || null,
+      ...(conn.ignoredMessages > 1 && { ignoredMessages: conn.ignoredMessages }),
+    };
     // A spectator or not-yet-assigned socket has no seat to hold open; only
     // a real fighter slot gets the disconnect/grace-period treatment. A
     // superseded connection's seat was already handed to a newer connection
@@ -557,7 +568,9 @@ function handleText(conn: ClientConn, text: string): void {
     // response is to drop the message and keep playing. We logged players out
     // mid-match for this, which real players reported as the connection
     // dropping constantly.
-    logConn(conn, 'control_message_ignored', { bytes: text.length });
+    // Only the first one is logged, so a broken client cannot flood the log.
+    conn.ignoredMessages += 1;
+    if (conn.ignoredMessages === 1) logConn(conn, 'control_message_ignored', { bytes: text.length });
     return;
   }
   switch (msg.t) {
@@ -610,7 +623,7 @@ function handleText(conn: ClientConn, text: string): void {
         clientId: conn.id,
         slot,
         matchId: match.id,
-        resumeToken: match.seats[slot].resumeToken,
+        resumeToken: match.seats[slot]!.resumeToken,
         resumed: false,
         ...(match.joinCode ? { joinCode: match.joinCode } : {}),
       });

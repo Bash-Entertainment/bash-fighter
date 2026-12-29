@@ -18,9 +18,10 @@ import {
   type MatchSettings,
   DEFAULT_ARENA,
 } from '@bash-fighter/sim';
-import { buildLocalBots, buildTickInputs, type BotController } from './local-crowd-bots.ts';
-import { PLACEHOLDER_CHARACTER, createMatchSim, pickArenaId } from '@bash-fighter/content';
-import { InputManager } from '@bash-fighter/input';
+import { buildLocalBots, buildTickInputs, hasHumanAttackPress, type BotController } from './local-crowd-bots.ts';
+import { LOCAL_ATTACK_EVENT } from './ui/controls-hint.ts';
+import { PLACEHOLDER_CHARACTER, BASH_FIGHTER_HAZARD_HALF_WIDTH, createMatchSim, pickArenaId } from '@bash-fighter/content';
+import { InputManager, LOCAL_P1_ALIASES } from '@bash-fighter/input';
 import {
   Renderer,
   arenaDataToStageBounds,
@@ -33,9 +34,10 @@ import {
 } from '@bash-fighter/render';
 import { FixedTimestepLoop } from './loop.ts';
 import { AudioManager } from '@bash-fighter/audio';
-import { detectFighterEvents, detectItemEvents } from './effects-events.ts';
+import { detectFighterEvents, detectHazardEvents, detectItemEvents } from './effects-events.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
 import { currentArenaBounds, previewArenaBounds } from './arena-preview.ts';
+import { lerp, interpolateFighterSnapshot } from './net/snapshot-to-render.ts';
 
 // Item HELD state id (mirrors packages/sim/src/sim.ts's private ItemState
 // enum: 0=world, 1=held, 2=thrown, 3=armed). Not exported by the sim
@@ -43,11 +45,6 @@ import { currentArenaBounds, previewArenaBounds } from './arena-preview.ts';
 // widening the sim's public surface for a render-only concern.
 const ITEM_STATE_HELD = 1;
 const ITEM_STATE_ARMED = 3;
-
-// Stylized world-unit marker size for the hazard's ground-impact
-// indicator — matches the general scale FighterSprite/ItemSprite use
-// (BODY_WIDTH=14), not a pixel-exact readout of the sim's hazard hitbox.
-const HAZARD_MARKER_HALF_WIDTH = 11;
 
 // Kept for callers (flow/online-match.ts's spectator fallback arena) that need a
 // StageBounds before any Match/Sim exists. The Match instance itself
@@ -57,6 +54,8 @@ const HAZARD_MARKER_HALF_WIDTH = 11;
 export const STAGE_BOUNDS: StageBounds = arenaDataToStageBounds(DEFAULT_ARENA);
 
 export interface MatchEvents {
+  onItemPickup?(fighterIndex: number, slot: number, itemTypeId: number): void;
+  onItemRelease?(fighterIndex: number, slot: number, itemTypeId: number): void;
   onStockLost?(fighterIndex: number, stocksRemaining: number): void;
   /** leaderboard is slots best-to-worst (Sim.getLeaderboard()) and
    * settings is this match's resolved MatchSettings -- both needed by
@@ -84,10 +83,6 @@ export interface MatchEvents {
   onRenderStalled?(): void;
 }
 
-function lerp(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
-}
-
 /** Runs one local match: fixed 60Hz sim + interpolated render + input
  * sampling. Fighter count comes from this.sim.numFighters, read once, not 2
  * literals scattered through this file. */
@@ -105,6 +100,7 @@ export class Match {
   private currHazardSnapshots: HazardSnapshot[];
   private lastStocks: number[];
   private over = false;
+  private attackAnnounced = false;
   private pendingEvents: import('./effects-events.ts').EffectEvent[] = [];
   // Debounce for the boundary-danger sound: only fires on the falling->
   // rising crossing of the threshold, never continuously while inside the
@@ -117,6 +113,10 @@ export class Match {
   private readonly numFighters: number;
   readonly audio: AudioManager;
   private readonly effectsBridge: EffectsAudioBridge;
+  private getVibrationPrefs: () => { controller: boolean; phone: boolean } = () => ({
+    controller: true,
+    phone: true,
+  });
   private readonly bots: Map<number, BotController>;
   // Local-play equivalent of NetMatch's server-broadcast names[] (see
   // packages/app/src/net-match.ts and the Player Names 2026-09-11 wiki
@@ -128,12 +128,15 @@ export class Match {
   // ?crowd20=1 a genuine stand-in for a crowded online match when
   // checking name-label legibility, rather than a silent no-op.
   private readonly names: string[];
+  // Plain field rather than a constructor parameter property so Node's
+  // type stripping can load this file in behavioural tests.
+  private readonly events: MatchEvents;
 
   constructor(
     parent: HTMLElement,
     characters: CharacterData[] = new Array(2).fill(PLACEHOLDER_CHARACTER),
     seed: number = 1,
-    private readonly events: MatchEvents = {},
+    events: MatchEvents = {},
     sim?: Sim,
     audio: AudioManager = new AudioManager(),
     // Local play (the 2-keyboard harness and the ?crowd20=1 debug/QA
@@ -162,12 +165,27 @@ export class Match {
     // changes nothing about ordinary local play.
     settingsOverride?: Partial<MatchSettings>,
   ) {
+    this.events = events;
     this.characters = characters;
     this.audio = audio;
     this.effectsBridge = new EffectsAudioBridge(audio);
     // Local play: the human is always fighter slot 0 by convention (the
     // rest are bots) -- see InputManager wiring below.
     this.effectsBridge.setContext(characters, 0);
+    // One rumble source per local human slot; the title-screen demo has no
+    // human players (humanSlotCount 0), so nothing in it may vibrate.
+    if (humanSlotCount > 0) {
+      const localSlots = Array.from({ length: humanSlotCount }, (_, slot) => ({
+        fighterIndex: slot,
+        getInputSource: () => this.input.lastSourceForSlot(slot),
+        getGamepadIndex: () => this.input.activeGamepadIndexForSlot(slot),
+      }));
+      this.effectsBridge.setRumbleContext({
+        isEnabled: () => this.getVibrationPrefs().controller,
+        isPhoneEnabled: () => this.getVibrationPrefs().phone,
+        localSlots: () => localSlots,
+      });
+    }
     // Local play must build its Sim through the same sanctioned path the
     // server and online clients use (createMatchSim) so it exercises the
     // real item set, hazard config, and arena resolution instead of the
@@ -211,6 +229,7 @@ export class Match {
     // Renderer.debugForceContextLoss/Restore. Inert for a real player:
     // nothing in this codebase reads this global on its own.
     if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugRenderer = this.renderer;
+    this.input.setAliases(0, LOCAL_P1_ALIASES);
     this.input.attach(window);
   }
 
@@ -244,6 +263,10 @@ export class Match {
     }
   }
 
+  setVibrationPrefs(fn: () => { controller: boolean; phone: boolean }): void {
+    this.getVibrationPrefs = fn;
+  }
+
   setDebug(on: boolean): void {
     this.renderer.setDebug(on);
   }
@@ -274,6 +297,10 @@ export class Match {
     if (this.over) return;
     const polled: InputFrame[] = this.input.poll();
     const inputs: InputFrame[] = buildTickInputs(this.sim, polled, this.bots, this.numFighters);
+    if (!this.attackAnnounced && hasHumanAttackPress(inputs, this.bots)) {
+      this.attackAnnounced = true;
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(LOCAL_ATTACK_EVENT));
+    }
     this.sim.advance(inputs);
 
     this.prevSnapshots = this.currSnapshots;
@@ -285,7 +312,12 @@ export class Match {
 
     const fighterEvents = detectFighterEvents(this.prevSnapshots, this.currSnapshots, this.numFighters);
     const itemEvents = detectItemEvents(this.prevItemSnapshots, this.currItemSnapshots, MAX_ITEMS);
-    this.pendingEvents.push(...fighterEvents, ...itemEvents);
+    const hazardEvents = detectHazardEvents(this.prevHazardSnapshots, this.currHazardSnapshots, MAX_HAZARDS);
+    this.pendingEvents.push(...fighterEvents, ...itemEvents, ...hazardEvents);
+    for (const event of itemEvents) {
+      if (event.type === 'itemPickup') this.events.onItemPickup?.(event.fighterIndex, event.slot, event.itemTypeId);
+      else if (event.type === 'itemRelease') this.events.onItemRelease?.(event.fighterIndex, event.slot, event.itemTypeId);
+    }
 
     for (let i = 0; i < this.numFighters; i++) {
       const stocks = (this.currSnapshots[i] as FighterSnapshot).stocks;
@@ -306,20 +338,7 @@ export class Match {
     for (let i = 0; i < this.numFighters; i++) {
       const prev = this.prevSnapshots[i] as FighterSnapshot;
       const curr = this.currSnapshots[i] as FighterSnapshot;
-      fighters.push({
-        x: lerp(fx.toFloat(prev.posX), fx.toFloat(curr.posX), alpha),
-        y: lerp(fx.toFloat(prev.posY), fx.toFloat(curr.posY), alpha),
-        facing: curr.facing,
-        state: curr.state,
-        moveId: curr.moveId,
-        moveFrame: curr.moveFrame,
-        percent: curr.percent,
-        stocks: curr.stocks,
-        shieldHealth: curr.shieldHealth,
-        hitstun: curr.hitstun,
-        eliminated: curr.eliminated,
-        inRingDanger: curr.inRingDanger,
-      });
+      fighters.push(interpolateFighterSnapshot(prev, curr, alpha));
     }
     const items: RenderItemState[] = [];
     for (let i = 0; i < MAX_ITEMS; i++) {
@@ -365,15 +384,18 @@ export class Match {
       const prev = this.prevHazardSnapshots[i] as HazardSnapshot;
       const curr = this.currHazardSnapshots[i] as HazardSnapshot;
       if (!curr.active) {
-        hazards.push({ active: false, x: 0, y: 0, halfWidth: HAZARD_MARKER_HALF_WIDTH });
+        hazards.push({ active: false, x: 0, y: 0, halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH });
         continue;
       }
       const x = prev.active ? lerp(fx.toFloat(prev.posX), fx.toFloat(curr.posX), alpha) : fx.toFloat(curr.posX);
       const y = prev.active ? lerp(fx.toFloat(prev.posY), fx.toFloat(curr.posY), alpha) : fx.toFloat(curr.posY);
-      hazards.push({ active: true, x, y, halfWidth: HAZARD_MARKER_HALF_WIDTH });
+      hazards.push({ active: true, x, y, halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH });
     }
 
-    const { hitEffects, eliminationEffects } = this.effectsBridge.consume(this.pendingEvents, this.currSnapshots);
+    const { hitEffects, eliminationEffects, explosionEffects, hazardImpactEffects } = this.effectsBridge.consume(
+      this.pendingEvents,
+      this.currSnapshots,
+    );
     this.pendingEvents = [];
 
     // Hazard/boundary danger cue for the local player only (index 0 in
@@ -424,6 +446,8 @@ export class Match {
       hash: this.currentHash(),
       hitEffects,
       eliminationEffects,
+      explosionEffects,
+      hazardImpactEffects,
       crownSlot: this.sim.getCrownHolder(),
       liveArenaBounds: currentArenaBounds(blastRect),
       previewArenaBounds: previewArenaBounds(

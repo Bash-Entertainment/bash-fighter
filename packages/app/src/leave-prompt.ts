@@ -1,5 +1,5 @@
-// "Why did you leave last time?" prompt (see docs/MEASUREMENT.md). About
-// 88% of real players leave mid-match; this asks them once, on their next
+// "Why did you leave last time?" prompt (see docs/MEASUREMENT.md). Many
+// players leave mid-match; this asks them once, on their next
 // visit, without blocking Play. Storage logic lives here, the panel DOM in
 // ui/leave-prompt-panel.ts.
 export const LEFT_MID_MATCH_KEY = 'bash-fighter:left-mid-match';

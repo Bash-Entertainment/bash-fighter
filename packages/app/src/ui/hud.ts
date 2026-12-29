@@ -7,8 +7,9 @@
 // from spectator/types.ts's MatchAdapter once wired up.
 import { fixed as fx, FighterStateId, crownHolderOf, type FighterSnapshot } from '@bash-fighter/sim';
 import { PALETTE } from '@bash-fighter/render';
-import { survivorsLineText, objectiveLineText, koStandingLineText, eliminationFeedLine, chipDisplayName, sortFeedEntriesNewestFirst, hudFocusSlots, hudFocusTop, battleRoyaleRank, OBJECTIVE_LINE_VISIBLE_MS, type EliminationFeedEntry } from './hud-text.ts';
+import { survivorsLineText, objectiveLineText, koStandingLineText, eliminationFeedLine, chipDisplayName, sortFeedEntriesNewestFirst, hudFocusSlots, hudFocusTop, battleRoyaleRank, hudCardTag, OBJECTIVE_LINE_VISIBLE_MS, type EliminationFeedEntry } from './hud-text.ts';
 import type { MatchStanding } from '../exit-intent.ts';
+import { TRAIL_HINT_TEXT } from '../trail-unlocks.ts';
 import { koStandingInfo, standingsFromScores, type TimedBrawlScore } from '../timed-brawl.ts';
 
 export interface HudFighterExtra {
@@ -50,6 +51,7 @@ export class Hud {
 
   private readonly survivorsLine: HTMLDivElement;
   private readonly clockLine: HTMLDivElement;
+  private readonly trailHintLine: HTMLDivElement;
   private readonly matchStatus: HTMLDivElement;
   private readonly matchModeLine: HTMLDivElement;
   private objectiveShownAt: number | null = null;
@@ -81,6 +83,10 @@ export class Hud {
     this.clockLine = document.createElement('div');
     this.clockLine.className = 'hud-clock-line';
     this.clockLine.style.display = 'none';
+    this.trailHintLine = document.createElement('div');
+    this.trailHintLine.className = 'hud-trail-hint';
+    this.trailHintLine.textContent = TRAIL_HINT_TEXT;
+    this.trailHintLine.style.display = 'none';
     this.survivorsLine = document.createElement('div');
     this.survivorsLine.className = 'survivors-line';
     this.list = document.createElement('div');
@@ -101,6 +107,7 @@ export class Hud {
     this.matchStatus.appendChild(this.koStandingLine);
     this.matchStatus.appendChild(this.eliminationFeed);
     this.root.appendChild(this.clockLine);
+    this.root.appendChild(this.trailHintLine);
     this.root.appendChild(this.survivorsLine);
     this.root.appendChild(this.list);
     this.root.appendChild(this.matchStatus);
@@ -123,6 +130,11 @@ export class Hud {
 
   hide(): void {
     this.root.classList.add('hidden');
+    this.setTrailHint(false);
+  }
+
+  setTrailHint(visible: boolean): void {
+    this.trailHintLine.style.display = visible ? '' : 'none';
   }
 
   private ensureCards(count: number): void {
@@ -160,6 +172,9 @@ export class Hud {
     // callers that don't have match settings handy degrade to just not
     // showing the block, rather than throwing.
     matchInfo?: HudMatchInfo,
+    // Optional per-slot tag labels for local multi-player matches (e.g.
+    // `{ 0: 'P1', 1: 'P2' }`). Omitted online so the local player keeps 'YOU'.
+    localLabels?: Readonly<Record<number, string>>,
   ): void {
     this.ensureCards(snapshots.length);
     if (timedBrawl) {
@@ -180,14 +195,22 @@ export class Hud {
       const placement = extra?.placement ?? (s.placement > 0 ? s.placement : null);
       if (!eliminated) survivors++;
       const card = this.cards[i] as HTMLDivElement;
-      card.style.display = '';
-      card.classList.toggle('eliminated', eliminated);
-      card.classList.toggle('is-you', i === localIndex);
-      card.style.borderLeftColor = PLAYER_HEX[i % PLAYER_HEX.length] as string;
       const pctEl = card.querySelector('.pct') as HTMLDivElement;
       const stocksEl = card.querySelector('.stocks') as HTMLDivElement;
       const numEl = card.querySelector('.slot-num') as HTMLDivElement;
       const nameEl = card.querySelector('.fighter-name') as HTMLDivElement;
+      const cardTag = hudCardTag(i, localIndex, localLabels);
+      card.style.display = '';
+      card.classList.toggle('eliminated', eliminated);
+      card.classList.toggle('is-you', cardTag.length > 0);
+      if (cardTag.length > 0) {
+        card.dataset.playerTag = cardTag;
+        stocksEl.dataset.playerTag = cardTag;
+      } else {
+        delete card.dataset.playerTag;
+        delete stocksEl.dataset.playerTag;
+      }
+      card.style.borderLeftColor = PLAYER_HEX[i % PLAYER_HEX.length] as string;
       numEl.textContent = '#' + String(i + 1);
       // Slot number stays visible unconditionally (existing debug tooling,
       // the journal, and the elimination log are all slot-indexed -- see

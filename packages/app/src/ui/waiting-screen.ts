@@ -19,8 +19,13 @@
 // fix: an honest countdown (falls back to an indeterminate state if the
 // server hasn't told us a deadline yet, never a fake timer), the bots/
 // other-humans explanation, and Start now.
+import { DEFAULT_P1_BINDING, type KeyBinding } from '@bash-fighter/input';
+import { formatKeyHints } from './binding-keycaps.ts';
 import { nextGoalLine, safeLocalStorage } from '../personal-best.ts';
 import { copyToClipboard } from '../join-link.ts';
+
+const TOUCH_WAITING_HINT =
+  'Move with the on-screen stick, attack, special and shield with the buttons beside it.';
 
 export class WaitingScreen {
   // 3-2-1-GO, not 5-4-3-2-1 as the player literally asked for: a casual
@@ -33,6 +38,9 @@ export class WaitingScreen {
   private readonly countdownLine: HTMLDivElement;
   private readonly countLine: HTMLDivElement;
   private readonly startBtn: HTMLButtonElement;
+  private readonly hintLine: HTMLDivElement;
+  private readonly touchCapable: boolean;
+  private readonly getP1Binding: () => KeyBinding;
   // Ticks remaining as of the last server lobby message, and the local
   // wall-clock time (Date.now()) that message was received at. Between
   // messages we keep the countdown display live by subtracting elapsed
@@ -47,19 +55,27 @@ export class WaitingScreen {
   private connecting = false;
   private spectating = false;
 
-  constructor(parent: HTMLElement, touchCapable: boolean, onStartNow: () => void) {
+  constructor(
+    parent: HTMLElement,
+    touchCapable: boolean,
+    onStartNow: () => void,
+    getP1Binding: () => KeyBinding = () => DEFAULT_P1_BINDING,
+  ) {
+    this.touchCapable = touchCapable;
+    this.getP1Binding = getP1Binding;
     this.root = document.createElement('div');
     this.root.className = 'waiting-screen hidden';
     this.root.id = 'waiting-screen';
-    // Found in the phone-width pass, 2026-09-12: this line always read
-    // the keyboard bindings ("Move with A/D...") even when forceTouch (or
-    // a real touch device) meant the player has no keyboard at all and
-    // will only ever see the on-screen stick/buttons -- instructions for
-    // controls that cannot be pressed. Same touchCapable check main.ts
-    // already uses to decide whether to show TouchControls at all.
-    const hint = touchCapable
-      ? 'Move with the on-screen stick, attack, special and shield with the buttons beside it.'
-      : 'Move with A/D, jump with Space, attack with F, special with G, shield with LShift. Press M any time for the full move list.';
+    // Phones have a share sheet; desktop browsers mostly do not, so only
+    // touch devices with navigator.share get the button. Copy link stays
+    // for everyone.
+    const shareFn =
+      touchCapable && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+        ? navigator.share.bind(navigator)
+        : null;
+    const shareBtnHtml = shareFn
+      ? '<button type="button" class="btn btn-plain" id="waiting-share-share">Share</button>'
+      : '';
     this.root.innerHTML = `
       <div class="waiting-wordmark">BASH FIGHTER</div>
       <div class="waiting-mode" id="waiting-mode"></div>
@@ -72,8 +88,9 @@ export class WaitingScreen {
         <div class="waiting-share-row">
           <span class="waiting-share-link" id="waiting-share-link"></span>
           <button type="button" class="btn btn-plain" id="waiting-share-copy">Copy link</button>
+          ${shareBtnHtml}
         </div>
-        <div class="waiting-explain">Waiting for friends. Bots fill the rest in 60 seconds.</div>
+        <div class="waiting-explain">Bots fill the empty places after 3 minutes, or when you press Start now.</div>
       </div>
       <button type="button" class="waiting-start-btn" id="waiting-start-btn">Start now</button>
       <div class="waiting-hint" id="waiting-hint"></div>
@@ -83,9 +100,8 @@ export class WaitingScreen {
     this.countdownLine = this.root.querySelector('#waiting-countdown') as HTMLDivElement;
     this.countLine = this.root.querySelector('#waiting-count') as HTMLDivElement;
     this.startBtn = this.root.querySelector('#waiting-start-btn') as HTMLButtonElement;
-    // textContent, not innerHTML -- consistent with every other
-    // player-facing string in this file even though this one is static.
-    (this.root.querySelector('#waiting-hint') as HTMLDivElement).textContent = hint;
+    this.hintLine = this.root.querySelector('#waiting-hint') as HTMLDivElement;
+    this.refreshHint();
     const shareCopyBtn = this.root.querySelector('#waiting-share-copy') as HTMLButtonElement;
     shareCopyBtn.addEventListener('click', () => {
       const link = (this.root.querySelector('#waiting-share-link') as HTMLSpanElement).textContent ?? '';
@@ -97,6 +113,15 @@ export class WaitingScreen {
         }, 2000);
       });
     });
+    if (shareFn) {
+      const shareBtn = this.root.querySelector('#waiting-share-share') as HTMLButtonElement;
+      shareBtn.addEventListener('click', () => {
+        const link = (this.root.querySelector('#waiting-share-link') as HTMLSpanElement).textContent ?? '';
+        // Closing the share sheet rejects with AbortError; that is not an
+        // error, so show nothing either way.
+        void shareFn({ title: 'Bash Fighter', text: 'Play Bash Fighter with me', url: link }).catch(() => {});
+      });
+    }
     this.startBtn.addEventListener('click', () => {
       // Disabled, not hidden, right after the click: the server may take
       // a tick or two to actually start the match, and repeat clicks must
@@ -108,7 +133,16 @@ export class WaitingScreen {
     });
   }
 
+  /** Updates #waiting-hint to match player 1's current keyboard bindings
+   *  (or touch wording on touch devices). */
+  refreshHint(): void {
+    this.hintLine.textContent = this.touchCapable
+      ? TOUCH_WAITING_HINT
+      : formatKeyHints(this.getP1Binding()).waitingHint;
+  }
+
   show(): void {
+    this.refreshHint();
     this.root.classList.remove('hidden');
     this.startBtn.disabled = false;
     if (this.spectating) this.startBtn.classList.add('hidden');
@@ -144,9 +178,9 @@ export class WaitingScreen {
   }
 
   /** modeName is the same plain-language string the lobby chip already
-   * shows (e.g. "Battle Royale — last fighter standing wins"). */
+   * shows (e.g. "Battle Royale: last fighter standing wins"). */
   /** Shows the share-link panel in place of the normal bots-fill-in
-   *  explanation, for the host of a "Play with a friend" lobby -- link
+   *  explanation, for the host of a "Play with friends" lobby -- link
    *  is null to hide it again (e.g. a later match that was not started
    *  via a friend link). */
   setShareLink(link: string | null): void {

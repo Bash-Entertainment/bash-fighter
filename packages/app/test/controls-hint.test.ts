@@ -30,7 +30,7 @@ test('the hint listens for real input and stops listening once it sees some', ()
   assert.match(hint, /removeEventListener\('pointerdown', this\.onInput\)/);
 });
 
-// The defect this pins: 82% of real sessions are on touch devices, and all
+// The defect this pins: many players are on touch devices, and all
 // of them were told to press WASD and Space.
 test('touch players are pointed at the on-screen controls, not at keys', () => {
   assert.match(hint, /const TOUCH_TEXT = '[^']*stick[^']*'/);

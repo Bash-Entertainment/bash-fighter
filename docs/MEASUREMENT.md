@@ -557,14 +557,13 @@ node scripts/session-metrics.mjs /path/to/bash-fighter.log
 
 ### Distinguishing a slow device from a slow network from a backgrounded tab, 2026-09-14
 
-Motivated by a specific gap: our private stats store shows 82% of real
-sessions are on touch devices, and their p95 client frame time is
-~71ms (~14fps) against our own QA sessions' ~18ms (see [[Real Player
+Motivated by a specific gap: real touch-device sessions show a much worse
+p95 client frame time than our own QA sessions (see [[Real Player
 Measurements 2026-09-14: Phones Are the Primary Platform]]). Two
 separate in-container profiling passes could not reproduce anything
-close to 71ms -- render cost measured a few hundred microseconds against
+close to that -- render cost measured a few hundred microseconds against
 a 16.7ms budget (see [[Client Frame Time Measurements 2026-09-12]]) --
-so the sandbox structurally cannot explain a real phone's 71ms. The six
+so the sandbox structurally cannot explain a real phone's slow frames. The six
 fields below exist to let the *next few days of real sessions* answer
 that, rather than guessing between "weak/thermal-throttled device",
 "browser compositor/tab backgrounding", and "network hitch misread as
@@ -1134,3 +1133,11 @@ without smoothing. Measured 2026-12-10: zero corrections at 0 ms latency (the
 predicted and server sims agree); with latency, corrections come from
 unpredicted hits and jitter-induced input repeats/folds in
 `server/src/input-queue.ts`, not from free movement on a steady link.
+
+## Trail unlocks
+
+`finishedMatches` on `[sessionEnd]` and the stats store is the number of
+online matches this browser had finished when the session's match started
+(reached the end screen, having given input; counted in localStorage for the
+cosmetic trails, `packages/app/src/trail-unlocks.ts`). `null` for older
+clients and when storage is unavailable.

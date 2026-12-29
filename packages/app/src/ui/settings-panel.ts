@@ -18,6 +18,7 @@ import {
   cloneBinding,
   DEFAULT_P1_BINDING,
   DEFAULT_P2_BINDING,
+  isTouchCapable,
   type BindingField,
   type KeyBinding,
 } from '@bash-fighter/input';
@@ -28,6 +29,7 @@ import {
 // since this settings panel is the only file this task touches that
 // wires the setting through.
 import { setCameraReducedMotion } from '@bash-fighter/render/src/camera.ts';
+import { DialogFocusController } from './dialog-focus.ts';
 
 // Browser KeyboardEvent.code values are things like "KeyW", "ArrowLeft",
 // "Space", "ShiftLeft". Most are already readable; a few common ones get
@@ -59,6 +61,18 @@ export function codeLabel(code: string): string {
   return code;
 }
 
+function bindCheckbox(
+  root: HTMLElement,
+  selector: string,
+  initial: boolean,
+  onChange: (checked: boolean) => void,
+): HTMLInputElement {
+  const el = root.querySelector(selector) as HTMLInputElement;
+  el.checked = initial;
+  el.addEventListener('change', () => onChange(el.checked));
+  return el;
+}
+
 export interface SettingsPanelHost {
   /** Called whenever a binding is changed (including reset to defaults),
    * so the caller can push the new binding into whichever InputManager
@@ -66,6 +80,10 @@ export interface SettingsPanelHost {
   onBindingChange: (slot: 0 | 1, binding: KeyBinding) => void;
   /** Called when the reduced-motion toggle changes. */
   onReducedMotionChange: (reduced: boolean) => void;
+  /** Called when the controller vibration toggle changes (#308). */
+  onControllerVibrationChange?: (enabled: boolean) => void;
+  /** Called when the phone vibration toggle changes (#309). */
+  onPhoneVibrationChange?: (enabled: boolean) => void;
   /** Called when the volume slider changes, 0..1 (issue #14). */
   onVolumeChange: (volume: number) => void;
 }
@@ -92,21 +110,41 @@ export class SettingsPanel {
   private unboundNotice: string | null = null;
 
   private reducedMotion: boolean;
+  private controllerVibration: boolean;
+  private phoneVibration: boolean;
   private volume: number;
   private readonly host: SettingsPanelHost;
+  private readonly dialogFocus: DialogFocusController;
+  private readonly isTouchDevice: () => boolean;
   private readonly reducedMotionCheckbox: HTMLInputElement;
+  private readonly controllerVibrationCheckbox: HTMLInputElement;
+  private readonly phoneVibrationCheckbox: HTMLInputElement;
+  private readonly phoneVibrationRow: HTMLLabelElement;
   private readonly volumeSlider: HTMLInputElement;
   private readonly volumeValueEl: HTMLSpanElement;
   private readonly noticeEl: HTMLDivElement;
 
   constructor(
     parent: HTMLElement,
-    initial: { p1: KeyBinding; p2: KeyBinding; reducedMotion: boolean; volume: number },
+    initial: {
+      p1: KeyBinding;
+      p2: KeyBinding;
+      reducedMotion: boolean;
+      controllerVibration?: boolean;
+      phoneVibration?: boolean;
+      isTouchDevice?: () => boolean;
+      volume: number;
+    },
     host: SettingsPanelHost,
   ) {
     this.host = host;
     this.bindings = [cloneBinding(initial.p1), cloneBinding(initial.p2)];
     this.reducedMotion = initial.reducedMotion;
+    this.controllerVibration = initial.controllerVibration ?? true;
+    this.phoneVibration = initial.phoneVibration ?? true;
+    this.isTouchDevice =
+      initial.isTouchDevice ??
+      (() => typeof navigator !== 'undefined' && typeof window !== 'undefined' && isTouchCapable());
     setCameraReducedMotion(this.reducedMotion);
     this.volume = Math.max(0, Math.min(1, initial.volume));
     this.root = document.createElement('div');
@@ -130,6 +168,17 @@ export class SettingsPanel {
             <input type="checkbox" class="settings-reduced-motion-checkbox" aria-label="Reduce screen shake">
           </label>
         </div>
+        <div class="settings-group settings-controller-group">
+          <div class="settings-group-title">Vibration</div>
+          <label class="settings-row settings-checkbox-row">
+            <span class="settings-row-label">Controller vibration</span>
+            <input type="checkbox" class="settings-controller-vibration-checkbox" aria-label="Controller vibration">
+          </label>
+          <label class="settings-row settings-checkbox-row settings-phone-vibration-row hidden">
+            <span class="settings-row-label">Phone vibration</span>
+            <input type="checkbox" class="settings-phone-vibration-checkbox" aria-label="Phone vibration">
+          </label>
+        </div>
         <div class="settings-group settings-audio-group">
           <div class="settings-group-title">Audio</div>
           <label class="settings-row settings-volume-row">
@@ -142,8 +191,13 @@ export class SettingsPanel {
     `;
     this.listEl = this.root.querySelector('.settings-list') as HTMLDivElement;
     this.noticeEl = this.root.querySelector('.settings-unbound-notice') as HTMLDivElement;
-    (this.root.querySelector('.move-reference-close') as HTMLButtonElement).addEventListener('click', () =>
-      this.hide(),
+    const closeBtn = this.root.querySelector('.move-reference-close') as HTMLButtonElement;
+    closeBtn.addEventListener('click', () => this.hide());
+    this.dialogFocus = new DialogFocusController(
+      this.root,
+      this.root.querySelector('.move-reference-title') as HTMLDivElement,
+      closeBtn,
+      'settings-panel-title',
     );
     this.root.addEventListener('click', (e) => {
       if (e.target === this.root) this.hide();
@@ -151,13 +205,36 @@ export class SettingsPanel {
     (this.root.querySelector('.settings-reset-btn') as HTMLButtonElement).addEventListener('click', () =>
       this.resetToDefaults(),
     );
-    this.reducedMotionCheckbox = this.root.querySelector('.settings-reduced-motion-checkbox') as HTMLInputElement;
-    this.reducedMotionCheckbox.checked = this.reducedMotion;
-    this.reducedMotionCheckbox.addEventListener('change', () => {
-      this.reducedMotion = this.reducedMotionCheckbox.checked;
-      setCameraReducedMotion(this.reducedMotion);
-      this.host.onReducedMotionChange(this.reducedMotion);
-    });
+    this.reducedMotionCheckbox = bindCheckbox(
+      this.root,
+      '.settings-reduced-motion-checkbox',
+      this.reducedMotion,
+      (checked) => {
+        this.reducedMotion = checked;
+        setCameraReducedMotion(this.reducedMotion);
+        this.host.onReducedMotionChange(this.reducedMotion);
+      },
+    );
+    this.controllerVibrationCheckbox = bindCheckbox(
+      this.root,
+      '.settings-controller-vibration-checkbox',
+      this.controllerVibration,
+      (checked) => {
+        this.controllerVibration = checked;
+        this.host.onControllerVibrationChange?.(this.controllerVibration);
+      },
+    );
+    this.phoneVibrationRow = this.root.querySelector('.settings-phone-vibration-row') as HTMLLabelElement;
+    this.phoneVibrationCheckbox = bindCheckbox(
+      this.root,
+      '.settings-phone-vibration-checkbox',
+      this.phoneVibration,
+      (checked) => {
+        this.phoneVibration = checked;
+        this.host.onPhoneVibrationChange?.(this.phoneVibration);
+      },
+    );
+    this.phoneVibrationRow.classList.toggle('hidden', !this.isTouchDevice());
     this.volumeSlider = this.root.querySelector('.settings-volume-slider') as HTMLInputElement;
     this.volumeValueEl = this.root.querySelector('.settings-volume-value') as HTMLSpanElement;
     const volumePercent = () => Math.round(this.volume * 100);
@@ -175,13 +252,16 @@ export class SettingsPanel {
   show(localMatchActive = false): void {
     const warningEl = this.root.querySelector('.local-match-running-warning') as HTMLDivElement;
     warningEl.classList.toggle('hidden', !localMatchActive);
+    this.phoneVibrationRow.classList.toggle('hidden', !this.isTouchDevice());
     this.render();
     this.root.classList.remove('hidden');
     window.addEventListener('keydown', this.dismissHandler);
+    this.dialogFocus.onOpen();
   }
 
   hide(): void {
     this.cancelCapture();
+    this.dialogFocus.onClose();
     this.root.classList.add('hidden');
     window.removeEventListener('keydown', this.dismissHandler);
   }
@@ -219,6 +299,14 @@ export class SettingsPanel {
     this.reducedMotionCheckbox.checked = false;
     setCameraReducedMotion(this.reducedMotion);
     this.host.onReducedMotionChange(this.reducedMotion);
+
+    this.controllerVibration = true;
+    this.controllerVibrationCheckbox.checked = true;
+    this.host.onControllerVibrationChange?.(this.controllerVibration);
+
+    this.phoneVibration = true;
+    this.phoneVibrationCheckbox.checked = true;
+    this.host.onPhoneVibrationChange?.(this.phoneVibration);
 
     this.volume = 1;
     this.volumeSlider.value = '100';
@@ -281,6 +369,11 @@ export class SettingsPanel {
     } else {
       this.noticeEl.classList.add('hidden');
     }
+    // Rebuilding the rows drops keyboard focus to the page, so put it back on
+    // the same key button afterwards.
+    const focusedKey = Array.from(this.listEl.querySelectorAll('button')).indexOf(
+      document.activeElement as HTMLButtonElement,
+    );
     this.listEl.innerHTML = '';
     ([0, 1] as const).forEach((slot) => {
       const group = document.createElement('div');
@@ -309,5 +402,6 @@ export class SettingsPanel {
       }
       this.listEl.appendChild(group);
     });
+    if (focusedKey >= 0) this.listEl.querySelectorAll('button')[focusedKey]?.focus();
   }
 }

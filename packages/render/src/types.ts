@@ -17,8 +17,9 @@ export interface RenderFighterState {
   /** Match-level elimination (battle-royale "out"), distinct from the
    * sim's per-life DEAD state. An eliminated fighter is never drawn. */
   eliminated?: boolean;
-  /** Taking ring (out-of-bounds) damage this tick -- the 2026-09-10 pressure
-   * redesign. Drives the red pulse overlay in drawFighters. */
+  /** Taking ring (out-of-bounds) damage this tick; used by the app layer
+   *  (`match.ts`, `net-match.ts`, and `effects-events.ts`) for ring-damage
+   *  sound and hit effects rather than rendering. */
   inRingDanger?: boolean;
 }
 
@@ -74,6 +75,21 @@ export interface PendingEliminationEffect {
   worldY: number;
 }
 
+/** A bomb that just went off, queued like PendingEliminationEffect. The
+ * renderer sizes the burst from the camera scale so it covers the real
+ * 40x40 world-unit blast (#314/#315). */
+export interface PendingExplosionEffect {
+  worldX: number;
+  worldY: number;
+}
+
+/** A falling rock that just stopped on a platform or ground surface (#370). */
+export interface PendingHazardImpactEffect {
+  worldX: number;
+  worldY: number;
+  halfWidth: number;
+}
+
 export interface RenderFrame {
   fighters: readonly RenderFighterState[];
   characters: readonly CharacterData[];
@@ -102,10 +118,16 @@ export interface RenderFrame {
   /** Hit/block/elimination effects observed since the last render() call. */
   hitEffects?: readonly PendingHitEffect[];
   eliminationEffects?: readonly PendingEliminationEffect[];
+  explosionEffects?: readonly PendingExplosionEffect[];
+  hazardImpactEffects?: readonly PendingHazardImpactEffect[];
   /** Index into `fighters` of this client's own fighter, if any (absent
    * while spectating). Draws a persistent above-head marker so the local
    * player stays findable in a 20-fighter crowd. Presentation-only. */
   localPlayerIndex?: number;
+  /** Per-slot labels for local human-controlled fighters (e.g. `{ 0: 'P1',
+   * 1: 'P2' }` in a 2-player local match). When omitted, `localPlayerIndex`
+   * falls back to `'YOU'`. Presentation-only. */
+  localPlayerLabels?: Readonly<Record<number, string>>;
   /** Per-slot display names, index-aligned with `fighters`, for the
    * above-head badge. Presentation-only, sourced from the server's
    * per-connection metadata -- never simulation state, never hashed.

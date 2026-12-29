@@ -15,6 +15,10 @@ export class AttackHint {
   private visible = false;
   private spent = false;
 
+  get isVisible(): boolean {
+    return this.visible;
+  }
+
   constructor(
     parent: HTMLElement,
     private readonly touch: AttackHintTarget | null,

@@ -1,7 +1,7 @@
 // Lobby/room manager: assigns connecting clients to a filling match, starts
 // matches, and garbage-collects ended ones. Many independent Match objects;
 // this class never runs a sim itself.
-import { Match, TICK_HZ, seedFromMatchId, type MatchEvents } from './match.ts';
+import { Match, RECONNECT_GRACE_MS, TICK_HZ, seedFromMatchId, type MatchEvents } from './match.ts';
 import { botName } from '@bash-fighter/sim/src/ai/bot.ts';
 import { seedRng, nextBounded } from '@bash-fighter/sim/src/math/prng.ts';
 import { ALL_CHARACTERS } from '@bash-fighter/content/src/characters.ts';
@@ -18,6 +18,19 @@ export const DEFAULT_CAPACITY = 20;
 /** A fresh visitor's first match is a human plus 7 bots: a smaller, closer
  *  match is easier to read and has stakes a newcomer can feel. */
 export const FIRST_MATCH_FIGHTERS = 8;
+
+/** The rest of the newcomer matches: a step between the first match's 8
+ *  and the full 20. Two playtesters in a row lost track of themselves in
+ *  20-fighter crowds. 10 is also the most the HUD shows without its
+ *  sidebar. */
+export const NEWCOMER_FIGHTERS = 10;
+
+/** Seats in a match opened by a player with this many finished matches. */
+export function fightersFor(requeued: boolean, matchesPlayed: number | undefined, fullCapacity: number): number {
+  if (isFirstMatchJoin(requeued, matchesPlayed)) return Math.min(fullCapacity, FIRST_MATCH_FIGHTERS);
+  if (matchesPlayed !== undefined && matchesPlayed < NEWCOMER_TIMED_MATCHES) return Math.min(fullCapacity, NEWCOMER_FIGHTERS);
+  return fullCapacity;
+}
 
 /** True for a fresh visitor's first match (the client's matchesPlayed is 0,
  *  or absent on a non-requeued join). */
@@ -45,8 +58,9 @@ export const BOT_FILL_TARGET = Number(process.env.MATCH_BOT_FILL_TARGET ?? DEFAU
 // the entire point of this feature -- see [[Shareable lobby links]]. The
 // public-lobby countdown-on-minimum behaviour never applies to a coded
 // lobby at all (see joinLobby below); this timer, plus the "Start now"
-// button, are the only ways a coded lobby ever starts on its own.
-export const PRIVATE_BOT_FILL_SECONDS = Number(process.env.MATCH_PRIVATE_BOT_FILL_SECONDS ?? 60);
+// button, are the only ways a coded lobby ever starts on its own. It is long
+// enough to switch to a chat app, send the link and have a friend open it.
+export const PRIVATE_BOT_FILL_SECONDS = Number(process.env.MATCH_PRIVATE_BOT_FILL_SECONDS ?? 180);
 
 interface LobbyTimers {
   countdownTimer: NodeJS.Timeout | null;
@@ -173,10 +187,33 @@ export class RoomManager {
     return undefined;
   }
 
-  private createMatch(requeued: boolean, firstMatch = false): Match {
+  /** The code a player coming back for another match should rejoin with:
+   *  theirs while friends are still around, none once they are alone, so a
+   *  lone host gets the short public wait and not the long private one. */
+  private codeToRejoin(code: string | undefined): string | undefined {
+    if (code === undefined || this.coded.has(code)) return code;
+    for (const match of this.matches.values()) {
+      if (match.joinCode !== code) continue;
+      const people = match.seats.filter((seat) => !seat.isBot);
+      if (people.length > 1 && people.some((seat) => seat.connected)) return code;
+    }
+    return undefined;
+  }
+
+  /** Opens a match shaped for the player who triggered it. `seats` makes room
+   *  for more people than that player's own match size; bots never use it. */
+  private createMatchFor(requeued: boolean, matchesPlayed?: number, seats?: number): Match {
+    const newcomer = matchesPlayed !== undefined && matchesPlayed < NEWCOMER_TIMED_MATCHES;
+    const fighters = MODE_ROTATION_DISABLED ? this.capacity : fightersFor(requeued, matchesPlayed, this.capacity);
+    const firstMatch = isFirstMatchJoin(requeued, matchesPlayed) && !MODE_ROTATION_DISABLED;
+    const match = this.createMatch(requeued && !newcomer, firstMatch, seats ?? fighters);
+    match.botFillSeats = fighters;
+    return match;
+  }
+
+  private createMatch(requeued: boolean, firstMatch = false, capacity = this.capacity): Match {
     const matchNumber = this.nextId;
     const id = `m${this.nextId++}`;
-    const capacity = firstMatch ? Math.min(this.capacity, FIRST_MATCH_FIGHTERS) : this.capacity;
     const match = new Match(id, capacity, Math.min(this.minimum, capacity), this.makeEvents(id));
     // Mode rotation (2026-09-11, Timed Brawl launch, see
     // server/src/mode-rotation.ts): decided once per created match, not
@@ -234,22 +271,23 @@ export class RoomManager {
     joinCode?: string,
     matchesPlayed?: number,
   ): { match: Match; slot: number } {
+    if (requeued) joinCode = this.codeToRejoin(joinCode);
     let freshMatch = false;
     let match: Match;
 
     if (joinCode) {
       const existing = this.coded.get(joinCode);
-      if (existing && existing.phase === 'lobby') {
+      if (existing && existing.phase === 'lobby' && existing.seats.length < existing.capacity) {
         match = existing;
       } else {
-        match = this.createMatch(requeued && !(matchesPlayed !== undefined && matchesPlayed < NEWCOMER_TIMED_MATCHES), isFirstMatchJoin(requeued, matchesPlayed) && !MODE_ROTATION_DISABLED);
+        match = this.createMatchFor(requeued, matchesPlayed, this.capacity);
         match.joinCode = joinCode;
         this.coded.set(joinCode, match);
         freshMatch = true;
       }
     } else {
-      if (!this.filling || this.filling.phase !== 'lobby') {
-        match = this.createMatch(requeued && !(matchesPlayed !== undefined && matchesPlayed < NEWCOMER_TIMED_MATCHES), isFirstMatchJoin(requeued, matchesPlayed) && !MODE_ROTATION_DISABLED);
+      if (!this.filling || this.filling.phase !== 'lobby' || this.filling.seats.length >= this.filling.capacity) {
+        match = this.createMatchFor(requeued, matchesPlayed);
         this.filling = match;
         freshMatch = true;
       } else {
@@ -335,8 +373,12 @@ export class RoomManager {
       if (ticksLeft <= 0) {
         this.clearTimersFor(match.id);
         if (match.phase === 'lobby') {
-          match.start();
-          this.onLobbyLeft(match);
+          if (match.filledSlots === 0) {
+            this.closeEmptyLobby(match);
+          } else {
+            match.start();
+            this.onLobbyLeft(match);
+          }
         }
       }
     }, 200);
@@ -352,10 +394,18 @@ export class RoomManager {
   private startBotFillTimer(match: Match, isCoded: boolean): void {
     const t = this.timersFor(match.id);
     const fillSeconds = isCoded ? PRIVATE_BOT_FILL_SECONDS : BOT_FILL_SECONDS;
+    // The host leaves the page to send the link, so their seat must still be
+    // theirs for as long as the lobby waits. A shorter hold gave a returning
+    // host a second seat and left a bot playing under their name.
+    if (isCoded) match.lobbyGraceMs = Math.max(RECONNECT_GRACE_MS, PRIVATE_BOT_FILL_SECONDS * 1000);
     match.noteStartDeadline(Date.now() + Math.max(0, fillSeconds) * 1000);
     t.botFillTimer = setTimeout(() => {
       t.botFillTimer = null;
       if (match.phase !== 'lobby') return;
+      if (match.filledSlots === 0) {
+        this.closeEmptyLobby(match);
+        return;
+      }
       this.fillWithBots(match);
       this.clearTimersFor(match.id);
       match.start();
@@ -370,12 +420,19 @@ export class RoomManager {
     }, 1000);
   }
 
+  private closeEmptyLobby(match: Match): void {
+    this.clearTimersFor(match.id);
+    this.onLobbyLeft(match);
+    match.closeEmptyLobby();
+    this.matches.delete(match.id);
+  }
+
   /** Fills every empty seat up to BOT_FILL_TARGET (never below whatever is
    *  already filled, never above capacity) with bots. Shared by the
    *  lone-player grace-period timer and the "start now" request so both
    *  paths pick characters exactly the same deterministic way. */
   private fillWithBots(match: Match): void {
-    const target = Math.min(match.capacity, Math.max(BOT_FILL_TARGET, match.minimum, match.filledSlots));
+    const target = Math.max(match.seats.length, Math.min(match.botFillSeats, Math.max(BOT_FILL_TARGET, match.minimum)));
     // Bots get a character deterministically drawn from the roster, seeded
     // from the match id + slot index (never Math.random), so every client
     // that reconstructs the sim from the same match id picks the same
@@ -384,11 +441,11 @@ export class RoomManager {
     // this only fills in a characterId for the isBot=true seats added here.
     const matchSeed = seedFromMatchId(match.id);
     let botIndex = 0;
-    while (match.filledSlots < target) {
-      const slot = match.filledSlots;
+    while (match.seats.length < target) {
+      const slot = match.seats.length;
       const rng = seedRng((matchSeed ^ (slot * 0x9e3779b9)) >>> 0);
       const draw = nextBounded(rng, ALL_CHARACTERS.length);
-      const characterId = ALL_CHARACTERS[draw.value].id;
+      const characterId = ALL_CHARACTERS[draw.value]!.id;
       match.addSeat(botName(botIndex), true, characterId);
       botIndex++;
     }

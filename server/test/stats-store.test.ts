@@ -572,3 +572,48 @@ test('recordSessionEnd: an unknown characterId is recorded as the default fighte
     cleanup();
   }
 });
+
+test('recordSessionEnd: stores renderResolution, resolutionDowngrades, contextLostCount, and renderStalled when present, and null without a report (#293)', () => {
+  const { logPath, cleanup } = scratchDir();
+  try {
+    const match = new Match('stats-session-render-telemetry-test', 2, 1, noopEvents());
+    match.addSeat('human-a', false);
+    match.addSeat('human-b', false);
+    match.start();
+
+    const recorder = createStatsRecorder({ logPath, now: () => 1_700_000_010_000 });
+    recorder.recordSessionEnd(
+      fakeConn({
+        slot: 0,
+        lastReport: {
+          t: 'sessionReport',
+          firstInputMs: 100,
+          inputTicks: 10,
+          frameMedianMs: 16.7,
+          frameP95Ms: 25,
+          renderResolution: 1.5,
+          resolutionDowngrades: 2,
+          contextLostCount: 1,
+          renderStalled: false,
+        },
+      }),
+      match,
+    );
+    recorder.recordSessionEnd(fakeConn({ slot: 1, lastReport: null }), match);
+    match.stop();
+
+    const lines = readLines(logPath);
+    assert.equal(lines.length, 2);
+    assert.equal(lines[0]!.renderResolution, 1.5);
+    assert.equal(lines[0]!.resolutionDowngrades, 2);
+    assert.equal(lines[0]!.contextLostCount, 1);
+    assert.equal(lines[0]!.renderStalled, false);
+
+    assert.equal(lines[1]!.renderResolution, null);
+    assert.equal(lines[1]!.resolutionDowngrades, null);
+    assert.equal(lines[1]!.contextLostCount, null);
+    assert.equal(lines[1]!.renderStalled, null);
+  } finally {
+    cleanup();
+  }
+});

@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { parseClientControl, PROTOCOL_VERSION, type HelloMessage, type SessionReportMessage } from '@bash-fighter/net/src/protocol.ts';
 import { logSessionEnd, type SessionEndConnLike } from '../src/session-telemetry.ts';
 import { Match, type MatchEvents } from '../src/match.ts';
-import { makeInputFrame, BUTTON_ATTACK, FighterField } from '@bash-fighter/sim/src/index.ts';
+import { makeInputFrame, BUTTON_ATTACK, BUTTON_SPECIAL, FighterField } from '@bash-fighter/sim/src/index.ts';
 import * as fx from '@bash-fighter/sim/src/math/fixed.ts';
 
 function captureLogs(run: () => void): string[] {
@@ -281,6 +281,19 @@ test('setInput: counts attack rising edges, not held ticks', () => {
   match.setInput(0, neutral, 4); // released
   match.setInput(0, held, 5); // press 2: edge
   assert.equal(match.seats[0]!.attackPresses, 2);
+});
+
+test('setInput: counts special presses separately from attack presses', () => {
+  const match = realMatch();
+  match.setInput(0, makeInputFrame(BUTTON_SPECIAL), 1);
+  match.setInput(0, makeInputFrame(BUTTON_SPECIAL), 2);
+  match.setInput(0, makeInputFrame(), 3);
+  match.setInput(0, makeInputFrame(BUTTON_SPECIAL), 4);
+  assert.equal(match.seats[0]!.specialPresses, 2);
+  assert.equal(match.seats[0]!.attackPresses, 0);
+  const lines = captureLogs(() => logSessionEnd(fakeConn({ slot: 0 }), match));
+  const record = JSON.parse(lines.find((l) => l.startsWith('[sessionEnd]'))!.slice('[sessionEnd] '.length));
+  assert.equal(record.specialPresses, 2);
 });
 
 test('setInput: never counts attack presses once the seat is eliminated', () => {

@@ -52,6 +52,10 @@ interface Pop {
   ageMs: number;
   lifeMs: number;
   baseScale: number;
+  /** How much the pop grows over its life, as a fraction of baseScale.
+   * Hits/eliminations expand; an explosion outline stays at the blast's
+   * real size, so it passes 0. */
+  grow?: number;
 }
 
 interface TrailSegment {
@@ -92,6 +96,33 @@ const TRAIL_SPEED_RAMP = 40 / TUNED_SCALE_PX_PER_UNIT / TUNED_FRAME_MS; // 1.5 u
 const MAX_TRAIL_SEGMENTS = 24;
 const MAX_SPARK_PARTICLES = 120;
 const MAX_POPS = 40;
+/** Half-extent of a bomb blast in world units: the blast box is 40x40
+ * (packages/content/src/items/data.ts, #314), inside the warning ring's
+ * half-extent of 22 (item-sprite.ts BLAST_RING_HALF). The renderer turns
+ * this into screen px with the camera scale. */
+export const EXPLOSION_HALF_WORLD = 20;
+const EXPLOSION_LIFE_MS = 260; // under the ~300 ms the issue asks for
+const EXPLOSION_SPARKS = 14;
+const ELIMINATION_LIFE_MS = 380;
+const ELIMINATION_SPARKS = 12;
+export const ELIMINATION_EDGE_MARGIN_PX = 24;
+
+/** Keep a screen-space position inside the visible canvas with a small
+ * margin so off-screen blast-zone KOs still show their burst on edge. */
+export function clampToViewport(
+  x: number,
+  y: number,
+  viewWidth: number,
+  viewHeight: number,
+  margin = ELIMINATION_EDGE_MARGIN_PX,
+): { x: number; y: number } {
+  const mx = Math.min(margin, viewWidth / 2);
+  const my = Math.min(margin, viewHeight / 2);
+  return {
+    x: Math.max(mx, Math.min(viewWidth - mx, x)),
+    y: Math.max(my, Math.min(viewHeight - my, y)),
+  };
+}
 // Same reasoning as MAX_TRAIL_SEGMENTS, applied to impact sparks/pops:
 // a 20-fighter pile-up can land many simultaneous hits (spawnHit is
 // called once per hit, each pushing up to 9 spark particles plus one
@@ -318,12 +349,13 @@ export class EffectsLayer {
     this.lastTrailPos.delete(fighterIndex);
   }
 
-  /** A bigger, screen-anchored moment for an elimination: a bright ring
-   * pop at the fighter's last position and a stronger shake. Kept flat
-   * and geometric -- no glow/bloom -- per the project's visual language. */
+  /** A bigger, screen-anchored moment for a knockout / elimination: a bright
+   * ring pop and outward sparks at the fighter's last arena position (plus a
+   * stronger shake). Under reduced motion, keeps a static fading outline with
+   * no sparks and no shake, matching spawnExplosion. */
   spawnElimination(x: number, y: number, shakeAttenuation = 1): void {
     const ring = new Graphics();
-    ring.circle(0, 0, 6);
+    ring.circle(0, 0, isReducedMotion() ? 14 : 10);
     ring.stroke({ color: PALETTE.danger, width: 4 });
     ring.position.set(x, y);
     if (this.pops.length >= MAX_POPS) {
@@ -331,8 +363,137 @@ export class EffectsLayer {
       oldest?.g.destroy();
     }
     this.popLayer.addChild(ring);
-    this.pops.push({ g: ring, ageMs: 0, lifeMs: 380, baseScale: 1 });
+    if (isReducedMotion()) {
+      this.pops.push({ g: ring, ageMs: 0, lifeMs: ELIMINATION_LIFE_MS, baseScale: 1, grow: 0 });
+      return;
+    }
+    this.pops.push({ g: ring, ageMs: 0, lifeMs: ELIMINATION_LIFE_MS, baseScale: 1, grow: 2.0 });
+
+    for (let i = 0; i < ELIMINATION_SPARKS; i++) {
+      if (this.particles.length >= MAX_SPARK_PARTICLES) {
+        const oldest = this.particles.shift();
+        oldest?.g.destroy();
+      }
+      const g = new Graphics();
+      const size = 2.5 + (i % 3);
+      g.circle(0, 0, size);
+      g.fill({ color: i % 2 === 0 ? PALETTE.danger : PALETTE.accent });
+      g.position.set(x, y);
+      this.particleLayer.addChild(g);
+      const angle = (i / ELIMINATION_SPARKS) * Math.PI * 2;
+      const speed = 3 + (i % 3) * 1.2;
+      this.particles.push({
+        g,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        ageMs: 0,
+        lifeMs: ELIMINATION_LIFE_MS,
+        size,
+      });
+    }
     this.addShake(1, /* eliminationBoost */ 1.5, shakeAttenuation);
+  }
+
+  /** A bomb going off (#315): a short burst covering the blast's real
+   * footprint. `halfSizePx` is the blast half-extent already turned into
+   * screen px by the caller (EXPLOSION_HALF_WORLD * camera scale), so it
+   * reads at the true 40x40 world size at any zoom. Sparks reuse the
+   * hit-particle cap, so a pile-up degrades the same way hits do.
+   * Reduced motion: a fading outline at the same size, no sparks and no
+   * shake -- the information (where, how big) stays, the motion goes. */
+  spawnExplosion(x: number, y: number, halfSizePx: number, shakeAttenuation = 1): void {
+    const half = Math.max(4, halfSizePx);
+    const corner = half * 0.3;
+    const box = new Graphics();
+    box.roundRect(-half, -half, half * 2, half * 2, corner);
+    if (isReducedMotion()) {
+      box.stroke({ color: PALETTE.danger, width: 3 });
+    } else {
+      box.fill({ color: PALETTE.danger, alpha: 0.55 });
+      box.stroke({ color: PALETTE.accent, width: 3 });
+      // Bright core, half the blast size, so the centre reads hottest.
+      box.roundRect(-half / 2, -half / 2, half, half, corner / 2);
+      box.fill({ color: PALETTE.hud, alpha: 0.7 });
+    }
+    box.position.set(x, y);
+    if (this.pops.length >= MAX_POPS) {
+      const oldest = this.pops.shift();
+      oldest?.g.destroy();
+    }
+    this.popLayer.addChild(box);
+    this.pops.push({ g: box, ageMs: 0, lifeMs: EXPLOSION_LIFE_MS, baseScale: 1, grow: 0 });
+
+    if (isReducedMotion()) return;
+    for (let i = 0; i < EXPLOSION_SPARKS; i++) {
+      if (this.particles.length >= MAX_SPARK_PARTICLES) {
+        const oldest = this.particles.shift();
+        oldest?.g.destroy();
+      }
+      const g = new Graphics();
+      const size = 2 + Math.random() * 3;
+      g.circle(0, 0, size);
+      g.fill({ color: i % 2 === 0 ? PALETTE.accent : PALETTE.danger });
+      g.position.set(x, y);
+      this.particleLayer.addChild(g);
+      const angle = (i / EXPLOSION_SPARKS) * Math.PI * 2 + Math.random() * 0.4;
+      // Reach roughly the blast edge over the burst's life.
+      const speed = (half / 12) * (0.6 + Math.random() * 0.6);
+      this.particles.push({
+        g,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        ageMs: 0,
+        lifeMs: EXPLOSION_LIFE_MS,
+        size,
+      });
+    }
+    this.addShake(0.8, 1, shakeAttenuation);
+  }
+
+  /** A falling rock hitting a surface (#370): a small dust/debris ring and
+   * pebbles at the impact spot, scaled to the rock's half-width in screen px. */
+  spawnHazardImpact(x: number, y: number, halfWidthPx: number): void {
+    const half = Math.max(4, halfWidthPx);
+    const ring = new Graphics();
+    ring.ellipse(0, 0, half, half * 0.35);
+    ring.stroke({ color: PALETTE.hazardFill, width: 2 });
+    if (!isReducedMotion()) {
+      ring.ellipse(0, 0, half * 0.65, half * 0.22);
+      ring.fill({ color: PALETTE.hazardOutline, alpha: 0.45 });
+    }
+    ring.position.set(x, y);
+    if (this.pops.length >= MAX_POPS) {
+      const oldest = this.pops.shift();
+      oldest?.g.destroy();
+    }
+    this.popLayer.addChild(ring);
+    this.pops.push({ g: ring, ageMs: 0, lifeMs: 180, baseScale: 1, grow: isReducedMotion() ? 0 : 0.4 });
+
+    if (isReducedMotion()) return;
+    const count = 5;
+    for (let i = 0; i < count; i++) {
+      if (this.particles.length >= MAX_SPARK_PARTICLES) {
+        const oldest = this.particles.shift();
+        oldest?.g.destroy();
+      }
+      const g = new Graphics();
+      const size = 1.5 + (i % 2);
+      g.circle(0, 0, size);
+      g.fill({ color: i % 2 === 0 ? PALETTE.hazardFill : PALETTE.hazardOutline });
+      g.position.set(x, y);
+      this.particleLayer.addChild(g);
+      // Fan upward (-PI .. 0 in screen coords where -y is up).
+      const angle = -Math.PI * (0.15 + (i / (count - 1)) * 0.7);
+      const speed = Math.max(1.2, half * 0.22);
+      this.particles.push({
+        g,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        ageMs: 0,
+        lifeMs: 180,
+        size,
+      });
+    }
   }
 
   /** Quadrature-ish combine so simultaneous hits (common with 20
@@ -403,7 +564,7 @@ export class EffectsLayer {
       }
       const t = p.ageMs / p.lifeMs;
       p.g.alpha = (1 - t) * 0.9;
-      p.g.scale.set(p.baseScale * (1 + t * 1.6));
+      p.g.scale.set(p.baseScale * (1 + t * (p.grow ?? 1.6)));
       return true;
     });
 

@@ -82,8 +82,11 @@ instead of falling back to the placeholder capsule shape. Create
 `packages/render/src/fighter-shape-scout.ts`, modeled on
 `fighter-shape-reed.ts` or `fighter-shape-wisp.ts` (pick whichever's
 proportions are closest to what you're building) — it takes a PixiJS
-`Graphics`, a tint, a facing direction, and the current `Pose`, and draws
-a silhouette. See `docs/ARCHITECTURE.md` for the readability constraint
+`Graphics`, a tint, a facing direction, the current `Pose` and the
+`Expression` the face should show, and draws the fighter. Take body
+colours from `tonesOf(tint)` in `fighter-shading.ts` (light from the top
+left, limbs in the pale tone) and finish with `drawEyes` from
+`fighter-face.ts`, giving it an `EyeStyle` that suits the character. See `docs/ARCHITECTURE.md` for the readability constraint
 this exists to satisfy: new characters need to read as a distinct
 silhouette from the rest of the roster with color stripped, not just be a
 different color of an existing shape.
@@ -99,7 +102,7 @@ different shapes for the same character:
 import { drawScoutSilhouette } from './fighter-shape-scout.ts';
 // ...
 } else if (characterName === 'Scout') {
-  drawScoutSilhouette(g, tint, facing, pose);
+  drawScoutSilhouette(g, tint, facing, pose, expression);
 ```
 
 ## 4. Add it to the roster

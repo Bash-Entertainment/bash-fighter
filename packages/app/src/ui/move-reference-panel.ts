@@ -6,6 +6,7 @@
 import { ALL_CHARACTERS } from '@bash-fighter/content';
 import { DEFAULT_P1_BINDING, loadPersistedBindings } from '@bash-fighter/input';
 import { moveReferenceFor } from '../move-reference-data.ts';
+import { DialogFocusController } from './dialog-focus.ts';
 import { codeLabel } from './settings-panel.ts';
 
 export class MoveReferencePanel {
@@ -13,6 +14,7 @@ export class MoveReferencePanel {
   private readonly titleEl: HTMLDivElement;
   private readonly tabsEl: HTMLDivElement;
   private readonly listEl: HTMLDivElement;
+  private readonly dialogFocus: DialogFocusController;
   private selectedIndex = 0;
 
   constructor(parent: HTMLElement) {
@@ -33,8 +35,13 @@ export class MoveReferencePanel {
     this.titleEl = this.root.querySelector('.move-reference-title') as HTMLDivElement;
     this.tabsEl = this.root.querySelector('.move-reference-tabs') as HTMLDivElement;
     this.listEl = this.root.querySelector('.move-reference-list') as HTMLDivElement;
-    (this.root.querySelector('.move-reference-close') as HTMLButtonElement).addEventListener('click', () =>
-      this.hide(),
+    const closeBtn = this.root.querySelector('.move-reference-close') as HTMLButtonElement;
+    closeBtn.addEventListener('click', () => this.hide());
+    this.dialogFocus = new DialogFocusController(
+      this.root,
+      this.titleEl,
+      closeBtn,
+      'move-reference-title',
     );
     this.root.addEventListener('click', (e) => {
       if (e.target === this.root) this.hide();
@@ -66,9 +73,11 @@ export class MoveReferencePanel {
     this.select(idx >= 0 ? idx : this.selectedIndex);
     this.root.classList.remove('hidden');
     window.addEventListener('keydown', this.dismissHandler);
+    this.dialogFocus.onOpen();
   }
 
   hide(): void {
+    this.dialogFocus.onClose();
     this.root.classList.add('hidden');
     window.removeEventListener('keydown', this.dismissHandler);
   }
@@ -81,7 +90,7 @@ export class MoveReferencePanel {
     this.selectedIndex = index;
     const entry = ALL_CHARACTERS[index];
     if (!entry) return;
-    this.titleEl.textContent = `Move reference — ${entry.character.name}`;
+    this.titleEl.textContent = `Move reference: ${entry.character.name}`;
     Array.from(this.tabsEl.children).forEach((el, i) => el.classList.toggle('active', i === index));
     const moves = moveReferenceFor(entry.character);
     this.listEl.innerHTML = '';

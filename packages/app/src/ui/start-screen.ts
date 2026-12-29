@@ -5,8 +5,9 @@
 import { DEFAULT_P1_BINDING, DEFAULT_P2_BINDING, type KeyBinding } from '@bash-fighter/input';
 import { DEFAULT_CHARACTER_ID } from '@bash-fighter/content';
 import { MAX_NAME_LENGTH } from '@bash-fighter/net/src/protocol.ts';
+import { renderBindingRows, renderHeroControlChips } from './binding-keycaps.ts';
 import { CharacterSelect } from './character-select.ts';
-import { outboundLinksAllowed } from '../portal.ts';
+import { outboundLinksAllowed, shareOrigin } from '../portal.ts';
 
 /** localStorage key the chosen display name is persisted under, so a
  *  returning player never has to retype it. Deliberately separate from
@@ -35,22 +36,13 @@ function savePersistedName(name: string): void {
   }
 }
 
-function bindingLines(b: KeyBinding): string {
-  return [
-    `move  ${b.left}/${b.right}/${b.up}/${b.down}`,
-    `jump  ${b.jump}`,
-    `attack  ${b.attack}`,
-    `special  ${b.special}`,
-    `shield  ${b.shield}`,
-  ].join('\n');
-}
-
 export class StartScreen {
   readonly root: HTMLDivElement;
   private readonly characterSelect: CharacterSelect;
-  private readonly p1BindingsEl: HTMLPreElement;
-  private readonly p2BindingsEl: HTMLPreElement;
+  private readonly p1BindingsEl: HTMLDivElement;
+  private readonly p2BindingsEl: HTMLDivElement;
   private readonly nameInput: HTMLInputElement;
+  private touchControlsActive = false;
 
   /** Hide the full-bleed attract background when attract mode will not run
    *  (narrow viewports skip it for performance), so a phone gets the plain
@@ -64,6 +56,7 @@ export class StartScreen {
    *  which is where touch capability is decided once at load: a phone player
    *  reading "A/D move / Space jump" has been told nothing at all. */
   useTouchControls(): void {
+    this.touchControlsActive = true;
     const row = this.root.querySelector('.how-to-play-controls');
     if (!row) return;
     row.textContent = '';
@@ -102,7 +95,7 @@ export class StartScreen {
             <span><b>Space</b> jump</span>
             <span><b>F</b> attack</span>
             <span><b>G</b> special</span>
-            <span><b>Shift</b> shield</span>
+            <span><b>E</b> shield</span>
           </div>
           <div id="secondary-actions"></div>
         </div>
@@ -112,6 +105,7 @@ export class StartScreen {
           <h2 class="section-label">How to play</h2>
           <p>Knock other fighters off the arena. Your first matches are short timed brawls: you respawn, and the most knockouts wins. The in-match HUD always shows the current rules.</p>
           <p>Damage makes you fly farther, so a damaged fighter is one hit from being knocked out.</p>
+          ${outboundLinksAllowed() ? `<p><a id="guide-link" href="${shareOrigin()}/guide/" target="_blank">Read the full guide: controls, fighters, moves and stages</a></p>` : ''}
         </section>
         <section class="fighter-select">
           <h2 class="section-label">Choose your fighter</h2>
@@ -119,18 +113,18 @@ export class StartScreen {
           <p class="hint">The arena shrinks as fighters are eliminated. Empty slots are filled by bots so a match always starts.</p>
         </section>
         <button class="btn btn-secondary" id="watch-replay-btn">Watch a replay</button>
-        ${outboundLinksAllowed() ? '<button type="button" class="btn btn-plain" id="play-with-friend-btn">Play with a friend</button>' : ''}
+        ${outboundLinksAllowed() ? '<button type="button" class="btn btn-plain" id="play-with-friend-btn">Play with friends</button>' : ''}
         ${outboundLinksAllowed() ? '<a class="btn-plain" id="contribute-link" href="https://github.com/Bash-Entertainment/bash-fighter/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contribute</a>' : ''}
         <details class="local-play">
           <summary>Play locally on one keyboard</summary>
           <div class="select-row">
             <div class="select-card p1">
               <h3>Player 1</h3>
-              <pre class="bindings p1-bindings">${bindingLines(DEFAULT_P1_BINDING)}</pre>
+              <div class="bindings p1-bindings"></div>
             </div>
             <div class="select-card p2">
               <h3>Player 2</h3>
-              <pre class="bindings p2-bindings">${bindingLines(DEFAULT_P2_BINDING)}</pre>
+              <div class="bindings p2-bindings"></div>
             </div>
           </div>
           <button class="btn btn-secondary" id="start-btn">Start local match</button>
@@ -140,8 +134,9 @@ export class StartScreen {
     `;
     parent.appendChild(this.root);
 
-    this.p1BindingsEl = this.root.querySelector('.p1-bindings') as HTMLPreElement;
-    this.p2BindingsEl = this.root.querySelector('.p2-bindings') as HTMLPreElement;
+    this.p1BindingsEl = this.root.querySelector('.p1-bindings') as HTMLDivElement;
+    this.p2BindingsEl = this.root.querySelector('.p2-bindings') as HTMLDivElement;
+    this.updateBindings(DEFAULT_P1_BINDING, DEFAULT_P2_BINDING);
 
     const rosterMount = this.root.querySelector('#roster-mount') as HTMLDivElement;
     this.characterSelect = new CharacterSelect(rosterMount, DEFAULT_CHARACTER_ID, () => {});
@@ -200,8 +195,11 @@ export class StartScreen {
    * the "Play locally" hint text stays in sync with reality instead of
    * always showing the hardcoded defaults after a rebind. */
   updateBindings(p1: KeyBinding, p2: KeyBinding): void {
-    this.p1BindingsEl.textContent = bindingLines(p1);
-    this.p2BindingsEl.textContent = bindingLines(p2);
+    renderBindingRows(this.p1BindingsEl, p1);
+    renderBindingRows(this.p2BindingsEl, p2);
+    if (this.touchControlsActive) return;
+    const row = this.root.querySelector('.how-to-play-controls') as HTMLElement | null;
+    if (row) renderHeroControlChips(row, p1);
   }
 
   show(): void {

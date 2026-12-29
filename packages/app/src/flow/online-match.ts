@@ -1,12 +1,16 @@
 import { NetMatch, type ConnectionState, type NetMatchEvents } from '../net-match.ts';
 import { getMatchesPlayed } from '../matches-played.ts';
-import { isTimedBrawl } from '../timed-brawl.ts';
+import { safeLocalStorage } from '../personal-best.ts';
+import { activeTrail, finishMatch, readFinished, trailHintDue } from '../trail-unlocks.ts';
+import { isTimedBrawl, ticksRemaining } from '../timed-brawl.ts';
 import { buildShareLink } from '../join-link.ts';
+import { shareOrigin } from '../portal.ts';
 import type { EliminationRatingOffer } from '../elimination-rating.ts';
 import type { EliminationRatingPanel } from '../ui/elimination-rating-panel.ts';
 import type { SpectateChip } from '../ui/spectate-chip.ts';
 import type { StartCountdown } from '../ui/start-countdown.ts';
 import type { MatchIntro } from '../ui/match-intro.ts';
+import { introGoalText } from '../ui/hud-text.ts';
 import type { AttackHint } from '../ui/attack-hint.ts';
 import type { FeedbackPanel } from '../ui/feedback-panel.ts';
 import type { WaitingScreen } from '../ui/waiting-screen.ts';
@@ -131,7 +135,10 @@ export class OnlineMatchFlow {
   async begin(requeued = false, joinCode?: string, spectate = false, autoContinued = false): Promise<void> {
     const { session, canvasRoot, hud, endScreens } = this.ctx;
     session.lastMatchWasOnline = true;
-    this.requestedJoinCode = joinCode;
+    // Friends who came in on one link stay together for the next match. The
+    // server drops the code once nobody else from that group is around.
+    const groupCode = requeued && !this.requestedSpectate ? this.currentJoinCode ?? undefined : undefined;
+    this.requestedJoinCode = joinCode ?? groupCode;
     this.requestedSpectate = spectate;
     this.currentJoinCode = null;
     this.eliminatedThisOnlineMatch = false;
@@ -140,6 +147,8 @@ export class OnlineMatchFlow {
     this.ctx.spectateChip.hide();
     this.ctx.eliminationRatingOffer.reset();
     this.ctx.eliminationRatingPanel.hide();
+    this.ctx.controlsHint.dispose();
+    this.ctx.itemPickupCaption.clear();
     this.ctx.titleScreen.leave();
     endScreens.winScreen.hide();
     endScreens.timedBrawlEndScreen.hide();
@@ -180,6 +189,10 @@ export class OnlineMatchFlow {
     );
     session.netMatch = net;
     this.ctx.preferences.applyBindings(net.input);
+    net.setVibrationPrefs?.(() => ({
+      controller: this.ctx.preferences.controllerVibration ?? true,
+      phone: this.ctx.preferences.phoneVibration ?? true,
+    }));
     const ok = await this.ctx.rendererFailure.initWithTimeout(
       net.init(canvasRoot),
       'online match',
@@ -215,6 +228,8 @@ export class OnlineMatchFlow {
       onCountdown: (label) => this.ctx.startCountdown.show(label),
       onMatchBegan: (slot, name, joinedLate) => this.onMatchBegan(slot, name, joinedLate),
       onEliminated: (placement, totalFighters) => this.onEliminated(placement, totalFighters),
+      onItemPickup: (fighterIndex, slot, itemTypeId) => this.ctx.itemPickupCaption.pickup(fighterIndex, slot, itemTypeId, this.ctx.session.netMatch?.localSlot() ?? -1),
+      onItemRelease: (fighterIndex, slot) => this.ctx.itemPickupCaption.release(fighterIndex, slot),
       ...this.ctx.rendererFailure.events,
     };
   }
@@ -228,6 +243,10 @@ export class OnlineMatchFlow {
 
   private onStateChange(state: ConnectionState, detail?: string): void {
     const { matchOverlay, netStatus, waitingScreen } = this.ctx;
+    if (state !== 'in-match') this.ctx.itemPickupCaption.clear();
+    if (state === 'disconnected' || state === 'error' || state === 'outdated' || state === 'waiting') {
+      this.ctx.controlsHint.dispose();
+    }
     netStatus.set(state, state === 'spectating' ? this.spectateFallbackNotice ?? detail : detail);
     if (state !== 'waiting') netStatus.hideMode();
     // The composed waiting screen (packages/app/src/ui/waiting-screen.ts)
@@ -253,7 +272,7 @@ export class OnlineMatchFlow {
         title: state === 'error' ? 'Could not reach the match server' : 'Disconnected from the match',
         message: 'The connection dropped and could not be resumed automatically. Your last match is over, but you can jump straight back into a new one.',
         tone: 'danger',
-        actions: [{ label: 'Retry', onClick: () => void this.begin() }],
+        actions: [{ label: 'Retry', onClick: () => void this.begin(false, this.requestedJoinCode, this.requestedSpectate) }],
       });
     } else if (state === 'reconnecting') {
       matchOverlay.show({
@@ -278,20 +297,20 @@ export class OnlineMatchFlow {
     // didn't ask for.
     this.spectateFallbackNotice =
       this.requestedSpectate && this.requestedJoinCode && joinCode !== this.requestedJoinCode
-        ? "That link's match wasn't found — spectating the current match instead"
+        ? "That link's match wasn't found. Spectating the current match instead"
         : undefined;
   }
 
   private onLobby(players: number, capacity: number, countdownTicks: number, modeName: string | undefined): void {
     const { netStatus, waitingScreen } = this.ctx;
-    const countdown = countdownTicks >= 0 ? ` — starting in ${Math.ceil(countdownTicks / 60)}s` : '';
+    const countdown = countdownTicks >= 0 ? `, starting in ${Math.ceil(countdownTicks / 60)}s` : '';
     netStatus.set('waiting', `${players}/${capacity} players${countdown}`);
     netStatus.showMode(modeName);
     waitingScreen.setMode(modeName);
     const watching = (this.ctx.session.netMatch?.localSlot() ?? 0) < 0;
     waitingScreen.setSpectating(watching);
     waitingScreen.setShareLink(
-      !watching && this.currentJoinCode ? buildShareLink(location.origin, this.currentJoinCode) : null,
+      !watching && this.currentJoinCode ? buildShareLink(shareOrigin(), this.currentJoinCode) : null,
     );
     waitingScreen.setCount(players, capacity, countdownTicks);
     waitingScreen.show();
@@ -306,7 +325,15 @@ export class OnlineMatchFlow {
     const { audio, matchOverlay, spectateChip, endScreens } = this.ctx;
     const netMatch = this.ctx.session.netMatch;
     const nameFor = netMatch ? (slot: number) => netMatch.nameFor(slot) : undefined;
+    // An eliminated player who stayed to watch still finishes the match.
+    const trailLine = finishMatch(safeLocalStorage(), {
+      resolved,
+      heldSeat: this.eliminatedThisOnlineMatch || (netMatch?.localSlot() ?? -1) >= 0,
+      gaveInput: netMatch?.hasGivenInput() ?? false,
+    });
     this.ctx.attackHint.dismiss();
+    this.ctx.controlsHint.dispose();
+    this.ctx.itemPickupCaption.clear();
     this.clearSpectateStallTimer();
     // The sim has genuinely finished in every branch below (resolved
     // or an abandoned teardown) -- resume here once, rather than in
@@ -347,7 +374,7 @@ export class OnlineMatchFlow {
       // controls, and now also learns who won.
       if (resolved) {
         spectateChip.hide();
-        matchOverlay.announceWinner(winnerIndex, netMatch?.localSlot(), nameFor);
+        matchOverlay.announceWinner(winnerIndex, netMatch?.localSlot(), nameFor, trailLine);
       } else if (!matchOverlay.isVisible && this.lastEliminationContent) {
         // Genuinely unresolved teardown (no human seats left) while the
         // player had dismissed their placement screen to keep watching.
@@ -392,10 +419,10 @@ export class OnlineMatchFlow {
         deathCount: s.deathCount,
       }));
       endScreens.timedBrawlEndScreen.autoContinueEnabled = playerWasActive;
-      endScreens.timedBrawlEndScreen.show(winnerIndex, leaderboard, scores, netMatch?.localSlot(), nameFor);
+      endScreens.timedBrawlEndScreen.show(winnerIndex, leaderboard, scores, netMatch?.localSlot(), nameFor, trailLine);
     } else {
       endScreens.winScreen.autoContinueEnabled = playerWasActive;
-      endScreens.winScreen.show(winnerIndex, netMatch?.localSlot(), nameFor);
+      endScreens.winScreen.show(winnerIndex, netMatch?.localSlot(), nameFor, trailLine);
     }
   }
 
@@ -403,27 +430,31 @@ export class OnlineMatchFlow {
     this.ctx.session.liveMatchBeganAtMs = performance.now();
     // Names the fighter that belongs to this player for the opening
     // couple of seconds. See ui/match-intro.ts for why.
-    this.ctx.matchIntro.show(name, localPlayerColour(slot), joinedLate);
+    const winCondition = this.ctx.session.netMatch?.getMatchSettings()?.winCondition;
+    const goal = getMatchesPlayed() === 1 && winCondition ? introGoalText(winCondition) : null;
+    this.ctx.matchIntro.show(name, localPlayerColour(slot), joinedLate, goal);
     // Dims every other fighter and enlarges the local pointer for the
     // first ~1.8s (Renderer.announceLocalPlayer), fresh join or a
     // mid-match join alike -- both are the first moment THIS client
     // can see the arena, so both deserve the same emphasis. Render-side
     // only; does not touch sim state.
     this.ctx.session.netMatch?.renderer.announceLocalPlayer(getMatchesPlayed() === 1);
+    const trail = activeTrail(readFinished(safeLocalStorage()));
+    this.ctx.session.netMatch?.renderer.setLocalTrail(trail?.colour ?? null);
   }
 
   private onEliminated(placement: number, totalFighters: number): void {
     const { matchOverlay, spectateChip, eliminationRatingPanel, netStatus } = this.ctx;
     this.ctx.matchIntro.hide();
+    this.ctx.controlsHint.dispose();
     this.eliminatedThisOnlineMatch = true;
     this.ctx.touchControls.hide();
     this.lastEliminationContent = {
       title: `You finished ${placement} of ${totalFighters}`,
       message: `A new match starts on its own in a few seconds${SPECTATE_OFFER}.`,
       actions: [
-        // The countdown, not just the button: 71% of real sessions ended
-        // right here at the player's own elimination with a median of 31s
-        // of play, so the default outcome of doing nothing should be
+        // The countdown, not just the button: many sessions ended
+        // right here at the player's own elimination, so the default outcome of doing nothing should be
         // another match rather than the end of the session. Pressing
         // "Keep spectating" cancels it.
         { label: 'Play again', autoAfterSec: 4, onClick: (auto) => void this.begin(true, undefined, false, auto === true) },
@@ -472,18 +503,20 @@ export class OnlineMatchFlow {
   // match has actually started so it never shows fighter cards over the
   // waiting-for-players screen.
   private startHudLoop(generation: number): void {
-    const { session, audio, hud, inMatchButtons, touchControls, controlsHint, attackHint } = this.ctx;
+    const { session, audio, hud, inMatchButtons, touchControls, controlsHint, attackHint, itemPickupCaption } = this.ctx;
     let announcedStart = false;
     let attackHintEligible = false;
+    let trailHintEligible = false;
     const onlineHudTick = (): void => {
       if (!session.isCurrent(generation)) return;
       const netMatch = session.netMatch;
       if (netMatch && netMatch.hasStarted() && !netMatch.isOver()) {
         if (!announcedStart) {
           announcedStart = true;
+          trailHintEligible = readFinished(safeLocalStorage()) === 0;
           pauseLobbyMusic(audio);
           audio.play('match_start');
-          controlsHint.maybeShow(this.ctx.isTouchActive());
+          if (netMatch.localSlot() >= 0) controlsHint.maybeShow(this.ctx.isTouchActive());
           attackHint.reset();
           attackHintEligible = ATTACK_HINT_ENABLED && getMatchesPlayed() === 1;
         }
@@ -492,6 +525,7 @@ export class OnlineMatchFlow {
           controlsHint.dispose();
           netMatch.noteAttackHintShown();
         }
+        itemPickupCaption.update();
         hud.show();
         // A spectator (?watch=CODE, or any pure-spectate seat) holds no
         // fighter: touch controls have nothing to control either.
@@ -502,6 +536,11 @@ export class OnlineMatchFlow {
         const onlineSettings = netMatch.getMatchSettings();
         const clock = hudClockInfo(onlineSettings, netMatch.currentTick);
         hud.update(netMatch.currentSnapshots(), undefined, netMatch.localSlot(), netMatch.displayNames(), clock.timedBrawl, clock.matchInfo);
+        const remainingSec = onlineSettings && isTimedBrawl(onlineSettings)
+          ? ticksRemaining(netMatch.currentTick, onlineSettings) / 60
+          : null;
+        hud.setTrailHint(trailHintEligible && holdingASeat
+          && trailHintDue((performance.now() - session.liveMatchBeganAtMs) / 1000, remainingSec));
         // Timed Brawl never eliminates, and first matches are always Timed
         // Brawl, so a first knockout (not in the opening seconds) is the
         // moment to offer the rating there.
@@ -511,6 +550,7 @@ export class OnlineMatchFlow {
           && this.ctx.eliminationRatingOffer.claim()) {
           this.ctx.eliminationRatingPanel.show(this.ctx.netStatus.modeName || 'online', 0, 'knocked-out', 15000);
         }
+        itemPickupCaption.update();
       } else {
         hud.hide();
         inMatchButtons.hideAll();

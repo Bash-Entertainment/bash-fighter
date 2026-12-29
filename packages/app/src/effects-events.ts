@@ -13,7 +13,7 @@
 // (see net-match.ts, which calls this from handleBinary on the
 // server snapshot). The one exception is a hit the local player lands,
 // which predicted-hits.ts detects early and pairs with its confirmation.
-import { fixed as fx, FighterStateId, type FighterSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
+import { fixed as fx, FighterStateId, type FighterSnapshot, type HazardSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
 import type { HitFeedbackPart } from '@bash-fighter/render';
 
 export interface HitEvent {
@@ -33,10 +33,13 @@ export interface HitEvent {
 export type EffectEvent =
   | HitEvent
   | { type: 'block'; fighterIndex: number }
-  | { type: 'eliminated'; fighterIndex: number }
+  | { type: 'eliminated'; fighterIndex: number; worldX: number; worldY: number }
   | { type: 'knockout'; fighterIndex: number }
-  | { type: 'itemPickup'; fighterIndex: number }
-  | { type: 'itemUse'; slot: number; fighterIndex: number }
+  | { type: 'itemSpawn'; slot: number; itemTypeId: number }
+  | { type: 'itemPickup'; fighterIndex: number; slot: number; itemTypeId: number }
+  | { type: 'itemRelease'; fighterIndex: number; slot: number; itemTypeId: number }
+  | { type: 'itemUse'; slot: number; fighterIndex: number; worldX: number; worldY: number }
+  | { type: 'hazardImpact'; slot: number; worldX: number; worldY: number }
   | { type: 'jump'; fighterIndex: number }
   | { type: 'finalTwo' }
   | { type: 'victory'; fighterIndex: number };
@@ -154,8 +157,17 @@ export function detectFighterEvents(
 
     const wasEliminated = p.eliminated;
     const isEliminated = c.eliminated;
-    if (!wasEliminated && isEliminated) {
-      events.push({ type: 'eliminated', fighterIndex: i });
+    const lostLife = c.deathCount > p.deathCount;
+    if ((!wasEliminated && isEliminated) || lostLife) {
+      // Carry the fighter's last live position: on a KO in any mode
+      // (Last Fighter Standing, Stocks, or Timed Brawl) the sim moves
+      // them to LIMBO_Y on the same tick, so prev holds where they left.
+      events.push({
+        type: 'eliminated',
+        fighterIndex: i,
+        worldX: fx.toFloat(p.posX),
+        worldY: fx.toFloat(p.posY),
+      });
     }
 
     // Jump takeoff: grounded -> airborne with upward velocity and no
@@ -195,6 +207,7 @@ export function detectItemEvents(
   curr: readonly ItemSnapshot[],
   maxItems: number,
 ): EffectEvent[] {
+  const WORLD = 0;
   const HELD = 1;
   const ARMED = 3;
   const events: EffectEvent[] = [];
@@ -202,11 +215,53 @@ export function detectItemEvents(
     const p = prev[i];
     const c = curr[i];
     if (!p || !c) continue;
-    if (c.state === HELD && p.state !== HELD && c.holder >= 0) {
-      events.push({ type: 'itemPickup', fighterIndex: c.holder });
+    if (!p.active && c.active && c.state === WORLD) {
+      events.push({ type: 'itemSpawn', slot: i, itemTypeId: c.typeId });
     }
-    if (p.state === ARMED && (!c.active || c.state !== ARMED)) {
-      events.push({ type: 'itemUse', slot: i, fighterIndex: p.owner ?? -1 });
+    if (c.state === HELD && p.state !== HELD && c.holder >= 0) {
+      events.push({ type: 'itemPickup', fighterIndex: c.holder, slot: i, itemTypeId: c.typeId });
+    }
+    if (p.state === HELD && (!c.active || c.state !== HELD || c.holder !== p.holder)) {
+      events.push({ type: 'itemRelease', fighterIndex: p.holder, slot: i, itemTypeId: p.typeId });
+    }
+    // An emptied slot keeps its old state, so `active` has to be checked too.
+    // A fuse still running means the bomb left the arena without exploding.
+    const bombGone = p.active && p.state === ARMED && (!c.active || c.state !== ARMED);
+    if (bombGone && c.fuse <= 0) {
+      // Carry the bomb's last position: by the time this fires the item
+      // is inactive, so prev is the only snapshot that still knows where
+      // it went off. The renderer draws the explosion there (#315).
+      events.push({
+        type: 'itemUse',
+        slot: i,
+        fighterIndex: p.owner ?? -1,
+        worldX: fx.toFloat(p.posX),
+        worldY: fx.toFloat(p.posY),
+      });
+    }
+  }
+  return events;
+}
+
+/** Detects falling debris stopping on a ground/platform surface (`velY === 0`
+ * on the tick it transitions active -> inactive, #370). */
+export function detectHazardEvents(
+  prev: readonly HazardSnapshot[],
+  curr: readonly HazardSnapshot[],
+  maxHazards: number,
+): EffectEvent[] {
+  const events: EffectEvent[] = [];
+  for (let i = 0; i < maxHazards; i++) {
+    const p = prev[i];
+    const c = curr[i];
+    if (!p || !c) continue;
+    if (p.active && !c.active && c.velY === 0) {
+      events.push({
+        type: 'hazardImpact',
+        slot: i,
+        worldX: fx.toFloat(c.posX),
+        worldY: fx.toFloat(c.posY),
+      });
     }
   }
   return events;

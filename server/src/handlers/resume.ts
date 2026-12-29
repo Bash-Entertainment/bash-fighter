@@ -133,22 +133,27 @@ export function handleResume(deps: HandlerDeps, conn: ClientConn, token: string)
     clientId: conn.id,
     slot,
     matchId: match.id,
-    resumeToken: seat.resumeToken,
+    resumeToken: seat!.resumeToken,
     resumed: true,
+    ...(match.joinCode ? { joinCode: match.joinCode } : {}),
   });
-  // Re-tell the reconnecting client the match parameters (seed, arena,
-  // names) so it can rebuild its sim from scratch rather than trusting any
-  // stale client-side state -- it will resync from the very next
-  // authoritative snapshot regardless.
-  deps.send(conn, {
-    t: 'matchStart',
-    matchId: match.id,
-    seed: match.seed,
-    numFighters: match.seats.length,
-    slot,
-    settings: match.getClientSettings() ?? {},
-    arenaId: match.arenaId,
-    names: match.seats.map((s) => s.name),
-    characterIds: match.seats.map((s) => s.characterId),
-  });
+  if (match.phase === 'lobby') {
+    deps.broadcastLobby(match);
+  } else {
+    // Re-tell the reconnecting client the match parameters (seed, arena,
+    // names) so it can rebuild its sim from scratch rather than trusting any
+    // stale client-side state -- it will resync from the very next
+    // authoritative snapshot regardless.
+    deps.send(conn, {
+      t: 'matchStart',
+      matchId: match.id,
+      seed: match.seed,
+      numFighters: match.seats.length,
+      slot,
+      settings: match.getClientSettings() ?? {},
+      arenaId: match.arenaId,
+      names: match.seats.map((s) => s.name),
+      characterIds: match.seats.map((s) => s.characterId),
+    });
+  }
 }

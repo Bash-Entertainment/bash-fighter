@@ -30,6 +30,8 @@ export interface SessionReportMessage {
   feedbackPrompted?: boolean;
   /** True when the contextual attack hint was shown to this seat (first-match newcomers only). */
   attackHintShown?: boolean;
+  /** Online matches this browser had finished (trail unlock counter) when this match started. */
+  finishedMatches?: number;
   /** Count of WebGL `webglcontextlost` events this seat's client has
    *  observed so far this match (2026-09-14; see wiki "Camera Framing"
    *  sibling page on renderer robustness). Almost always 0 -- a lost
@@ -315,6 +317,13 @@ export function sanitiseSessionReport(obj: Record<string, unknown>): SessionRepo
   const contextLostCount = clampFiniteNumber(obj.contextLostCount, 0, 10_000_000);
   const renderStalled = typeof obj.renderStalled === 'boolean' ? obj.renderStalled : undefined;
   const frameHistogram = sanitiseFrameHistogram(obj.frameHistogram);
+  // Dropped rather than clamped: it is read as a cohort, so nonsense must
+  // not turn into a plausible count.
+  const finishedRaw = obj.finishedMatches;
+  const finishedMatches =
+    typeof finishedRaw === 'number' && Number.isInteger(finishedRaw) && finishedRaw >= 0 && finishedRaw <= 100_000
+      ? finishedRaw
+      : undefined;
   const hiddenFrames = clampFiniteNumber(obj.hiddenFrames, 0, 10_000_000);
   const networkHitchCount = clampFiniteNumber(obj.networkHitchCount, 0, 10_000_000);
   const keyboardInputTicks = clampFiniteNumber(obj.keyboardInputTicks, 0, 10_000_000);
@@ -347,7 +356,7 @@ export function sanitiseSessionReport(obj: Record<string, unknown>): SessionRepo
   const predictionCorrectionCount = clampFiniteNumber(obj.predictionCorrectionCount, 0, 10_000_000);
   const predictionCorrectionMaxUnits = clampFiniteNumber(obj.predictionCorrectionMaxUnits, 0, 1_000_000);
   const inputAckRttMedianMs = clampFiniteNumber(obj.inputAckRttMedianMs, 0, 60_000);
-  if ([firstInputMs, inputTicks, frameMedianMs, frameP95Ms, devicePixelRatio, requeued, autoContinued, feedbackPrompted, attackHintShown, contextLostCount, renderStalled, frameHistogram, hiddenFrames, networkHitchCount, keyboardInputTicks, touchInputTicks, gamepadInputTicks, arrowKeyPresses, altAttackKeyPresses, canvasMouseClicks, slowFrameCount, slowFrameFightersAliveBuckets, slowFrameFightersOnScreenBuckets, slowFrameEffectsLoadBuckets, slowFrameHitchCoincidentCount, slowFrameTransitionCoincidentCount, visibleMs, hiddenMs, renderResolution, resolutionDowngrades, predictionCorrectionCount, predictionCorrectionMaxUnits, inputAckRttMedianMs].every((v) => v === undefined)) return null;
+  if ([firstInputMs, inputTicks, frameMedianMs, frameP95Ms, devicePixelRatio, requeued, autoContinued, feedbackPrompted, attackHintShown, finishedMatches, contextLostCount, renderStalled, frameHistogram, hiddenFrames, networkHitchCount, keyboardInputTicks, touchInputTicks, gamepadInputTicks, arrowKeyPresses, altAttackKeyPresses, canvasMouseClicks, slowFrameCount, slowFrameFightersAliveBuckets, slowFrameFightersOnScreenBuckets, slowFrameEffectsLoadBuckets, slowFrameHitchCoincidentCount, slowFrameTransitionCoincidentCount, visibleMs, hiddenMs, renderResolution, resolutionDowngrades, predictionCorrectionCount, predictionCorrectionMaxUnits, inputAckRttMedianMs].every((v) => v === undefined)) return null;
   const out: SessionReportMessage = {
     t: 'sessionReport',
     firstInputMs: firstInputMs === undefined ? null : firstInputMs,
@@ -360,6 +369,7 @@ export function sanitiseSessionReport(obj: Record<string, unknown>): SessionRepo
   if (autoContinued !== undefined) out.autoContinued = autoContinued;
   if (feedbackPrompted !== undefined) out.feedbackPrompted = feedbackPrompted;
   if (attackHintShown !== undefined) out.attackHintShown = attackHintShown;
+  if (finishedMatches !== undefined) out.finishedMatches = finishedMatches;
   if (contextLostCount !== undefined) out.contextLostCount = Math.round(contextLostCount);
   if (renderStalled !== undefined) out.renderStalled = renderStalled;
   if (frameHistogram !== undefined) out.frameHistogram = frameHistogram;

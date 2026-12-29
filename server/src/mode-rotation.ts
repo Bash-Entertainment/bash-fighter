@@ -181,11 +181,11 @@ export function modeDisplayName(winCondition: WinCondition, timeLimitTicks?: num
     // wrong minute count ("2 minutes").
     const minutes = totalSeconds / 60;
     const label = totalSeconds % 60 !== 0 ? `${totalSeconds} seconds` : minutes === 1 ? '1 minute' : `${minutes} minutes`;
-    return `Timed Brawl — most knockouts in ${label} wins`;
+    return `Timed Brawl: most knockouts in ${label} wins`;
   }
   if (winCondition === 'stocks') {
     const lives = startingStocks ?? STOCKS_STARTING_STOCKS;
-    return `Stocks — ${lives} lives each, last fighter standing wins`;
+    return `Stocks: ${lives} lives each, last fighter standing wins`;
   }
-  return 'Battle Royale — last fighter standing wins';
+  return 'Battle Royale: last fighter standing wins';
 }

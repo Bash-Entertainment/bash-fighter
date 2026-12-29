@@ -12,6 +12,7 @@ import { MatchIntro } from './ui/match-intro.ts';
 import { MatchOverlay } from './ui/match-overlay.ts';
 import { ControlsHint } from './ui/controls-hint.ts';
 import { AttackHint } from './ui/attack-hint.ts';
+import { ItemPickupCaption } from './item-pickup-caption.ts';
 import { MoveReferencePanel } from './ui/move-reference-panel.ts';
 import { SettingsPanel, codeLabel } from './ui/settings-panel.ts';
 import { shouldShowLeavePrompt } from './leave-prompt.ts';
@@ -82,8 +83,9 @@ const spectateChip = new SpectateChip(appRoot, () => void online.begin(true));
 const eliminationRatingOffer = new EliminationRatingOffer();
 const eliminationRatingPanel = new EliminationRatingPanel(appRoot, () => touchCapable);
 const matchIntro = new MatchIntro(appRoot);
+const preferences = new PlayerPreferences();
 const startCountdown = new StartCountdown(appRoot);
-const controlsHint = new ControlsHint(appRoot);
+const controlsHint = new ControlsHint(appRoot, () => preferences.bindings.p1);
 
 const touchControls = new TouchControls(appRoot, setLocalReadoutBottomInset);
 // Touch-first devices only; a touchscreen laptop switches on its first touch
@@ -123,7 +125,12 @@ const replayScreen = new ReplayScreen(appRoot, () => titleScreen.enter());
 // blank screen. Local-match mode is untouched and remains the
 // offline/dev test harness.
 const netStatus = new NetStatus(appRoot);
-const waitingScreen = new WaitingScreen(appRoot, touchCapable, () => session.netMatch?.requestStartNow());
+const waitingScreen = new WaitingScreen(
+  appRoot,
+  touchCapable,
+  () => session.netMatch?.requestStartNow(),
+  () => preferences.bindings.p1,
+);
 const onlineButton = mountOnlineButton(startScreen);
 
 installErrorBuffer();
@@ -148,15 +155,25 @@ const movesPanel = new MoveReferencePanel(appRoot);
 // context it has.
 const feedbackPanel = new FeedbackPanel(appRoot, () => touchCapable);
 
-const preferences = new PlayerPreferences();
-
 const attackHint = new AttackHint(appRoot, touchCapable ? touchControls : null, () =>
   codeLabel(preferences.bindings.p1.attack),
 );
+const itemPickupCaption = new ItemPickupCaption(appRoot, {
+  attackLabel: () => codeLabel(preferences.bindings.p1.attack),
+  isTouchActive: () => touchCapable,
+  isBlocked: () => matchIntro.isVisible || controlsHint.isVisible || attackHint.isVisible || eliminationRatingPanel.isVisible,
+});
 
 const settingsPanel = new SettingsPanel(
   appRoot,
-  { ...preferences.bindings, reducedMotion: preferences.reducedMotion, volume: audio.volumeLevel },
+  {
+    ...preferences.bindings,
+    reducedMotion: preferences.reducedMotion,
+    controllerVibration: preferences.controllerVibration,
+    phoneVibration: preferences.phoneVibration,
+    isTouchDevice: () => touchCapable,
+    volume: audio.volumeLevel,
+  },
   {
     onBindingChange: (slot, binding) => {
       preferences.setBinding(slot, binding);
@@ -165,10 +182,18 @@ const settingsPanel = new SettingsPanel(
       session.match?.input.setBinding(slot, binding);
       session.netMatch?.input.setBinding(slot, binding);
       startScreen.updateBindings(preferences.bindings.p1, preferences.bindings.p2);
+      waitingScreen.refreshHint();
+      controlsHint.refreshText();
     },
     onReducedMotionChange: (reduced) => {
       preferences.setReducedMotion(reduced);
       titleScreen.restartAttractMode();
+    },
+    onControllerVibrationChange: (enabled) => {
+      preferences.setControllerVibration(enabled);
+    },
+    onPhoneVibrationChange: (enabled) => {
+      preferences.setPhoneVibration(enabled);
     },
     // Volume slider (repo issue #14): a separate, independently persisted
     // control from mute/unmute -- setting it to 0 sounds identical to
@@ -226,6 +251,7 @@ const matchContext = {
   inMatchButtons,
   touchControls,
   controlsHint,
+  itemPickupCaption,
   isTouchActive: () => touchCapable,
   preferences,
   rendererFailure,

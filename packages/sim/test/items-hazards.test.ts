@@ -477,6 +477,170 @@ describe('Hazards: damage', () => {
   });
 });
 
+describe('Hazards: surfaces and width (#370)', () => {
+  it('rock over a platform stops at that platform instead of continuing through it', () => {
+    const arena: ArenaData = {
+      name: 'Hazard Upper Platform',
+      platforms: [
+        { minX: fx.fromInt(-100), maxX: fx.fromInt(100), y: fx.fromInt(0) },
+        { minX: fx.fromInt(-40), maxX: fx.fromInt(40), y: fx.fromInt(40), kind: 'pass-through' },
+      ],
+      blastMinX: fx.fromInt(-4),
+      blastMaxX: fx.fromInt(4),
+      blastMinY: fx.fromInt(-50),
+      blastMaxY: fx.fromInt(100),
+      spawnPoints: [
+        { x: fx.fromInt(-80), y: fx.fromInt(0) },
+        { x: fx.fromInt(80), y: fx.fromInt(0) },
+      ],
+    };
+    const hazard = { ...BASH_FIGHTER_HAZARD, spawnIntervalMaxTicks: 10, spawnIntervalMinTicks: 10 };
+    const sim = new Sim(370, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], arena, {}, [], hazard);
+    let landed = false;
+    for (let t = 0; t < 100; t++) {
+      const prev = sim.getHazard(0);
+      sim.advance([NEUTRAL, NEUTRAL]);
+      const curr = sim.getHazard(0);
+      if (prev.active && !curr.active) {
+        assert.equal(curr.posY, fx.fromInt(40), 'rock should stop right on the upper platform y=40');
+        assert.equal(curr.velY, 0, 'stopped rock resets velY to 0');
+        landed = true;
+        break;
+      }
+    }
+    assert.ok(landed, 'expected rock to spawn and stop on the upper platform');
+  });
+
+  it('rock over the main ground stops at main ground y instead of falling to blastMinY', () => {
+    const arena: ArenaData = {
+      name: 'Hazard Main Ground',
+      platforms: [{ minX: fx.fromInt(-100), maxX: fx.fromInt(100), y: fx.fromInt(0) }],
+      blastMinX: fx.fromInt(-4),
+      blastMaxX: fx.fromInt(4),
+      blastMinY: fx.fromInt(-100),
+      blastMaxY: fx.fromInt(60),
+      spawnPoints: [
+        { x: fx.fromInt(-80), y: fx.fromInt(0) },
+        { x: fx.fromInt(80), y: fx.fromInt(0) },
+      ],
+    };
+    const hazard = { ...BASH_FIGHTER_HAZARD, spawnIntervalMaxTicks: 10, spawnIntervalMinTicks: 10 };
+    const sim = new Sim(371, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], arena, {}, [], hazard);
+    let landed = false;
+    for (let t = 0; t < 100; t++) {
+      const prev = sim.getHazard(0);
+      sim.advance([NEUTRAL, NEUTRAL]);
+      const curr = sim.getHazard(0);
+      if (prev.active && !curr.active) {
+        assert.equal(curr.posY, fx.fromInt(0), 'rock should stop at main ground y=0');
+        assert.equal(curr.velY, 0);
+        landed = true;
+        break;
+      }
+    }
+    assert.ok(landed, 'expected rock to spawn and stop on main ground');
+  });
+
+  it('rock over a pit falls past ground level and deactivates only past blastMinY', () => {
+    const arena: ArenaData = {
+      name: 'Hazard Pit Gap',
+      platforms: [
+        { minX: fx.fromInt(-120), maxX: fx.fromInt(-20), y: fx.fromInt(0) },
+        { minX: fx.fromInt(20), maxX: fx.fromInt(120), y: fx.fromInt(0) },
+      ],
+      blastMinX: fx.fromInt(-4),
+      blastMaxX: fx.fromInt(4),
+      blastMinY: fx.fromInt(-40),
+      blastMaxY: fx.fromInt(50),
+      spawnPoints: [
+        { x: fx.fromInt(-80), y: fx.fromInt(0) },
+        { x: fx.fromInt(80), y: fx.fromInt(0) },
+      ],
+    };
+    const hazard = { ...BASH_FIGHTER_HAZARD, spawnIntervalMaxTicks: 10, spawnIntervalMinTicks: 10 };
+    const sim = new Sim(372, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], arena, {}, [], hazard);
+    let sawBelowZeroActive = false;
+    let deactivatedPastBlast = false;
+    for (let t = 0; t < 120; t++) {
+      const prev = sim.getHazard(0);
+      sim.advance([NEUTRAL, NEUTRAL]);
+      const curr = sim.getHazard(0);
+      if (curr.active && curr.posY < 0) sawBelowZeroActive = true;
+      if (prev.active && !curr.active) {
+        assert.ok(curr.posY < arena.blastMinY, 'pit rock only deactivates after leaving blastMinY');
+        assert.ok(curr.velY < 0, 'pit rock still has downward velocity when exiting blast zone');
+        deactivatedPastBlast = true;
+        break;
+      }
+    }
+    assert.ok(sawBelowZeroActive, 'rock over pit should keep falling below y=0');
+    assert.ok(deactivatedPastBlast, 'rock over pit should eventually leave blastMinY');
+  });
+
+  it('fighter standing under a platform is not hit when the rock stops on top', () => {
+    const arena: ArenaData = {
+      name: 'Hazard Under Roof',
+      platforms: [
+        { minX: fx.fromInt(-100), maxX: fx.fromInt(100), y: fx.fromInt(0) },
+        { minX: fx.fromInt(-40), maxX: fx.fromInt(40), y: fx.fromInt(25), kind: 'pass-through' },
+      ],
+      blastMinX: fx.fromInt(-4),
+      blastMaxX: fx.fromInt(4),
+      blastMinY: fx.fromInt(-60),
+      blastMaxY: fx.fromInt(70),
+      spawnPoints: [
+        { x: fx.fromInt(0), y: fx.fromInt(0) },
+        { x: fx.fromInt(80), y: fx.fromInt(0) },
+      ],
+    };
+    const hazard = { ...BASH_FIGHTER_HAZARD, spawnIntervalMaxTicks: 10, spawnIntervalMinTicks: 10 };
+    const sim = new Sim(373, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], arena, {}, [], hazard);
+    let stoppedOnPlatform = false;
+    for (let t = 0; t < 120; t++) {
+      const prev = sim.getHazard(0);
+      sim.advance([NEUTRAL, NEUTRAL]);
+      const curr = sim.getHazard(0);
+      if (prev.active && !curr.active) {
+        assert.equal(curr.posY, fx.fromInt(25));
+        stoppedOnPlatform = true;
+        break;
+      }
+    }
+    assert.ok(stoppedOnPlatform, 'rock should stop on platform above fighter');
+    assert.equal(sim.getFighter(0).percent, 0, 'fighter standing underneath the platform must take 0% damage');
+  });
+
+  it('shipped falling debris hitbox width covers 12 world units to match its drawing', () => {
+    assert.equal(fx.toFloat(BASH_FIGHTER_HAZARD.boxWidth), 12);
+    // Fighter hurtbox is 16 wide (half=8), rock is 12 wide (half=6), so a
+    // fighter at x=10 with rock near x=0 overlaps (|10-0| < 8+6), whereas
+    // the old 2.4-wide hitbox (8+1.2=9.2) missed.
+    const arena: ArenaData = {
+      name: 'Hazard Width Check',
+      platforms: [{ minX: fx.fromInt(-100), maxX: fx.fromInt(100), y: fx.fromInt(0) }],
+      blastMinX: fx.fromInt(-2),
+      blastMaxX: fx.fromInt(2),
+      blastMinY: fx.fromInt(-50),
+      blastMaxY: fx.fromInt(60),
+      spawnPoints: [
+        { x: fx.fromInt(10), y: fx.fromInt(0) },
+        { x: fx.fromInt(-80), y: fx.fromInt(0) },
+      ],
+    };
+    const hazard = { ...BASH_FIGHTER_HAZARD, spawnIntervalMaxTicks: 10, spawnIntervalMinTicks: 10 };
+    const sim = new Sim(374, 2, [PLACEHOLDER_CHARACTER, PLACEHOLDER_CHARACTER], arena, {}, [], hazard);
+    let hit = false;
+    for (let t = 0; t < 120; t++) {
+      sim.advance([NEUTRAL, NEUTRAL]);
+      if (sim.getFighter(0).percent > 0) {
+        hit = true;
+        break;
+      }
+    }
+    assert.ok(hit, '12-unit rock hitbox should clip fighter standing at x=10');
+  });
+});
+
 /** Slots whose item is active and HELD by fighter `index`. */
 function heldBy(sim: Sim, index: number): number[] {
   const slots: number[] = [];

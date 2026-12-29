@@ -8,6 +8,8 @@
 import {
   BotController,
   BotDifficulty,
+  BUTTON_ATTACK,
+  BUTTON_SPECIAL,
   deriveBotSeed,
   makeInputFrame,
   type Sim,
@@ -47,4 +49,16 @@ export function buildTickInputs(
     if (bot) return bot.nextInput(sim);
     return polled[i] ?? makeInputFrame(0, 0, 0);
   });
+}
+
+/** Returns true when any human-controlled slot (not covered by `bots`) has
+ * attack or special pressed in the current tick's inputs, so local play can
+ * dismiss the controls hint on P1 or P2 attacks without triggering on bots. */
+export function hasHumanAttackPress(inputs: readonly InputFrame[], bots: ReadonlyMap<number, BotController>): boolean {
+  for (let slot = 0; slot < inputs.length; slot++) {
+    if (bots.has(slot)) continue;
+    const frame = inputs[slot];
+    if (frame && (frame.buttons & (BUTTON_ATTACK | BUTTON_SPECIAL)) !== 0) return true;
+  }
+  return false;
 }

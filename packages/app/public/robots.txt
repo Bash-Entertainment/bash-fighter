@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /socket
+
+Sitemap: https://bashfighter.com/sitemap.xml

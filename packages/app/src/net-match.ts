@@ -16,7 +16,7 @@ import {
   type InputFrame,
   type MatchSettings,
 } from '@bash-fighter/sim';
-import { PLACEHOLDER_CHARACTER, createMatchSim, resolveCharacterId, DEFAULT_CHARACTER_ID } from '@bash-fighter/content';
+import { PLACEHOLDER_CHARACTER, BASH_FIGHTER_HAZARD_HALF_WIDTH, createMatchSim, resolveCharacterId, DEFAULT_CHARACTER_ID } from '@bash-fighter/content';
 import type { CharacterData } from '@bash-fighter/sim';
 import { InputManager, isTouchCapable, shouldIgnoreKeydown, ONLINE_ALIASES } from '@bash-fighter/input';
 import { markLeftMidMatch } from './leave-prompt.ts';
@@ -39,18 +39,19 @@ import { reconcilePrediction } from './prediction-replay.ts';
 import { PredictionSmoother, lifeChanged, type FighterLife } from './prediction-smoothing.ts';
 import { PredictionCorrectionTracker, InputAckRttTracker } from './prediction-telemetry.ts';
 import { getMatchesPlayed, recordMatchPlayed } from './matches-played.ts';
+import { safeLocalStorage } from './personal-best.ts';
+import { readFinished } from './trail-unlocks.ts';
 import { loadResumeToken, saveResumeToken } from './net/resume-token.ts';
-import { lerp, snapshotToRenderFighter } from './net/snapshot-to-render.ts';
+import { interpolateFighterSnapshot, snapshotToRenderFighter } from './net/snapshot-to-render.ts';
 
 // Keep the invite-link flow's existing import path stable.
 export { clearStoredResumeToken } from './net/resume-token.ts';
 
 // See packages/app/src/match.ts for why these mirror the sim's private
-// ItemState enum and the stylized hazard marker size instead of importing
-// them from @bash-fighter/sim (not part of its public surface).
+// ItemState enum instead of importing from @bash-fighter/sim (not part
+// of its public surface).
 const NET_ITEM_STATE_HELD = 1;
 const NET_ITEM_STATE_ARMED = 3;
-const NET_HAZARD_MARKER_HALF_WIDTH = 11;
 import {
   PROTOCOL_VERSION,
   SNAPSHOT_HZ,
@@ -63,12 +64,12 @@ import { hashStateBuffer } from '@bash-fighter/sim';
 import { BUTTON_ATTACK, BUTTON_SPECIAL } from '@bash-fighter/sim';
 import { LOCAL_ATTACK_EVENT } from './ui/controls-hint.ts';
 import { AudioManager } from '@bash-fighter/audio';
-import { detectFighterEvents, detectItemEvents, type HitEvent } from './effects-events.ts';
+import { detectFighterEvents, detectHazardEvents, detectItemEvents, type HitEvent } from './effects-events.ts';
 import { PredictedHitLedger, trustedHitsThisTick } from './predicted-hits.ts';
 import { countdownLabel, GO_LABEL } from './start-countdown.ts';
 import { isEnemyInRange, type AttackHintSample } from './attack-hint.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
-import type { PendingHitEffect, PendingEliminationEffect } from '@bash-fighter/render';
+import type { PendingHitEffect, PendingEliminationEffect, PendingExplosionEffect, PendingHazardImpactEffect } from '@bash-fighter/render';
 import { PendingEffectQueue } from './pending-effects.ts';
 
 // Placeholder used only until the real match arena is known (see
@@ -88,6 +89,8 @@ export type ConnectionState =
   | 'outdated';
 
 export interface NetMatchEvents {
+  onItemPickup?(fighterIndex: number, slot: number, itemTypeId: number): void;
+  onItemRelease?(fighterIndex: number, slot: number, itemTypeId: number): void;
   onStateChange?(state: ConnectionState, detail?: string): void;
   onLobby?(players: number, capacity: number, countdownTicks: number, modeName?: string): void;
   /** Fired once, the moment a 'welcome' arrives -- carries the coded
@@ -223,6 +226,8 @@ export class NetMatch {
   private edgeDangerSounding = false;
   private spectating = false;
   private matchStarted = false;
+  /** True once the server has told us about the lobby our seat is in. */
+  private seatedInLobby = false;
   /** Whether this client actually watched a lobby countdown before play
    *  began. Presentation only: it decides whether the match-start intro
    *  says the fight is already going. */
@@ -261,6 +266,10 @@ export class NetMatch {
 
   readonly audio: AudioManager;
   private readonly effectsBridge: EffectsAudioBridge;
+  private getVibrationPrefs: () => { controller: boolean; phone: boolean } = () => ({
+    controller: true,
+    phone: true,
+  });
   // Set once per received snapshot (handleBinary), consumed once by the
   // next render() call. Effects for online play are deliberately driven
   // off confirmed server snapshots (20Hz), not off localSim's prediction,
@@ -270,6 +279,8 @@ export class NetMatch {
   private pendingHitEffects = new PendingEffectQueue<PendingHitEffect>();
   private readonly predictedHits = new PredictedHitLedger();
   private pendingEliminationEffects = new PendingEffectQueue<PendingEliminationEffect>();
+  private pendingExplosionEffects = new PendingEffectQueue<PendingExplosionEffect>();
+  private pendingHazardImpactEffects = new PendingEffectQueue<PendingHazardImpactEffect>();
 
   private readonly url: string;
   private readonly events: NetMatchEvents;
@@ -287,7 +298,7 @@ export class NetMatch {
   private readonly arenaRequest?: string;
 
   // Shareable-lobby-link join code (see join-link.ts): either freshly
-  // generated by "Play with a friend" (host) or read from a friend's
+  // generated by "Play with friends" (host) or read from a friend's
   // ?join=CODE link (joiner). Sent once on the initial hello only -- a
   // resume/reconnect reattaches to the existing seat by resume token, not
   // by join code, so it is never resent on a later openSocket() call.
@@ -306,11 +317,20 @@ export class NetMatch {
   // resumed/second match starts a fresh reading rather than carrying over
   // the previous one.
   private inputActivity = new InputActivityTracker();
+  // Unlike inputActivity, survives a resume into the same match.
+  private gaveInput = false;
+  private inputMatchKey = '';
+  private finishedAtStart: number | null = null;
 
   /** Ticks of non-neutral local input this match; 0 means the player never touched a control. */
   /** True while this client is a live, not-yet-eliminated player in a running match. */
   isPlayingLive(): boolean {
     return this.matchStarted && !this.spectating && this.mySlot >= 0 && !this.over;
+  }
+
+  /** True once the player has touched a control in this match, reconnects included. */
+  hasGivenInput(): boolean {
+    return this.gaveInput;
   }
 
   localInputTicks(): number {
@@ -415,6 +435,17 @@ export class NetMatch {
     this.renderer = new Renderer(STAGE_BOUNDS);
     this.audio = audio;
     this.effectsBridge = new EffectsAudioBridge(audio);
+    this.effectsBridge.setRumbleContext({
+      isEnabled: () => this.getVibrationPrefs().controller,
+      isPhoneEnabled: () => this.getVibrationPrefs().phone,
+      localSlots: () => [
+        {
+          fighterIndex: this.mySlot,
+          getInputSource: () => this.input.lastSourceForSlot(0),
+          getGamepadIndex: () => this.input.activeGamepadIndexForSlot(0),
+        },
+      ],
+    });
     this.qaMode = qaMode;
     this.arenaRequest = arenaRequest;
     this.requeued = requeued;
@@ -422,6 +453,10 @@ export class NetMatch {
     this.joinCodeRequest = joinCodeRequest;
     this.spectateRequest = spectateRequest;
     this.matchIndex = spectateRequest ? 0 : nextMatchIndex();
+  }
+
+  setVibrationPrefs(fn: () => { controller: boolean; phone: boolean }): void {
+    this.getVibrationPrefs = fn;
   }
 
   async init(parent: HTMLElement): Promise<void> {
@@ -442,6 +477,7 @@ export class NetMatch {
     if (typeof window !== 'undefined') (window as unknown as Record<string, unknown>).__debugMatchState = () => this.qaState();
     this.input.attach(window);
     this.input.setAliases(0, ONLINE_ALIASES);
+    this.input.setGamepadIndex(0, 'auto');
     this.detachCanvasMouse = this.input.attachCanvasMouse(parent);
     this.canvasRoot = parent;
     window.addEventListener('keydown', this.unboundKeyHandler);
@@ -468,6 +504,7 @@ export class NetMatch {
       autoContinued: this.autoContinued,
       feedbackPrompted: wasFeedbackPrompted(),
       attackHintShown: this.attackHintShown,
+      finishedMatches: this.finishedAtStart,
       contextLostCount: this.contextLostCount,
       renderStalled: this.renderStalled,
       frameHistogram: this.frameTimeTracker.getHistogram(),
@@ -639,13 +676,13 @@ export class NetMatch {
       // state for a connection nobody cares about any more.
       if (ws !== this.ws) return;
       this.loop?.stop();
-      if (this.stopped) return;
-      // Mid-match drop with a resume token in hand: try to get back in
-      // automatically instead of dumping the player to an error screen.
-      // A drop before ever reaching an in-progress match (still in lobby,
-      // or never got a token) has nothing useful to resume -- surface it
-      // as a plain disconnect instead of retrying forever.
-      if (this.resumeToken && this.matchStarted && !this.over) {
+      if (this.stopped || this.over) return;
+      // A drop from a seat we hold, in a match or still in its lobby: try to
+      // get back in automatically. Phones close the socket when the player
+      // switches to a chat app to send the invite link, so a lobby drop must
+      // bring them back to the same lobby. Without a seat there is nothing
+      // to resume, so that is a plain disconnect.
+      if (this.canReclaimSeat()) {
         this.scheduleReconnect();
       } else {
         this.events.onStateChange?.('disconnected');
@@ -653,10 +690,15 @@ export class NetMatch {
     });
     ws.addEventListener('error', () => {
       if (ws !== this.ws) return;
-      if (!this.resumeToken || !this.matchStarted || this.over) {
+      if (this.stopped || this.over) return;
+      if (!this.canReclaimSeat()) {
         this.events.onStateChange?.('error', 'connection error');
       }
     });
+  }
+
+  private canReclaimSeat(): boolean {
+    return this.resumeToken !== null && (this.matchStarted || this.seatedInLobby);
   }
 
   /** Exponential backoff (1s, 2s, 4s, 8s, capped at 10s) up to the
@@ -723,6 +765,7 @@ export class NetMatch {
         }
         break;
       case 'lobby':
+        this.seatedInLobby = !this.spectating;
         this.names = msg.names ?? [];
         if (msg.countdownTicks > 0) this.sawCountdown = true;
         this.events.onLobby?.(msg.players, msg.capacity, msg.countdownTicks, msg.modeName);
@@ -879,6 +922,11 @@ export class NetMatch {
     // still learns something useful even if the tab is closed abruptly
     // and no final report gets out.
     this.inputActivity = new InputActivityTracker();
+    if (this.inputMatchKey !== `${matchId}:${seed}`) {
+      this.inputMatchKey = `${matchId}:${seed}`;
+      this.gaveInput = false;
+    }
+    this.finishedAtStart = readFinished(safeLocalStorage());
     this.inputUsage = new InputUsageTracker();
     this.unboundInput = new UnboundInputTracker();
     this.frameTimeTracker = new FrameTimeTracker();
@@ -893,6 +941,8 @@ export class NetMatch {
     this.lastTransitionEffectAtMs = null;
     this.pendingHitEffects.clear();
     this.pendingEliminationEffects.clear();
+    this.pendingExplosionEffects.clear();
+    this.pendingHazardImpactEffects.clear();
     this.contextLostCount = 0;
     this.renderStalled = false;
     this.matchStartAtMs = performance.now();
@@ -949,11 +999,12 @@ export class NetMatch {
       // adds a poll or touches the sim's inputs array.
       const hadInput = local.buttons !== 0 || local.stickX !== 0 || local.stickY !== 0;
       if ((local.buttons & (BUTTON_ATTACK | BUTTON_SPECIAL)) !== 0) this.attackOrSpecialPressed = true;
-      if (!this.attackAnnounced && (local.buttons & BUTTON_ATTACK) !== 0) {
+      if (!this.attackAnnounced && (local.buttons & (BUTTON_ATTACK | BUTTON_SPECIAL)) !== 0) {
         this.attackAnnounced = true;
         window.dispatchEvent(new Event(LOCAL_ATTACK_EVENT));
       }
       this.inputActivity.recordTick(hadInput, performance.now() - this.matchStartAtMs);
+      this.gaveInput ||= hadInput;
       // Same tick's real source (see InputManager.lastSourceForSlot) --
       // observed usage, not capability. this.mySlot indexes the same
       // InputManager slot local was just polled from above.
@@ -1041,8 +1092,10 @@ export class NetMatch {
       this.currSnapHash = hashStateBuffer(snap.state);
       const currF: FighterSnapshot[] = [];
       const currItems = [];
+      const currHazards = [];
       for (let i = 0; i < this.numFighters; i++) currF.push(this.renderSim.getFighter(i));
       for (let i = 0; i < MAX_ITEMS; i++) currItems.push(this.renderSim.getItem(i));
+      for (let i = 0; i < MAX_HAZARDS; i++) currHazards.push(this.renderSim.getHazard(i));
       this.latestFighters = currF;
       const snapshotSimTick = this.renderSim.getTick();
 
@@ -1050,8 +1103,10 @@ export class NetMatch {
         this.renderSim.loadState(previousSnapState);
         const prevF: FighterSnapshot[] = [];
         const prevItems = [];
+        const prevHazards = [];
         for (let i = 0; i < this.numFighters; i++) prevF.push(this.renderSim.getFighter(i));
         for (let i = 0; i < MAX_ITEMS; i++) prevItems.push(this.renderSim.getItem(i));
+        for (let i = 0; i < MAX_HAZARDS; i++) prevHazards.push(this.renderSim.getHazard(i));
 
         const fighterEvents = this.predictedHits.settle(
           detectFighterEvents(prevF, currF, this.numFighters),
@@ -1061,12 +1116,19 @@ export class NetMatch {
           snap.ackedInputTick,
         );
         const itemEvents = detectItemEvents(prevItems, currItems, MAX_ITEMS);
-        const { hitEffects, eliminationEffects } = this.effectsBridge.consume(
-          [...fighterEvents, ...itemEvents],
+        const hazardEvents = detectHazardEvents(prevHazards, currHazards, MAX_HAZARDS);
+        for (const event of itemEvents) {
+          if (event.type === 'itemPickup') this.events.onItemPickup?.(event.fighterIndex, event.slot, event.itemTypeId);
+          else if (event.type === 'itemRelease') this.events.onItemRelease?.(event.fighterIndex, event.slot, event.itemTypeId);
+        }
+        const { hitEffects, eliminationEffects, explosionEffects, hazardImpactEffects } = this.effectsBridge.consume(
+          [...fighterEvents, ...itemEvents, ...hazardEvents],
           currF,
         );
         this.pendingHitEffects.push(hitEffects, this.snapshotBaseline.atMs);
         this.pendingEliminationEffects.push(eliminationEffects, this.snapshotBaseline.atMs);
+        this.pendingExplosionEffects.push(explosionEffects, this.snapshotBaseline.atMs);
+        this.pendingHazardImpactEffects.push(hazardImpactEffects, this.snapshotBaseline.atMs);
         // Slow-frame attribution (2026-09-15, see docs/MEASUREMENT.md):
         // remember when a match-transition effect was last queued, so a
         // slow frame shortly after can be flagged as possibly caused by
@@ -1315,11 +1377,7 @@ export class NetMatch {
       for (let i = 0; i < this.numFighters; i++) {
         const c = currF[i] as FighterSnapshot;
         const p = prevF[i] as FighterSnapshot;
-        fighters[i] = {
-          ...snapshotToRenderFighter(c),
-          x: lerp(fx.toFloat(p.posX), fx.toFloat(c.posX), alpha),
-          y: lerp(fx.toFloat(p.posY), fx.toFloat(c.posY), alpha),
-        };
+        fighters[i] = interpolateFighterSnapshot(p, c, alpha);
       }
     } else {
       for (let i = 0; i < this.numFighters; i++) fighters[i] = snapshotToRenderFighter(this.localSim.getFighter(i));
@@ -1377,7 +1435,7 @@ export class NetMatch {
           active: hz.active,
           x: fx.toFloat(hz.posX),
           y: fx.toFloat(hz.posY),
-          halfWidth: NET_HAZARD_MARKER_HALF_WIDTH,
+          halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH,
         });
       }
     }
@@ -1401,6 +1459,8 @@ export class NetMatch {
       hash: this.currSnapHash,
       hitEffects,
       eliminationEffects: this.pendingEliminationEffects.flush(nowMs),
+      explosionEffects: this.pendingExplosionEffects.flush(nowMs),
+      hazardImpactEffects: this.pendingHazardImpactEffects.flush(nowMs),
       localPlayerIndex: !this.spectating && this.mySlot >= 0 ? this.mySlot : undefined,
       names: this.names,
       crownSlot: this.renderSim.getCrownHolder(),

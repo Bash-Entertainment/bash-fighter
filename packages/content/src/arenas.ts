@@ -11,6 +11,7 @@ import { THE_SPIRE_ARENA } from './arenas/the-spire/data.ts';
 import { THE_FOUNDRY_ARENA } from './arenas/the-foundry/data.ts';
 import { THE_ATOLL_ARENA } from './arenas/the-atoll/data.ts';
 import { THE_QUARRY_ARENA } from './arenas/the-quarry/data.ts';
+import { THE_ROOFTOPS_ARENA } from './arenas/the-rooftops/data.ts';
 
 export interface ArenaEntry {
   /** Stable wire/storage identifier -- never the display name. Sent to
@@ -23,7 +24,7 @@ export interface ArenaEntry {
 
 export const DEFAULT_ARENA_ID = 'battle-royale-20';
 
-/** All selectable stages, picked deterministically by seed (see pickArenaId). */
+/** Every registered stage. Random matches draw from ROTATION_ARENA_IDS below. */
 export const ALL_ARENAS: readonly ArenaEntry[] = [
   { id: 'battle-royale-20', arena: BATTLE_ROYALE_20_ARENA },
   { id: 'the-undercroft', arena: THE_UNDERCROFT_ARENA },
@@ -31,6 +32,7 @@ export const ALL_ARENAS: readonly ArenaEntry[] = [
   { id: 'the-foundry', arena: THE_FOUNDRY_ARENA },
   { id: 'the-atoll', arena: THE_ATOLL_ARENA },
   { id: 'the-quarry', arena: THE_QUARRY_ARENA },
+  { id: 'the-rooftops', arena: THE_ROOFTOPS_ARENA },
 ];
 
 /** Resolves a wire-supplied arena id to its ArenaData, falling back to the
@@ -46,6 +48,14 @@ export function isKnownArenaId(id: string | null | undefined): boolean {
   return typeof id === 'string' && ALL_ARENAS.some((a) => a.id === id);
 }
 
+/** Stages that ship but stay out of the random draw, for example while a
+ * problem on one of them is being fixed. */
+const HELD_ARENA_IDS: readonly string[] = [];
+
+export const ROTATION_ARENA_IDS: readonly string[] = ALL_ARENAS.map((a) => a.id).filter(
+  (id) => !HELD_ARENA_IDS.includes(id),
+);
+
 /** Deterministic per-match stage choice: a seeded pick, not a client
  * preference and not wall-clock rotation (that would make two matches
  * started in the same second collide, and would not replay identically
@@ -57,14 +67,14 @@ export function isKnownArenaId(id: string | null | undefined): boolean {
  * relying on a client to recompute this. */
 export function pickArenaId(seed: number): string {
   if (!Number.isFinite(seed)) return DEFAULT_ARENA_ID;
-  const index = Math.floor(Math.abs(seed)) % ALL_ARENAS.length;
-  return ALL_ARENAS[index]!.id;
+  const index = Math.floor(Math.abs(seed)) % ROTATION_ARENA_IDS.length;
+  return ROTATION_ARENA_IDS[index]!;
 }
 
 /** Stages a player's first match is drawn from (2026-12-12 experiment):
- * the two where first-match players most often stayed to the end
- * (32% vs 16-29% elsewhere, 351 sessions since 11-14). Later matches use
- * every stage. Empty the list to go back to pickArenaId for all. */
+ * the two where first-match players most often stayed to the end.
+ * Later matches use every stage. Empty the list to go back to
+ * pickArenaId for all. */
 export const FIRST_MATCH_ARENA_IDS: readonly string[] = ['the-spire', 'battle-royale-20'];
 
 export function pickFirstMatchArenaId(seed: number): string {

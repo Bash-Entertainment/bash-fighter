@@ -16,8 +16,8 @@ export interface MatchOverlayAction {
   kind?: 'primary' | 'plain';
   /** When set, this action fires on its own after this many seconds and
    * its label counts down so the player can see it coming. Added
-   * 2026-09-19: 71% of real sessions end at the player's own
-   * elimination, median in-match time 31s, while the button that would
+   * 2026-09-19: many sessions end at the player's own
+   * elimination, while the button that would
    * have given them another match sat there unpressed. Any other action
    * on the overlay cancels the countdown. */
   autoAfterSec?: number;
@@ -174,12 +174,13 @@ export class MatchOverlay {
     winnerSlot: number | null,
     localSlot: number | null | undefined,
     nameFor?: (slot: number) => string,
+    note = '',
   ): void {
     const already = this.messageEl.dataset.winnerAnnounced === String(winnerSlot);
     if (already) return;
     const line = winnerAnnouncementLine(winnerSlot, localSlot, nameFor);
     const base = messageAfterMatchEnd(this.messageEl.textContent ?? '');
-    this.messageEl.textContent = `${base} ${line}`.trim();
+    this.messageEl.textContent = `${base} ${line} ${note}`.trim();
     this.messageEl.dataset.winnerAnnounced = String(winnerSlot);
     // Once the match has genuinely ended there is nothing left to spectate,
     // so a "Keep spectating" action would dismiss the overlay into a frozen

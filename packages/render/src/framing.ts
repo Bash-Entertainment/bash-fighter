@@ -298,6 +298,13 @@ export function matchCameraConfig(
     paddingWorld: 20,
     minFighterPx,
     arena: computePopulationAwareFramingFloor(stage, viewWidth, viewHeight, livingCount, fighterSpanXHint),
+    stageExtent: stage.platforms.length
+      ? {
+          minX: Math.min(...stage.platforms.map((p) => p.minX)),
+          maxX: Math.max(...stage.platforms.map((p) => p.maxX)),
+          minY: Math.min(...stage.platforms.map((p) => p.y)),
+        }
+      : undefined,
     // Clamp centering to the true (live, possibly-shrunk) blast rect, not
     // the padded/aspect-corrected floor box above -- see camera.ts's
     // CameraConfig.clampBounds doc comment for why using the floor here
@@ -309,4 +316,16 @@ export function matchCameraConfig(
       maxY: stage.blastMaxY,
     },
   };
+}
+
+/** Two people play on this screen (local versus). The camera must then keep
+ * everyone in view rather than zoom in on one of them. */
+export function isSharedScreen(localPlayerLabels: Readonly<Record<number, string>> | undefined): boolean {
+  return Object.keys(localPlayerLabels ?? {}).length > 1;
+}
+
+/** The in-match config without the two zoom floors (minScale and
+ * minFighterPx), so the view opens as wide as it takes to hold everyone. */
+export function sharedScreenCameraConfig(cfg: CameraConfig): CameraConfig {
+  return { ...cfg, minScale: 0, minFighterPx: 0 };
 }

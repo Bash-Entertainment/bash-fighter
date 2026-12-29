@@ -19,6 +19,8 @@ import { makeInputFrame, BUTTON_ATTACK, BUTTON_SPECIAL } from '../src/types.ts';
 import * as fx from '../src/math/fixed.ts';
 import { MoveId, moveTotalDuration, type CharacterData, type MoveDef } from '../src/moves/types.ts';
 import { ALL_CHARACTERS } from '../../content/src/characters.ts';
+import { BASH_FIGHTER_ITEM_SET } from '../../content/src/items/data.ts';
+import { ItemTypeId, findItemType, type ItemTypeDef } from '../src/items/types.ts';
 
 // Raw fighter-buffer field offsets, mirrored from sim.ts's private
 // FighterField (see packages/sim/test/combat.test.ts's meteor test for the
@@ -191,4 +193,91 @@ describe('Hitbox geometry sanity band: hitbox size/offset must be proportionate 
       }
     }
   }
+});
+
+describe('Item hitbox geometry: items hit at the scale of a fighter body', () => {
+  const PLACEHOLDER = ALL_CHARACTERS.find((c) => c.id === 'placeholder')!.character;
+  const CONTACT_MARGIN = 1; // stay clear of the exact edge-to-edge boundary
+
+  function item(id: number): ItemTypeDef {
+    return findItemType(BASH_FIGHTER_ITEM_SET, id)!;
+  }
+
+  function halfWidth(character: CharacterData): number {
+    return fx.toFloat(character.hurtboxWidth) / 2;
+  }
+
+  /** Fighter 0, at the origin facing right, uses the item while fighter 1
+   * stands at `targetX`. Returns whether fighter 1 is ever damaged. */
+  function useItemHits(id: number, targetX: number, character: CharacterData = PLACEHOLDER): boolean {
+    // Weapon Drop hands over a bat on the first tick; a one-entry item set
+    // with the wanted item under the bat's id puts that item in hand.
+    const held: ItemTypeDef = { ...item(id), id: ItemTypeId.BAT };
+    const sim = new Sim(1, 2, [character, character] as const, undefined, {
+      winCondition: 'stocks',
+      startingStocks: 3,
+      weaponSlots: [0],
+      weaponUntilTick: 1,
+      itemSpawnIntervalTicks: 1_000_000,
+    }, [held]);
+    const place = () => {
+      setFighter(sim, 0, { posX: 0, posY: 0, facing: 1, grounded: true });
+      setFighter(sim, 1, { posX: fx.fromFloat(targetX), posY: 0, facing: -1, grounded: true });
+    };
+    place();
+    sim.advance([NEUTRAL, NEUTRAL]);
+    assert.ok(sim.getItem(0).active && sim.getItem(0).holder === 0, 'setup: fighter 0 holds the item');
+    place();
+    sim.advance([makeInputFrame(BUTTON_ATTACK), NEUTRAL]);
+    for (let t = 0; t <= item(id).fuseTicks && sim.getFighter(1).percent === 0; t++) {
+      place();
+      sim.advance([NEUTRAL, NEUTRAL]);
+    }
+    return sim.getFighter(1).percent > 0;
+  }
+
+  /** Front edge of the bat's hit box, from the holder's center. */
+  function batEdge(): number {
+    const bat = item(ItemTypeId.BAT);
+    return fx.toFloat(bat.hitOffsetX) + fx.toFloat(bat.hitWidth) / 2;
+  }
+
+  it('bat out-reaches a jab and stops at the end of its box', () => {
+    const jab = PLACEHOLDER.moves.find((m) => m.id === MoveId.JAB)!;
+    const jabEdge = Math.max(...activeHitboxes(jab).map((b) => fx.toFloat(b.offsetX) + fx.toFloat(b.width) / 2));
+    const pastJab = jabEdge + halfWidth(PLACEHOLDER) + CONTACT_MARGIN;
+    const edge = batEdge() + halfWidth(PLACEHOLDER);
+
+    assert.equal(runMove(PLACEHOLDER, jab, fx.fromFloat(pastJab), 0), false, 'setup: out of jab range');
+    assert.ok(useItemHits(ItemTypeId.BAT, pastJab), 'bat misses just past jab range');
+    assert.ok(useItemHits(ItemTypeId.BAT, edge - CONTACT_MARGIN), 'bat misses inside its own box');
+    assert.equal(useItemHits(ItemTypeId.BAT, edge + CONTACT_MARGIN), false, 'bat hits past its own box');
+    assert.equal(useItemHits(ItemTypeId.BAT, -halfWidth(PLACEHOLDER)), false, 'bat hits someone behind the holder');
+  });
+
+  for (const entry of ALL_CHARACTERS) {
+    it(`${entry.id}: bat, thrown brick and bomb connect body to body`, () => {
+      const bodyToBody = halfWidth(entry.character) * 2;
+      assert.ok(useItemHits(ItemTypeId.BAT, bodyToBody, entry.character), 'bat');
+      assert.ok(useItemHits(ItemTypeId.THROWN, bodyToBody, entry.character), 'brick');
+      assert.ok(useItemHits(ItemTypeId.BOMB, bodyToBody + CONTACT_MARGIN, entry.character), 'bomb');
+    });
+  }
+
+  it('bomb hits a fighter touching its blast box and not one beyond it', () => {
+    const edge = fx.toFloat(item(ItemTypeId.BOMB).hitWidth) / 2 + halfWidth(PLACEHOLDER);
+    assert.ok(useItemHits(ItemTypeId.BOMB, edge - CONTACT_MARGIN));
+    assert.equal(useItemHits(ItemTypeId.BOMB, edge + CONTACT_MARGIN), false);
+  });
+
+  it('every damaging item has a hit box within [0.5x, 3x] of the placeholder hurtbox width', () => {
+    const unit = fx.toFloat(PLACEHOLDER.hurtboxWidth);
+    for (const it of BASH_FIGHTER_ITEM_SET) {
+      if (it.kind === 'heal') continue;
+      for (const field of ['hitWidth', 'hitHeight'] as const) {
+        const ratio = fx.toFloat(it[field]) / unit;
+        assert.ok(ratio >= 0.5 && ratio <= 3, `${it.name} ${field} ratio ${ratio.toFixed(3)} outside band: looks like a units mismatch.`);
+      }
+    }
+  });
 });

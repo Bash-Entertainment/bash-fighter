@@ -29,6 +29,12 @@ export interface ItemVisualState {
 // pickup" rather than another fighter.
 const SIZE = 9;
 
+/** Half-extent and corner radius of an armed bomb's warning ring. The sim's
+ * blast is a 40x40 box (packages/content/src/items/data.ts); the ring is
+ * squared off and about 2 units larger, so it encloses the box's corners. */
+export const BLAST_RING_HALF = 22;
+export const BLAST_RING_CORNER = 6;
+
 export class ItemSprite {
   readonly root = new Graphics();
 
@@ -102,8 +108,9 @@ export class ItemSprite {
       // based on fuseTicks parity bucketed to be visible per-frame.
       const blinkOn = Math.floor(state.fuseTicks / 6) % 2 === 0;
       if (blinkOn) {
-        g.circle(0, 0, r * 1.35);
-        g.stroke({ color: PALETTE.hazardWarning, width: 2 });
+        const h = BLAST_RING_HALF;
+        g.roundRect(-h, -h, h * 2, h * 2, BLAST_RING_CORNER);
+        g.stroke({ color: PALETTE.hazardWarning, width: 1.5 });
       }
     }
   }
