@@ -112,12 +112,13 @@ export class FakeElement extends EventTarget {
   }
 
   querySelector(selector: string): FakeElement | null {
-    if (!selector.startsWith('.')) throw new Error(`unsupported selector: ${selector}`);
-    const cls = selector.slice(1);
+    const byId = selector.startsWith('#');
+    if (!byId && !selector.startsWith('.')) throw new Error(`unsupported selector: ${selector}`);
+    const name = selector.slice(1);
     const stack = [...this.children];
     while (stack.length) {
       const el = stack.shift()!;
-      if (el.classList.contains(cls)) return el;
+      if (byId ? el.id === name : el.classList.contains(name)) return el;
       stack.push(...el.children);
     }
     return null;
