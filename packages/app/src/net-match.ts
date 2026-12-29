@@ -437,8 +437,13 @@ export class NetMatch {
     this.effectsBridge.setRumbleContext({
       isEnabled: () => this.getVibrationPrefs().controller,
       isPhoneEnabled: () => this.getVibrationPrefs().phone,
-      getInputSource: () => this.input.lastSourceForSlot(0),
-      getGamepadIndex: () => this.input.activeGamepadIndexForSlot(0),
+      localSlots: () => [
+        {
+          fighterIndex: this.mySlot,
+          getInputSource: () => this.input.lastSourceForSlot(0),
+          getGamepadIndex: () => this.input.activeGamepadIndexForSlot(0),
+        },
+      ],
     });
     this.qaMode = qaMode;
     this.arenaRequest = arenaRequest;
