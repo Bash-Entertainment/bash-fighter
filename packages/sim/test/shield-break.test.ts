@@ -6,7 +6,7 @@
 // break nobody punishes refills the shield when the stun runs out.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { Sim, FighterField, SHIELD_BREAK_HITSTUN_TICKS, SHIELD_MAX_HEALTH, type FighterSnapshot } from '../src/sim.ts';
+import { Sim, FighterField, SHIELD_BREAK_HITSTUN_TICKS, SHIELD_MAX_HEALTH, SHIELD_REGEN_PER_TICK, type FighterSnapshot } from '../src/sim.ts';
 import { makeInputFrame, BUTTON_ATTACK, BUTTON_SHIELD } from '../src/types.ts';
 import * as fx from '../src/math/fixed.ts';
 import type { ArenaData } from '../src/arena/types.ts';
@@ -126,7 +126,7 @@ describe('Shield break opens the defender (#217)', () => {
     assert.equal(sim.getFighter(1).state, FighterStateId.SHIELD);
   });
 
-  it('normal shieldstun (no break) still leaves shield health as it was', () => {
+  it('normal shieldstun (no break) keeps shield health while stunned, then regen resumes', () => {
     const sim = duel();
     let stunned: FighterSnapshot | null = null;
     for (let t = 0; t < 40 && stunned === null; t++) {
@@ -136,10 +136,12 @@ describe('Shield break opens the defender (#217)', () => {
     }
     assert.ok(stunned !== null);
     assert.ok(stunned.shieldHealth > 0 && stunned.shieldHealth < SHIELD_MAX_HEALTH);
+    for (let t = 1; t < stunned.shieldStun; t++) sim.advance([NEUTRAL, SHIELD]);
+    assert.equal(sim.getFighter(1).shieldHealth, stunned.shieldHealth, 'no refill during shieldstun or with shield up');
     for (let t = 0; t < 40; t++) sim.advance([NEUTRAL, NEUTRAL]);
     const after = sim.getFighter(1);
     assert.equal(after.shieldStun, 0);
-    assert.equal(after.shieldHealth, stunned.shieldHealth, 'no refill after ordinary shieldstun');
+    assert.equal(after.shieldHealth, Math.min(SHIELD_MAX_HEALTH, stunned.shieldHealth + 40 * SHIELD_REGEN_PER_TICK), 'regen resumes once shieldstun ends');
   });
 
   it('a hit during the break ends it: the fighter is launched normally, then free after hitstun, with a full shield', () => {

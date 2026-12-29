@@ -33,7 +33,7 @@ test('overview camera frames every supplied position', () => {
   ];
   const viewWidth = 1280;
   const viewHeight = 720;
-  const camera = computeOverviewCamera(positions, arena, viewWidth, viewHeight, 0.1, 20, 30);
+  const camera = computeOverviewCamera(positions, arena, viewWidth, viewHeight, 0.1, 20, 30, 1000 / 60);
   const halfViewWorldX = viewWidth / 2 / camera.scale;
   const halfViewWorldY = viewHeight / 2 / camera.scale;
 

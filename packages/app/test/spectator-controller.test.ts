@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { resetCameraSmoothing } from '../../render/src/camera.ts';
 import { SpectatorController, type SpectatorFrameInput } from '../src/spectator/controller.ts';
 import type { MatchAdapter } from '../src/spectator/types.ts';
 
@@ -106,4 +107,42 @@ test('no other survivors leaves no follow target and a finite overview fallback'
   const view = controller.update({ ...frame, positions: [] });
   assert.ok(Object.values(view).every(Number.isFinite));
   assert.ok(view.scale > 0);
+});
+
+const CROWD = Array.from({ length: 14 }, (_, i) => i);
+const crowdAt = (x: number) => CROWD.map((i) => ({ x: x + i * 5, y: 0 }));
+const crowdFrame = { ...frame, viewWidth: 1080, arena: { minX: -600, maxX: 600, minY: -200, maxY: 400 } };
+
+function watch(controller: SpectatorController, x: number, fps: number, seconds: number): number {
+  let centerX = 0;
+  for (let i = 0; i < fps * seconds; i++) {
+    centerX = controller.update({ ...crowdFrame, positions: crowdAt(x), dtSeconds: 1 / fps }).centerX;
+  }
+  return centerX;
+}
+
+test('the overview pans at the same speed on a 60 Hz and a 120 Hz screen', () => {
+  const pan = (fps: number): number => {
+    resetCameraSmoothing();
+    const { controller } = setup(CROWD);
+    controller.activate();
+    controller.toggleOverview();
+    watch(controller, -200, fps, 3);
+    return watch(controller, 150, fps, 0.25);
+  };
+  assert.ok(Math.abs(pan(60) - pan(120)) < 10, `60 Hz: ${pan(60)}, 120 Hz: ${pan(120)}`);
+});
+
+test('returning to the overview heads for where the fight is now', () => {
+  resetCameraSmoothing();
+  const { controller } = setup(CROWD);
+  controller.activate();
+  controller.toggleOverview();
+  watch(controller, -200, 60, 3);
+  controller.toggleOverview();
+  watch(controller, 150, 60, 3);
+  controller.toggleOverview();
+  const early = watch(controller, 150, 60, 0.5);
+  const settled = watch(controller, 150, 60, 5);
+  assert.ok(early >= settled - 5, `went back to the old view first: ${early}, settled ${settled}`);
 });

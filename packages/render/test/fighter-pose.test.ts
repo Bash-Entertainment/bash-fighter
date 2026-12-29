@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Graphics } from 'pixi.js';
 import { computePose, limbQuad, NEUTRAL_POSE, type PoseInput } from '../src/fighter-pose.ts';
+import { tonesOf } from '../src/fighter-shading.ts';
 import { drawSilhouetteForCharacter } from '../src/silhouette-dispatch.ts';
 import { FighterStateId, MoveId, findMove, fixed as fx } from '@bash-fighter/sim';
 import { ALL_CHARACTERS, PLACEHOLDER_ANIMATION, PLACEHOLDER_CHARACTER, resolveAnimation } from '@bash-fighter/content';
@@ -256,6 +257,8 @@ test('limbQuad offsets width perpendicular to horizontal and vertical limbs', ()
 });
 
 test('every roster fighter UAIR and DAIR limb hits its hitbox and ends near its far edge', () => {
+  const tint = 0x808080;
+  const tones = tonesOf(tint);
   for (const { character: fighter } of ALL_CHARACTERS) {
     const animation = resolveAnimation(fighter.name);
     for (const moveId of [MoveId.UAIR, MoveId.DAIR]) {
@@ -292,13 +295,17 @@ test('every roster fighter UAIR and DAIR limb hits its hitbox and ends near its 
             anim: animation,
           });
           const polys: Array<Array<[number, number]>> = [];
+          let limb: Array<[number, number]> = [];
           let cur: Array<[number, number]> | null = null;
           const recorder = {
             roundRect() { return this; },
             rect() { return this; },
             circle() { return this; },
             ellipse() { return this; },
-            fill() { return this; },
+            fill(style: { color: number }) {
+              if (style.color === tones.limb && polys.length > 0) limb = polys[polys.length - 1]!;
+              return this;
+            },
             stroke() { return this; },
             poly(pts: number[]) {
               const pairs: Array<[number, number]> = [];
@@ -311,8 +318,7 @@ test('every roster fighter UAIR and DAIR limb hits its hitbox and ends near its 
             quadraticCurveTo(_cx: number, _cy: number, x: number, y: number) { if (cur) cur.push([x, y]); return this; },
             closePath() { if (cur) polys.push(cur); cur = null; return this; },
           };
-          drawSilhouetteForCharacter(recorder as unknown as Graphics, 0xffffff, facing, pose, fighter.name);
-          const limb = polys[polys.length - 1]!;
+          drawSilhouetteForCharacter(recorder as unknown as Graphics, tint, facing, pose, fighter.name);
           const worldPts = limb.map(([x, y]) => [
             x * pose.bodyScaleX * Math.cos(pose.bodyLean) - y * pose.bodyScaleY * Math.sin(pose.bodyLean),
             -pose.bodyBob + x * pose.bodyScaleX * Math.sin(pose.bodyLean) + y * pose.bodyScaleY * Math.cos(pose.bodyLean),

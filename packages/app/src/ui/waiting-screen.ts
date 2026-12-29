@@ -60,6 +60,16 @@ export class WaitingScreen {
     const hint = touchCapable
       ? 'Move with the on-screen stick, attack, special and shield with the buttons beside it.'
       : 'Move with A/D, jump with Space, attack with F, special with G, shield with E. Press M any time for the full move list.';
+    // Phones have a share sheet; desktop browsers mostly do not, so only
+    // touch devices with navigator.share get the button. Copy link stays
+    // for everyone.
+    const shareFn =
+      touchCapable && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+        ? navigator.share.bind(navigator)
+        : null;
+    const shareBtnHtml = shareFn
+      ? '<button type="button" class="btn btn-plain" id="waiting-share-share">Share</button>'
+      : '';
     this.root.innerHTML = `
       <div class="waiting-wordmark">BASH FIGHTER</div>
       <div class="waiting-mode" id="waiting-mode"></div>
@@ -72,6 +82,7 @@ export class WaitingScreen {
         <div class="waiting-share-row">
           <span class="waiting-share-link" id="waiting-share-link"></span>
           <button type="button" class="btn btn-plain" id="waiting-share-copy">Copy link</button>
+          ${shareBtnHtml}
         </div>
         <div class="waiting-explain">Bots fill the empty places after 3 minutes, or when you press Start now.</div>
       </div>
@@ -97,6 +108,15 @@ export class WaitingScreen {
         }, 2000);
       });
     });
+    if (shareFn) {
+      const shareBtn = this.root.querySelector('#waiting-share-share') as HTMLButtonElement;
+      shareBtn.addEventListener('click', () => {
+        const link = (this.root.querySelector('#waiting-share-link') as HTMLSpanElement).textContent ?? '';
+        // Closing the share sheet rejects with AbortError; that is not an
+        // error, so show nothing either way.
+        void shareFn({ title: 'Bash Fighter', text: 'Play Bash Fighter with me', url: link }).catch(() => {});
+      });
+    }
     this.startBtn.addEventListener('click', () => {
       // Disabled, not hidden, right after the click: the server may take
       // a tick or two to actually start the match, and repeat clicks must
