@@ -55,6 +55,13 @@ export const JUMP_VELOCITY: Fixed = fx.fromFloat(14.0);
 // feel per the wiki's "Combat Model" doc guidance to document tuning calls.
 export const DOUBLE_JUMP_VELOCITY: Fixed = fx.fromFloat(14.0 * 0.85);
 export const MOVE_SPEED: Fixed = fx.fromFloat(4.5);
+/** Walking speed while a grounded attack plays (stick fully held). */
+const GROUND_ATTACK_WALK_SPEED: Fixed = fx.fromFloat(1.5);
+/** Share of the speed above that walk kept each tick of a grounded attack. */
+const GROUND_ATTACK_SLIDE_KEEP: Fixed = fx.fromFloat(0.8);
+/** An attacker stops this far from an opponent instead of sliding through. */
+const GROUND_ATTACK_STOP_GAP_X: Fixed = fx.fromInt(12);
+const GROUND_ATTACK_STOP_GAP_Y: Fixed = fx.fromInt(20);
 export const TERMINAL_VELOCITY: Fixed = fx.fromFloat(-20.0);
 
 // --- Control feel: input buffer, coyote time, short hop, fast-fall --------
@@ -1373,7 +1380,7 @@ export class Sim {
         // definition); one already under way carries through it.
         velY = this.applyAirborneGravity(base, velY, input.stickY, false);
       } else {
-        velX = 0;
+        velX = this.groundAttackVelocity(index, posX, posY, velX, input.stickX);
       }
       const prevY = posY;
       const prevX = posX;
@@ -1410,6 +1417,11 @@ export class Sim {
       return;
     }
 
+    // Turn before any attack or item use starts, so a direction pressed
+    // together with the button (or while it is held) aims that way.
+    if (input.stickX > 0) facing = 1;
+    else if (input.stickX < 0) facing = -1;
+
     // The special reads the held button only, with no press buffer: a
     // buffer would need a new FighterField, and growing the state layout
     // would change every recorded golden hash for a button those
@@ -1418,7 +1430,7 @@ export class Sim {
     if (wantsSpecial && findMove(character, MoveId.SPECIAL)) {
       this.startMove(index, base, MoveId.SPECIAL);
       d[base + FighterField.ATTACK_BUFFER] = 0;
-      this.writeBack(base, { posX, posY, velX: grounded ? 0 : velX, velY, grounded, facing, moveId: MoveId.SPECIAL, moveFrame: 0, hitstun, shieldStun });
+      this.writeBack(base, { posX, posY, velX, velY, grounded, facing, moveId: MoveId.SPECIAL, moveFrame: 0, hitstun, shieldStun });
       return;
     }
 
@@ -1442,14 +1454,12 @@ export class Sim {
       if (findMove(character, chosen)) {
         this.startMove(index, base, chosen);
         d[base + FighterField.ATTACK_BUFFER] = 0;
-        this.writeBack(base, { posX, posY, velX: grounded ? 0 : velX, velY, grounded, facing, moveId: chosen, moveFrame: 0, hitstun, shieldStun });
+        this.writeBack(base, { posX, posY, velX, velY, grounded, facing, moveId: chosen, moveFrame: 0, hitstun, shieldStun });
         return;
       }
     }
 
     velX = fx.mul(input.stickX, MOVE_SPEED);
-    if (velX > 0) facing = 1;
-    else if (velX < 0) facing = -1;
 
     // Deliberate drop-through: holding stick-down and pressing jump while
     // grounded on a 'pass-through' platform drops the fighter through it
@@ -1544,6 +1554,30 @@ export class Sim {
     if (prevX < left) return fx.max(x, fx.min(fx.add(prevX, ROOKIE_GLIDE_STEP), left));
     if (prevX > right) return fx.min(x, fx.max(fx.sub(prevX, ROOKIE_GLIDE_STEP), right));
     return x;
+  }
+
+  /** Is a living opponent right in front, in the direction of travel? */
+  private opponentAhead(index: number, posX: Fixed, posY: Fixed, velX: Fixed): boolean {
+    const d = this.data;
+    for (let i = 0; i < this.numFighters; i++) {
+      const base = i * FighterField.FIELD_COUNT;
+      if (i === index || d[base + FighterField.ELIMINATED] !== 0) continue;
+      const dx = fx.sub(d[base + FighterField.POS_X] as Fixed, posX);
+      if (velX > 0 ? dx <= 0 : dx >= 0) continue;
+      const dy = fx.sub(d[base + FighterField.POS_Y] as Fixed, posY);
+      if (fx.abs(dx) <= GROUND_ATTACK_STOP_GAP_X && fx.abs(dy) < GROUND_ATTACK_STOP_GAP_Y) return true;
+    }
+    return false;
+  }
+
+  /** Horizontal speed during a grounded attack: running speed bleeds off
+   * into a slow walk in the held direction, instead of stopping dead. It
+   * never carries the fighter through an opponent or off its platform. */
+  private groundAttackVelocity(index: number, posX: Fixed, posY: Fixed, velX: Fixed, stickX: Fixed): Fixed {
+    const walk = fx.mul(stickX, GROUND_ATTACK_WALK_SPEED);
+    const next = fx.add(walk, fx.mul(fx.sub(velX, walk), GROUND_ATTACK_SLIDE_KEEP));
+    if (this.opponentAhead(index, posX, posY, next)) return 0;
+    return this.findStandingPlatform(fx.add(posX, next), posY) ? next : 0;
   }
 
   /** Short hop: releasing jump inside the window after a grounded takeoff
@@ -1684,10 +1718,11 @@ export class Sim {
     if (!aabbOverlap(hitboxBox, defenderBox)) return;
 
     this.dedup[dedupIdx] = moveInstance;
-    d[dBase + FighterField.LAST_ATTACKER] = attacker;
-    d[dBase + FighterField.LAST_HIT_TICK] = this.tick;
 
     if (this.tryBlockWithShield(defender, dBase, hb.damage)) return;
+
+    d[dBase + FighterField.LAST_ATTACKER] = attacker;
+    d[dBase + FighterField.LAST_HIT_TICK] = this.tick;
 
     // Hit during a shield break (#217): the hit ends the break, as is the
     // genre convention for punishing a broken shield. Clear the break stun

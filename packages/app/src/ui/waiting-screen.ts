@@ -178,7 +178,7 @@ export class WaitingScreen {
   }
 
   /** modeName is the same plain-language string the lobby chip already
-   * shows (e.g. "Battle Royale — last fighter standing wins"). */
+   * shows (e.g. "Battle Royale: last fighter standing wins"). */
   /** Shows the share-link panel in place of the normal bots-fill-in
    *  explanation, for the host of a "Play with friends" lobby -- link
    *  is null to hide it again (e.g. a later match that was not started
