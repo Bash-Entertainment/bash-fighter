@@ -172,13 +172,18 @@ export class Match {
     // Local play: the human is always fighter slot 0 by convention (the
     // rest are bots) -- see InputManager wiring below.
     this.effectsBridge.setContext(characters, 0);
-    // The title-screen demo has no human player, so nothing in it may vibrate.
+    // One rumble source per local human slot; the title-screen demo has no
+    // human players (humanSlotCount 0), so nothing in it may vibrate.
     if (humanSlotCount > 0) {
+      const localSlots = Array.from({ length: humanSlotCount }, (_, slot) => ({
+        fighterIndex: slot,
+        getInputSource: () => this.input.lastSourceForSlot(slot),
+        getGamepadIndex: () => this.input.activeGamepadIndexForSlot(slot),
+      }));
       this.effectsBridge.setRumbleContext({
         isEnabled: () => this.getVibrationPrefs().controller,
         isPhoneEnabled: () => this.getVibrationPrefs().phone,
-        getInputSource: () => this.input.lastSourceForSlot(0),
-        getGamepadIndex: () => this.input.activeGamepadIndexForSlot(0),
+        localSlots: () => localSlots,
       });
     }
     // Local play must build its Sim through the same sanctioned path the
