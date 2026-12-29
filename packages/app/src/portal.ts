@@ -27,6 +27,18 @@ export function apiRequest(path: string, hostname = location.hostname): { url: s
   return { url: path, contentType: 'application/json' };
 }
 
+/**
+ * Where links to our own pages and links sent to friends should open. A
+ * portal's embed address has neither the guide nor a working ?join=, so
+ * portal builds point at bashfighter.com.
+ */
+export function shareOrigin(
+  loc: Pick<Location, 'origin' | 'hostname'> = location,
+  portal = portalName(),
+): string {
+  return portal !== undefined && isOffOrigin(loc.hostname) ? PRODUCTION_ORIGIN : loc.origin;
+}
+
 /** CrazyGames forbids links that send players to other sites. */
 export function outboundLinksAllowed(): boolean {
   return portalName() !== 'crazygames';

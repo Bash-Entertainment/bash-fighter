@@ -27,6 +27,7 @@ import { RoomManager, DEFAULT_CAPACITY, DEFAULT_MINIMUM } from './rooms.ts';
 import { tickMetricsSnapshot } from './tick-metrics.ts';
 import { modeDisplayName } from './mode-rotation.ts';
 import { SNAPSHOT_EVERY_N_TICKS, type Match, type MatchSummary } from './match.ts';
+import { connectionKey, createConnectionCap } from './connection-cap.ts';
 import { createFeedbackHandler } from './feedback.ts';
 import { createShareClickHandler, createTitleBeaconHandler } from './beacon-handlers.ts';
 import { allowPortalOrigin } from './portal-cors.ts';
@@ -383,9 +384,22 @@ const server = http.createServer((req, res) => {
   res.end('not found');
 });
 
+// Room for a school or office behind one address, too few to load the server.
+const MAX_SOCKETS_PER_ADDRESS = 40;
+const connectionCap = createConnectionCap(MAX_SOCKETS_PER_ADDRESS);
+
 const wss = new WebSocketServer({ server, path: '/socket', maxPayload: 64 * 1024 });
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+  const capKey = connectionKey(req);
+  if (capKey !== null) {
+    if (!connectionCap.acquire(capKey)) {
+      ws.on('error', () => ws.terminate());
+      ws.close(1013, 'too many connections');
+      return;
+    }
+    ws.on('close', () => connectionCap.release(capKey));
+  }
   const conn: ClientConn = {
     id: randomUUID(),
     ws,
@@ -400,6 +414,7 @@ const wss = new WebSocketServer({ server, path: '/socket', maxPayload: 64 * 1024
     connectedAt: Date.now(),
     reconnectCount: 0,
     requeuedAtJoin: false,
+    ignoredMessages: 0,
   };
   clients.set(conn.id, conn);
   logConn(conn, 'connected');
@@ -427,7 +442,11 @@ const wss = new WebSocketServer({ server, path: '/socket', maxPayload: 64 * 1024
     // server-initiated close (closeWithError always sets a reason string).
     // Never anything sensitive here -- code is a number, reason is a short
     // protocol string, never a token or IP.
-    const closeInfo = { code, reason: reason.toString('utf8').slice(0, 120) || null };
+    const closeInfo = {
+      code,
+      reason: reason.toString('utf8').slice(0, 120) || null,
+      ...(conn.ignoredMessages > 1 && { ignoredMessages: conn.ignoredMessages }),
+    };
     // A spectator or not-yet-assigned socket has no seat to hold open; only
     // a real fighter slot gets the disconnect/grace-period treatment. A
     // superseded connection's seat was already handed to a newer connection
@@ -549,7 +568,9 @@ function handleText(conn: ClientConn, text: string): void {
     // response is to drop the message and keep playing. We logged players out
     // mid-match for this, which real players reported as the connection
     // dropping constantly.
-    logConn(conn, 'control_message_ignored', { bytes: text.length });
+    // Only the first one is logged, so a broken client cannot flood the log.
+    conn.ignoredMessages += 1;
+    if (conn.ignoredMessages === 1) logConn(conn, 'control_message_ignored', { bytes: text.length });
     return;
   }
   switch (msg.t) {
