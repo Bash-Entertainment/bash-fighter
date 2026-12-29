@@ -77,3 +77,16 @@ test('spawnHazardImpact under reduced motion keeps outline only and no particles
   effects.update(250);
   assert.deepEqual({ particles: particleLayer.children.length, pops: popLayer.children.length }, { particles: 0, pops: 0 });
 });
+
+test('warning marker pulse matches after one second at 60Hz and 120Hz', () => {
+  function markerAlphaAfterOneSecond(fps: number): number {
+    const sprite = new HazardSprite();
+    for (let frame = 0; frame < fps; frame++) {
+      sprite.draw({ posX: 0, posY: 140, groundY: 0, halfWidth: BASH_FIGHTER_HAZARD_HALF_WIDTH }, 1000 / fps);
+    }
+    const marker = sprite.root.context.instructions[0] as unknown as { data: { style: { alpha: number } } };
+    return marker.data.style.alpha;
+  }
+
+  assert.ok(Math.abs(markerAlphaAfterOneSecond(60) - markerAlphaAfterOneSecond(120)) < 1e-9);
+});

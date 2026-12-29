@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { generateJoinCode, buildShareLink } from '../src/join-link.ts';
+import { generateJoinCode, buildShareLink, searchWithJoinCode } from '../src/join-link.ts';
 import { JOIN_CODE_ALPHABET, JOIN_CODE_LENGTH, sanitiseJoinCode } from '@bash-fighter/net';
 
 const online = readFileSync(new URL('../src/flow/online-match.ts', import.meta.url), 'utf8');
@@ -29,8 +29,21 @@ test('buildShareLink is built from the given origin, never a hardcoded domain', 
   assert.equal(buildShareLink('http://localhost:5199', 'ZZZZ'), 'http://localhost:5199/?join=ZZZZ');
 });
 
-test('the online flow sources join codes from location.origin, not a literal domain', () => {
-  assert.match(online, /buildShareLink\(location\.origin, /);
+test('hosting a lobby keeps the match server, source and qa switches in the address', () => {
+  const params = new URLSearchParams(
+    searchWithJoinCode('?server=wss%3A%2F%2Fbashfighter.com%2Fsocket&ref=itch&qa=1&watch=OLD1', 'AB12'),
+  );
+  assert.equal(params.get('server'), 'wss://bashfighter.com/socket');
+  assert.equal(params.get('ref'), 'itch');
+  assert.equal(params.get('qa'), '1');
+  assert.equal(params.get('join'), 'AB12');
+  assert.equal(params.get('watch'), null);
+  assert.equal(searchWithJoinCode('?join=OLD1', 'AB12'), '?join=AB12');
+  assert.match(inviteLinks, /searchWithJoinCode\(location\.search, code\)/);
+});
+
+test('the online flow takes the share link origin from shareOrigin(), not a literal domain', () => {
+  assert.match(online, /buildShareLink\(shareOrigin\(\), /);
   assert.doesNotMatch(online, /buildShareLink\(['"]https?:\/\//);
 });
 

@@ -68,8 +68,13 @@ function createTouchBridge(state: {
   const bridge = new EffectsAudioBridge(createNoopAudio(), {
     isEnabled: () => false,
     isPhoneEnabled: () => state.enabled,
-    getInputSource: () => state.inputSource,
-    getGamepadIndex: () => null,
+    localSlots: () => [
+      {
+        fighterIndex: 0,
+        getInputSource: () => state.inputSource,
+        getGamepadIndex: () => null,
+      },
+    ],
     phoneNow: () => state.nowMs,
     phoneVibrate: state.vibrate,
   });

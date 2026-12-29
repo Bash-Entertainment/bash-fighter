@@ -112,6 +112,10 @@ export const SHIELD_MAX_HEALTH: Fixed = fx.fromInt(100);
 export const SHIELD_DAMAGE_MULTIPLIER: Fixed = fx.fromFloat(1.2);
 export const SHIELD_STUN_PER_DAMAGE: Fixed = fx.fromFloat(1.0);
 export const SHIELD_BREAK_HITSTUN_TICKS = 120;
+/** Ticks for shield health to refill from empty to max while not shielding
+ * and not in shieldstun (10s at 60Hz). */
+export const SHIELD_REFILL_TICKS = 600;
+export const SHIELD_REGEN_PER_TICK: Fixed = fx.fromFloat(fx.toFloat(SHIELD_MAX_HEALTH) / SHIELD_REFILL_TICKS);
 
 // --- Items (this task's item 1) -------------------------------------------
 // Small fixed pool of concurrently-live item instances, preallocated like
@@ -1271,6 +1275,15 @@ export class Sim {
     let shieldStun = d[base + FighterField.SHIELD_STUN] as number;
     let moveId = d[base + FighterField.MOVE_ID] as number;
     let moveFrame = d[base + FighterField.MOVE_FRAME] as number;
+
+    // Shield slowly refills while it is down and out of shieldstun (#391).
+    if (state !== FighterStateId.SHIELD && shieldStun === 0) {
+      const health = d[base + FighterField.SHIELD_HEALTH] as number;
+      if (health < SHIELD_MAX_HEALTH) {
+        const next = fx.add(health, SHIELD_REGEN_PER_TICK);
+        d[base + FighterField.SHIELD_HEALTH] = next > SHIELD_MAX_HEALTH ? SHIELD_MAX_HEALTH : next;
+      }
+    }
 
     const character = this.characters[index] as CharacterData;
 
