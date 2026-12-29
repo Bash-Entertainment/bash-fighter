@@ -90,19 +90,20 @@ function exchange(
 ): { hitTick: number; first: FighterSnapshot; next: FighterSnapshot; sim: Sim } {
   const { sim, slot } = setup(tiltSlot);
   poke(sim, 0, FighterField.SHIELD_HEALTH, health);
-  const lastHit = sim.getFighter(0).lastHitTick;
+  let prev = sim.getFighter(0);
   for (let t = 0; t < 40; t++) {
     pin(sim, slot);
     const tilt = use.tilt && t === 0 ? FTILT_RIGHT : NEUTRAL;
     const jab = use.jab && t === JAB_DELAY + jabExtraDelay ? JAB : NEUTRAL;
     sim.advance(inputs(slot, SHIELD, tilt, jab));
     const f = sim.getFighter(0);
-    if (f.lastHitTick !== lastHit) {
+    if (f.shieldHealth !== prev.shieldHealth || f.percent !== prev.percent) {
       const hitTick = sim.getTick();
       pin(sim, slot);
       sim.advance(inputs(slot, SHIELD, NEUTRAL, NEUTRAL));
       return { hitTick, first: f, next: sim.getFighter(0), sim };
     }
+    prev = f;
   }
   assert.fail('no hit landed on the defender');
 }
