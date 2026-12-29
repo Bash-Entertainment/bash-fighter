@@ -87,10 +87,27 @@ function createBridgeWithPad(
   state: { enabled: boolean; inputSource: InputSourceKind; gamepadIndex: number | null },
   pads: Array<RumbleGamepad | null>,
 ): EffectsAudioBridge {
+  return createTwoSlotBridge([{ slot: localFighterIndex, state }], pads, localFighterIndex);
+}
+
+interface SlotRumbleState {
+  slot: number;
+  state: { enabled: boolean; inputSource: InputSourceKind; gamepadIndex: number | null };
+}
+
+function createTwoSlotBridge(
+  slots: SlotRumbleState[],
+  pads: Array<RumbleGamepad | null>,
+  localFighterIndex = 0,
+): EffectsAudioBridge {
   const bridge = new EffectsAudioBridge(createNoopAudio(), {
-    isEnabled: () => state.enabled,
-    getInputSource: () => state.inputSource,
-    getGamepadIndex: () => state.gamepadIndex,
+    isEnabled: () => slots.some((s) => s.state.enabled),
+    localSlots: () =>
+      slots.map((s) => ({
+        fighterIndex: s.slot,
+        getInputSource: () => s.state.inputSource,
+        getGamepadIndex: () => s.state.gamepadIndex,
+      })),
     getGamepads: () => pads,
   });
   bridge.setContext([], localFighterIndex);
@@ -211,4 +228,68 @@ test('controller rumble: no actuator, missing/disconnected pad, or rejected play
     });
   }
   assert.deepEqual(disconnectedPad.calls, []);
+});
+
+test('controller rumble: two local players each rumble only their own pad (#386)', () => {
+  const pad1 = createFakePad();
+  const pad2 = createFakePad();
+  const slot1: SlotRumbleState = { slot: 0, state: { enabled: true, inputSource: 'gamepad', gamepadIndex: 0 } };
+  const slot2: SlotRumbleState = { slot: 1, state: { enabled: true, inputSource: 'gamepad', gamepadIndex: 1 } };
+  const bridge = createTwoSlotBridge([slot1, slot2], [pad1.pad, pad2.pad]);
+  const fighters = [baseFighter(), baseFighter(), baseFighter()];
+
+  // Player 2 is hit by a bot: only pad 2 vibrates.
+  bridge.consume(
+    [{ type: 'hit', fighterIndex: 1, strength: 0.6, strong: false, medium: true, damage: 12, dirX: 1, dirY: 0, attackerIndex: 2 }],
+    fighters,
+  );
+  assert.equal(pad1.calls.length, 0);
+  assert.equal(pad2.calls.length, 1);
+
+  // Player 1 is hit: only pad 1 vibrates.
+  pad2.calls.length = 0;
+  bridge.consume(
+    [{ type: 'hit', fighterIndex: 0, strength: 0.6, strong: false, medium: true, damage: 12, dirX: -1, dirY: 0, attackerIndex: 2 }],
+    fighters,
+  );
+  assert.equal(pad1.calls.length, 1);
+  assert.equal(pad2.calls.length, 0);
+
+  // Player 1 hits player 2: pad 1 rumbles for landed, pad 2 for taken.
+  pad1.calls.length = 0;
+  bridge.consume(
+    [{ type: 'hit', fighterIndex: 1, strength: 0.6, strong: false, medium: true, damage: 12, dirX: 1, dirY: 0, attackerIndex: 0 }],
+    fighters,
+  );
+  assert.equal(pad1.calls.length, 1);
+  assert.equal(pad2.calls.length, 1);
+
+  // Controller vibration setting off silences both.
+  pad1.calls.length = 0;
+  pad2.calls.length = 0;
+  slot1.state.enabled = false;
+  slot2.state.enabled = false;
+  bridge.consume(
+    [
+      { type: 'hit', fighterIndex: 0, strength: 0.6, strong: false, medium: true, damage: 12, dirX: -1, dirY: 0, attackerIndex: 2 },
+      { type: 'hit', fighterIndex: 1, strength: 0.6, strong: false, medium: true, damage: 12, dirX: 1, dirY: 0, attackerIndex: 2 },
+    ],
+    fighters,
+  );
+  assert.equal(pad1.calls.length, 0);
+  assert.equal(pad2.calls.length, 0);
+});
+
+test('controller rumble: no human players means no vibration (#386)', () => {
+  const pad = createFakePad();
+  const bridge = createTwoSlotBridge([], [pad.pad]);
+  bridge.consume(
+    [
+      { type: 'hit', fighterIndex: 0, strength: 0.9, strong: true, medium: false, damage: 22, dirX: 1, dirY: 0, attackerIndex: 1 },
+      { type: 'eliminated', fighterIndex: 0, worldX: 200, worldY: 0 },
+      { type: 'hit', fighterIndex: 1, strength: 0.9, strong: true, medium: false, damage: 22, dirX: 1, dirY: 0, attackerIndex: 0 },
+    ],
+    [baseFighter(), baseFighter()],
+  );
+  assert.deepEqual(pad.calls, []);
 });

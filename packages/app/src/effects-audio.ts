@@ -12,11 +12,20 @@ import { PhoneVibrationThrottle, type PhoneVibrationKind } from './phone-vibrati
 import type { EffectEvent } from './effects-events.ts';
 import { showKoPop } from './ui/ko-pop.ts';
 
+/** One local human's controller rumble source: which fighter slot they
+ *  control and how to find their active pad. */
+export interface RumbleSlotContext {
+  fighterIndex: number;
+  getInputSource: () => InputSourceKind;
+  getGamepadIndex: () => number | null;
+}
+
 export interface EffectsRumbleContext {
   isEnabled: () => boolean;
   isPhoneEnabled?: () => boolean;
-  getInputSource: () => InputSourceKind;
-  getGamepadIndex: () => number | null;
+  /** One entry per local human fighter slot; empty (e.g. the title-screen
+   *  demo, or a spectator) means nothing may vibrate. */
+  localSlots: () => readonly RumbleSlotContext[];
   getGamepads?: () => ArrayLike<RumbleGamepad | null> | null | undefined;
   phoneVibrate?: ((ms: number) => unknown) | null;
   phoneNow?: () => number;
@@ -49,14 +58,14 @@ export class EffectsAudioBridge {
     this.rumble = rumble;
   }
 
-  private triggerRumble(kind: RumbleKind, strength?: number, strong?: boolean): void {
+  private triggerRumble(kind: RumbleKind, slot: RumbleSlotContext, strength?: number, strong?: boolean): void {
     if (!this.rumble) return;
     playControllerRumble(
       kind,
       {
         enabled: this.rumble.isEnabled(),
-        inputSource: this.rumble.getInputSource(),
-        gamepadIndex: this.rumble.getGamepadIndex(),
+        inputSource: slot.getInputSource(),
+        gamepadIndex: slot.getGamepadIndex(),
         getGamepads: this.rumble.getGamepads,
       },
       strength,
@@ -64,11 +73,28 @@ export class EffectsAudioBridge {
     );
   }
 
+  private triggerHitRumble(attackerIndex: number, victimIndex: number, strength?: number, strong?: boolean): void {
+    if (!this.rumble) return;
+    for (const slot of this.rumble.localSlots()) {
+      if (slot.fighterIndex === victimIndex) this.triggerRumble('taken', slot, strength, strong);
+      else if (slot.fighterIndex === attackerIndex) this.triggerRumble('landed', slot, strength, strong);
+    }
+  }
+
+  private triggerEliminationRumble(fighterIndex: number): void {
+    if (!this.rumble) return;
+    for (const slot of this.rumble.localSlots()) {
+      if (slot.fighterIndex === fighterIndex) this.triggerRumble('knockout', slot);
+    }
+  }
+
   private triggerPhoneVibration(kind: PhoneVibrationKind): void {
     if (!this.rumble) return;
+    const slot = this.rumble.localSlots().find((s) => s.fighterIndex === this.localFighterIndex);
+    if (!slot) return;
     this.phoneVibration.trigger(kind, {
       enabled: this.rumble.isPhoneEnabled?.() ?? false,
-      inputSource: this.rumble.getInputSource(),
+      inputSource: slot.getInputSource(),
       nowMs: this.rumble.phoneNow?.(),
       vibrate: this.rumble.phoneVibrate,
     });
@@ -138,11 +164,10 @@ export class EffectsAudioBridge {
           // us (fighter index + this tick's damage), never Math.random().
           seed: ev.fighterIndex * 7919 + ev.damage * 1000,
         });
+        this.triggerHitRumble(ev.attackerIndex, ev.fighterIndex, ev.strength, ev.strong);
         if (own) {
-          this.triggerRumble('taken', ev.strength, ev.strong);
           if (ev.strong) this.triggerPhoneVibration('strongTaken');
         } else if (landed) {
-          this.triggerRumble('landed', ev.strength, ev.strong);
           this.triggerPhoneVibration('landed');
         }
       } else if (ev.type === 'block') {
@@ -157,8 +182,8 @@ export class EffectsAudioBridge {
         const own = this.isOwn(ev.fighterIndex);
         eliminationEffects.push({ worldX: ev.worldX, worldY: ev.worldY });
         this.audio.playElimination(own);
+        this.triggerEliminationRumble(ev.fighterIndex);
         if (own) {
-          this.triggerRumble('knockout');
           this.triggerPhoneVibration('knockout');
         }
       } else if (ev.type === 'knockout') {
