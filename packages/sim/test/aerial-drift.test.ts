@@ -1,8 +1,8 @@
 // Aerial attacks used to zero horizontal velocity for their whole duration:
 // holding forward through the placeholder's aerial moved the fighter 0 units
 // in 33 ticks (a free fall drifts ~148). Genre convention (and this sim's own
-// AIRBORNE handling) is full air control, so aerials now drift with the stick;
-// grounded attacks still root the fighter.
+// AIRBORNE handling) is full air control, so aerials now drift with the stick.
+// Grounded attacks slide to a slow walk instead (ground-attack-slide.test.ts).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.ts';
@@ -35,15 +35,5 @@ describe('Sim: attacks and horizontal movement', () => {
     const f = sim.getFighter(0);
     assert.equal(f.state, FighterStateId.ATTACK, 'still mid-aerial');
     assert.ok(f.posX > startX, 'holding forward moves the fighter during the aerial');
-  });
-
-  it('a grounded attack still roots the fighter', () => {
-    const sim = new Sim(1, 2, CHARACTERS);
-    settle(sim);
-    step(sim, makeInputFrame(BUTTON_ATTACK, fx.ONE));
-    const startX = sim.getFighter(0).posX;
-    for (let i = 0; i < 4; i++) step(sim, RIGHT);
-    assert.equal(sim.getFighter(0).state, FighterStateId.ATTACK);
-    assert.equal(sim.getFighter(0).posX, startX);
   });
 });
