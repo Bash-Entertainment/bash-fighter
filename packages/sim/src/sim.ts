@@ -414,6 +414,10 @@ export class Sim {
   private readonly hitMoveId: Int32Array;
   private readonly hitMoveFrame: Int32Array;
   private readonly hitShielding: Uint8Array;
+  // Item slot each fighter swung this tick, or -1 (#390). Item use is
+  // deferred until every fighter has stepped so two same-tick swings both
+  // land instead of the lower slot's hit cancelling the higher slot's.
+  private readonly pendingItemUse: Int32Array;
   private readonly itemsData: Int32Array;
   private readonly hazardsData: Int32Array;
   private readonly itemSet: ItemSet;
@@ -445,6 +449,7 @@ export class Sim {
     this.hitMoveId = new Int32Array(numFighters);
     this.hitMoveFrame = new Int32Array(numFighters);
     this.hitShielding = new Uint8Array(numFighters);
+    this.pendingItemUse = new Int32Array(numFighters).fill(-1);
     this.grid = new SpatialGrid(numFighters);
     this.rng = seedRng(seed);
     this.characters =
@@ -1043,6 +1048,16 @@ export class Sim {
     for (let i = 0; i < this.numFighters; i++) {
       this.stepFighter(i, inputs[i] as InputFrame);
     }
+    // Apply item swings after every fighter has stepped (#390): a lower
+    // slot's bat hit must not put a higher slot into HITSTUN before its own
+    // swing is recorded, so both same-tick swings land.
+    for (let i = 0; i < this.numFighters; i++) {
+      const slot = this.pendingItemUse[i] as number;
+      if (slot >= 0) {
+        this.pendingItemUse[i] = -1;
+        this.useHeldItem(i, slot);
+      }
+    }
     // Hit resolution runs after movement, in fixed ascending fighter-index
     // order for attackers, and the broad-phase grid's candidate order is
     // itself index-ordered (see broadphase.ts) — never Map/Set iteration,
@@ -1396,7 +1411,7 @@ export class Sim {
     if (heldItemSlot >= 0) {
       // Holding an item takes over the attack button entirely; the
       // character's own moves don't fire until the item is used/gone.
-      this.useHeldItem(index, heldItemSlot);
+      this.pendingItemUse[index] = heldItemSlot;
       d[base + FighterField.ATTACK_BUFFER] = 0;
       this.writeBack(base, { posX, posY, velX, velY, grounded, facing, moveId, moveFrame, hitstun, shieldStun });
       return;
@@ -1863,7 +1878,8 @@ export class Sim {
 
   /** Attack button pressed while holding an item: resolve its use-effect
    * per item kind (see items/types.ts for why each kind behaves as it
-   * does). Called from stepFighter instead of starting a character move. */
+   * does). Called from advance() after every fighter has stepped, for the
+   * swings noted during stepFighter (#390). */
   private useHeldItem(fighterIndex: number, slot: number): void {
     const base = slot * ItemField.FIELD_COUNT;
     const typeId = this.itemsData[base + ItemField.TYPE] as number;
