@@ -75,7 +75,7 @@ test('modeDisplayName: never leaks an internal identifier, always plain language
   const stocks = modeDisplayName('stocks', undefined, STOCKS_STARTING_STOCKS);
   assert.ok(!royale.includes('battleRoyale'));
   assert.ok(!timed.includes('timedKO'));
-  assert.ok(!stocks.includes('stocks') || stocks === 'Stocks — 2 lives each, last fighter standing wins');
+  assert.ok(!stocks.includes('stocks') || stocks === 'Stocks: 2 lives each, last fighter standing wins');
   assert.match(royale, /Battle Royale/);
   assert.match(royale, /last fighter standing/i);
   assert.match(timed, /Timed Brawl/);
@@ -116,5 +116,5 @@ test('RoomManager: match creation (not connection) decides the mode, following t
 });
 
 test('a one-minute Timed Brawl reads "1 minute", not "1 minutes"', () => {
-  assert.equal(modeDisplayName('timedKO', 3600), 'Timed Brawl — most knockouts in 1 minute wins');
+  assert.equal(modeDisplayName('timedKO', 3600), 'Timed Brawl: most knockouts in 1 minute wins');
 });
