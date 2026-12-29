@@ -1280,7 +1280,7 @@ export class Renderer {
         groundY: findHazardSurfaceY(stageForDraw, h.x, h.y),
         warningReferenceY: mainGroundY(stageForDraw),
         halfWidth: h.halfWidth,
-      });
+      }, dtMs);
     }
 
     const items = frame.items ?? [];

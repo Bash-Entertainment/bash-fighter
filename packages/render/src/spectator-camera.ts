@@ -36,9 +36,10 @@ export function computeOverviewCamera(
   minScale: number,
   maxScale: number,
   paddingWorld: number,
+  dtMs: number,
 ): CameraView {
   const cfg: CameraConfig = { viewWidth, viewHeight, minScale, maxScale, paddingWorld, arena };
-  return computeCamera(positions, cfg);
+  return computeCamera(positions, cfg, dtMs);
 }
 
 /** Exponentially smooths a CameraView toward a moving target. Call once

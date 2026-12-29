@@ -88,3 +88,16 @@ test('bogus samples (<=0ms or >2000ms) are ignored, not counted', () => {
   assert.equal(gov.resolution, 2);
   assert.equal(gov.downgrades, 0);
 });
+
+test('each upgrade needs its own window of fast frames', () => {
+  const gov = new AdaptiveResolutionGovernor(2);
+  feed(gov, 60, 120);
+  feed(gov, 60, 300);
+  assert.equal(gov.resolution, 1);
+  while (gov.resolution === 1) gov.sample(10);
+  // The frames that justified 1.5 say nothing about how fast 1.5 runs.
+  feed(gov, 10, 239);
+  assert.equal(gov.resolution, 1.5);
+  feed(gov, 10, 1);
+  assert.equal(gov.resolution, 2);
+});

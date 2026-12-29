@@ -9,6 +9,7 @@ import {
   computeOverviewCamera,
   SmoothedCamera,
 } from '../../../render/src/spectator-camera.ts';
+import { resetCameraSmoothing } from '../../../render/src/camera.ts';
 import type { ArenaBounds, CameraView } from '../../../render/src/camera.ts';
 import type { MatchAdapter } from './types.ts';
 
@@ -74,6 +75,9 @@ export class SpectatorController {
 
   toggleOverview(): void {
     this.mode = this.mode === 'overview' ? 'follow' : 'overview';
+    // The overview's own easing stood still while following: start it from
+    // where the fight is now, not from where it was last watched.
+    if (this.mode === 'overview') resetCameraSmoothing();
     if (this.mode === 'follow' && this.followIndex === null) {
       this.followIndex = this.pickInitialTarget();
     }
@@ -126,6 +130,7 @@ export class SpectatorController {
         OVERVIEW_MIN_SCALE,
         OVERVIEW_MAX_SCALE,
         OVERVIEW_PADDING,
+        input.dtSeconds * 1000,
       );
     }
     return this.camera.update(target, input.dtSeconds);
