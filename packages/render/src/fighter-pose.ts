@@ -394,6 +394,7 @@ function aerialPose(
     limbAngle: endAngle * recover,
     limbExtend: endExtend * recover,
     limbVerticalScale: 1,
-    aerial: { dir, reach: reachWorld, hold: recover },
+    // Let go late, so the limb never grows past the hit while it recovers.
+    aerial: { dir, reach: reachWorld, hold: Math.min(1, recover * 2) },
   };
 }

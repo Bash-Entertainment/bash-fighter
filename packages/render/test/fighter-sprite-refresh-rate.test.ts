@@ -25,7 +25,8 @@ function idlePoseAtRefreshRate(fps: number): { scaleY: number; bob: number } {
   for (let frame = 0; frame < fps; frame++) {
     sprite.draw(IDLE_STATE, 1000 / fps);
   }
-  const figure = sprite.root.children[0] as Container;
+  // children[0] is the ground ring behind the figure.
+  const figure = sprite.root.children[1] as Container;
   return { scaleY: figure.scale.y, bob: figure.position.y };
 }
 

@@ -2,9 +2,11 @@
 // fin -- reads as coiled/airborne rather than any grounded stance used
 // elsewhere. Additive, new file, same signature as the other
 // fighter-shape-* files.
-import { Graphics } from 'pixi.js';
-import { PALETTE } from './palette.ts';
+import type { Graphics } from 'pixi.js';
+import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
 import { aerialTip, limbBasis, limbQuad, type Pose } from './fighter-pose.ts';
+import { PALETTE } from './palette.ts';
+import { tonesOf } from './fighter-shading.ts';
 
 // Shorter than every other character (matches its 13x24 hurtbox, the
 // shortest in the cast) and, unlike Voltling's narrow pointed diamond,
@@ -13,34 +15,48 @@ import { aerialTip, limbBasis, limbQuad, type Pose } from './fighter-pose.ts';
 // once colour and internal detail are stripped away. Still much smaller
 // overall than Ballast's big circle or Scrapper's wide trapezoid.
 const HALF_W = 8;
-const HEIGHT = 13;
+const HEIGHT = 15;
 
-export function drawZephyrSilhouette(g: Graphics, tint: number, facing: 1 | -1, pose: Pose): void {
-  // Body: a rounded teardrop leaning back -- narrower at the top,
-  // rounded at the bottom, distinct from Voltling's symmetric diamond
-  // and every other shape's straight sides.
+// Eager: big eyes set right at the front, mostly pupil.
+const EYES: EyeStyle = { rx: 2.4, ry: 3.1, gap: 2.4, pupil: 1.6 };
+
+export function drawZephyrSilhouette(
+  g: Graphics,
+  tint: number,
+  facing: 1 | -1,
+  pose: Pose,
+  expression: Expression = 'normal',
+): void {
+  const tones = tonesOf(tint);
+  // Body: a rounded teardrop leaning into the direction of travel,
+  // distinct from Voltling's bolt and every other shape's straight sides.
   const topY = -HEIGHT;
-  const botY = 0;
-  g.poly([0, topY, HALF_W * 0.85, topY + HEIGHT * 0.35, HALF_W, botY, -HALF_W * 0.4, botY - 1, -HALF_W * 0.55, topY + HEIGHT * 0.4]);
+  const outline = [
+    -facing * HALF_W * 0.1, topY,
+    facing * HALF_W * 0.6, topY + HEIGHT * 0.1,
+    facing * HALF_W, topY + HEIGHT * 0.4,
+    facing * HALF_W, 0,
+    -facing * HALF_W * 0.45, -0.5,
+    -facing * HALF_W * 0.65, topY + HEIGHT * 0.45,
+  ];
+  g.poly(outline);
   g.fill({ color: tint });
-  g.stroke({ color: PALETTE.fighterOutline, width: 2 });
+  // The lower edge and whichever side is on the right face away from the light.
+  const rightX = facing === 1 ? HALF_W : HALF_W * 0.6;
+  g.poly([rightX, topY + HEIGHT * 0.5, rightX, 0, -rightX * 0.6, -1, rightX * 0.45, -3.4]);
+  g.fill({ color: tones.shade });
+  g.poly(outline);
+  g.stroke({ color: PALETTE.fighterOutline, width: 1.8 });
 
-  // Small bright core near the top -- distinguishing head marker, kept
-  // small to preserve the compact silhouette.
-  g.circle(HALF_W * 0.15, topY + 3, 3);
-  g.fill({ color: PALETTE.hud, alpha: 0.85 });
-  g.stroke({ color: PALETTE.fighterOutline, width: 1.2 });
-
-  // Swept tail fin trailing opposite the facing direction -- a curved
-  // fin instead of a limb, reinforcing "always mid-motion" rather than
-  // "about to punch". It flicks with limbAngle the same way other
+  // Swept tail fin trailing opposite the facing direction, reinforcing
+  // "always mid-motion". It flicks with limbAngle the same way other
   // characters' limbs swing, just on the trailing side.
   const trail = -facing;
   const len = HALF_W * (1.6 + pose.limbExtend * 1.1);
   const tailVy = pose.limbVerticalScale ?? 0.4;
   const swing = Math.sin(pose.limbAngle) * len * tailVy;
   const rootX = trail * HALF_W * 0.5;
-  const rootY = botY - HEIGHT * 0.15;
+  const rootY = -HEIGHT * 0.15;
   const [tipX, tipY] = aerialTip(
     pose,
     rootX,
@@ -54,7 +70,7 @@ export function drawZephyrSilhouette(g: Graphics, tint: number, facing: 1 | -1, 
   g.lineTo(tipX + tpx * 1.5, tipY + tpy * 1.5);
   g.quadraticCurveTo(rootX + (tipX - rootX) * 0.3 + tpx * 3, rootY + (tipY - rootY) * 0.3 + tpy * 3, rootX + tpx * 1.5, rootY + tpy * 1.5);
   g.closePath();
-  g.fill({ color: tint, alpha: 0.9 });
+  g.fill({ color: tones.shade });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
 
   // Forward limb: a short quick jab-ready arm on the facing side so
@@ -71,6 +87,8 @@ export function drawZephyrSilhouette(g: Graphics, tint: number, facing: 1 | -1, 
     fRootY + Math.sin(pose.limbAngle) * flen * vy,
   );
   g.poly(limbQuad(fx2, fRootY, ftipX, ftipY, 2));
-  g.fill({ color: tint });
+  g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
+
+  drawEyes(g, facing * 1, topY + HEIGHT * 0.44, facing, expression, EYES, tones.base);
 }
