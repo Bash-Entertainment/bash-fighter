@@ -28,7 +28,7 @@ import { tickMetricsSnapshot } from './tick-metrics.ts';
 import { modeDisplayName } from './mode-rotation.ts';
 import { SNAPSHOT_EVERY_N_TICKS, type Match, type MatchSummary } from './match.ts';
 import { createFeedbackHandler } from './feedback.ts';
-import { createShareClickHandler, createTitleBeaconHandler } from './beacon-handlers.ts';
+import { createShareClickHandler, createEndScreenBeaconHandler, createTitleBeaconHandler } from './beacon-handlers.ts';
 import { allowPortalOrigin } from './portal-cors.ts';
 import type { ClientConn, PendingSessionEnd } from './client-conn.ts';
 import type { HandlerDeps } from './handlers/deps.ts';
@@ -329,6 +329,7 @@ const statsRecorder = createStatsRecorder({ asyncWrites: true });
 const feedbackHandler = createFeedbackHandler();
 const handleShareClick = createShareClickHandler(statsRecorder);
 const handleTitleBeacon = createTitleBeaconHandler(statsRecorder);
+const handleEndScreenBeacon = createEndScreenBeaconHandler(statsRecorder);
 
 const server = http.createServer((req, res) => {
   if (req.url === '/api/feedback') {
@@ -344,6 +345,11 @@ const server = http.createServer((req, res) => {
   if (req.url === '/api/title') {
     allowPortalOrigin(req, res);
     handleTitleBeacon(req, res);
+    return;
+  }
+  if (req.url === '/api/end-screen') {
+    allowPortalOrigin(req, res);
+    handleEndScreenBeacon(req, res);
     return;
   }
   // Activity numbers (how many matches, how many players) are deliberately
