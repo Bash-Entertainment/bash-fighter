@@ -231,6 +231,7 @@ if (minFighterPx !== null) setDevMinFighterPx(minFighterPx);
 const endScreens = createEndScreens(appRoot, session, { feedbackPanel, netStatus }, {
   online: (autoContinued) => void online.begin(true, undefined, false, autoContinued),
   local: () => void local.begin(),
+  selectFighter: (characterId) => startScreen.selectCharacter(characterId),
 });
 
 const matchContext = {

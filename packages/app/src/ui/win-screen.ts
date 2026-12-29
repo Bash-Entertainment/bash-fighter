@@ -4,6 +4,7 @@
 // should not feel like they are looking at two different games.
 import { PALETTE } from '@bash-fighter/render';
 import { AutoContinue } from './auto-continue.ts';
+import { OtherFighterButton } from './other-fighter-button.ts';
 import { MatchRatingRow } from './match-rating-row.ts';
 
 const PLAYER_HEX = PALETTE.playerColors.map((c) => `#${c.toString(16).padStart(6, '0')}`);
@@ -17,6 +18,7 @@ export class WinScreen {
   autoContinueEnabled = false;
   private readonly autoContinue!: AutoContinue;
   private readonly rating: MatchRatingRow;
+  readonly otherFighter: OtherFighterButton;
   private readonly onRematch: (autoContinued?: boolean) => void;
   private lastResult: 'won' | 'eliminated' | 'no_survivor' = 'no_survivor';
 
@@ -34,7 +36,9 @@ export class WinScreen {
         <div class="subtitle" id="win-subtitle">Match over.</div>
       </div>
       <div class="trail-line" role="status"></div>
-      <button class="btn btn-primary" id="rematch-btn">Play again</button>
+      <div class="end-screen-actions">
+        <button class="btn btn-primary" id="rematch-btn">Play again</button>
+      </div>
       <div class="match-rating-slot"></div>
       <div class="feedback-end-screen-block">
         <div class="feedback-end-screen-copy">Got a minute? Tell us what felt off.</div>
@@ -50,6 +54,7 @@ export class WinScreen {
       onRematch();
     });
     this.autoContinue = new AutoContinue(this.root, rematchBtn);
+    this.otherFighter = new OtherFighterButton(rematchBtn, () => this.autoContinue.cancel());
     this.rating = new MatchRatingRow(this.root.querySelector('.match-rating-slot') as HTMLElement);
     this.onRematch = onRematch;
     (this.root.querySelector('#win-feedback-btn') as HTMLButtonElement).addEventListener('click', () =>
@@ -101,6 +106,7 @@ export class WinScreen {
 
   hide(): void {
     this.autoContinue.cancel();
+    this.otherFighter.offer(null);
     this.root.classList.add('hidden');
     document.body.classList.remove('end-screen-open');
   }

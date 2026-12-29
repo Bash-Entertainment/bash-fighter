@@ -1,6 +1,7 @@
 import { NetMatch, type ConnectionState, type NetMatchEvents } from '../net-match.ts';
 import { getMatchesPlayed } from '../matches-played.ts';
 import { safeLocalStorage } from '../personal-best.ts';
+import { readPlayedFighters, recordPlayedFighter, suggestFighter } from '../fighter-suggestion.ts';
 import { activeTrail, finishMatch, readFinished, trailHintDue } from '../trail-unlocks.ts';
 import { isTimedBrawl, ticksRemaining } from '../timed-brawl.ts';
 import { buildShareLink } from '../join-link.ts';
@@ -407,6 +408,10 @@ export class OnlineMatchFlow {
     // after a match where the player actually pressed something.
     const playerWasActive = (netMatch?.localInputTicks() ?? 1) > 0;
     endScreens.visit.shown(playerWasActive, this.ctx.isTouchActive(), isQaSession(location.search));
+    const offered = suggestFighter(
+      netMatch?.localCharacterId() ?? this.ctx.titleScreen.startScreen.selectedCharacterId,
+      readPlayedFighters(safeLocalStorage()),
+    );
     if (isTimedBrawl(settings) && leaderboard) {
       // Timed Brawl never eliminates (fighters respawn -- see
       // eliminatedThisOnlineMatch above, which this mode never sets),
@@ -420,15 +425,19 @@ export class OnlineMatchFlow {
         deathCount: s.deathCount,
       }));
       endScreens.timedBrawlEndScreen.autoContinueEnabled = playerWasActive;
+      endScreens.timedBrawlEndScreen.otherFighter.offer(offered);
       endScreens.timedBrawlEndScreen.show(winnerIndex, leaderboard, scores, netMatch?.localSlot(), nameFor, trailLine);
     } else {
       endScreens.winScreen.autoContinueEnabled = playerWasActive;
+      endScreens.winScreen.otherFighter.offer(offered);
       endScreens.winScreen.show(winnerIndex, netMatch?.localSlot(), nameFor, trailLine);
     }
   }
 
   private onMatchBegan(slot: number, name: string, joinedLate: boolean): void {
     this.ctx.session.liveMatchBeganAtMs = performance.now();
+    const fighter = this.ctx.session.netMatch?.localCharacterId();
+    if (fighter) recordPlayedFighter(safeLocalStorage(), fighter);
     // Names the fighter that belongs to this player for the opening
     // couple of seconds. See ui/match-intro.ts for why.
     const winCondition = this.ctx.session.netMatch?.getMatchSettings()?.winCondition;
