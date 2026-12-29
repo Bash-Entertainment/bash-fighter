@@ -29,6 +29,7 @@ import {
 // since this settings panel is the only file this task touches that
 // wires the setting through.
 import { setCameraReducedMotion } from '@bash-fighter/render/src/camera.ts';
+import { DialogFocusController } from './dialog-focus.ts';
 
 // Browser KeyboardEvent.code values are things like "KeyW", "ArrowLeft",
 // "Space", "ShiftLeft". Most are already readable; a few common ones get
@@ -113,6 +114,7 @@ export class SettingsPanel {
   private phoneVibration: boolean;
   private volume: number;
   private readonly host: SettingsPanelHost;
+  private readonly dialogFocus: DialogFocusController;
   private readonly isTouchDevice: () => boolean;
   private readonly reducedMotionCheckbox: HTMLInputElement;
   private readonly controllerVibrationCheckbox: HTMLInputElement;
@@ -189,8 +191,13 @@ export class SettingsPanel {
     `;
     this.listEl = this.root.querySelector('.settings-list') as HTMLDivElement;
     this.noticeEl = this.root.querySelector('.settings-unbound-notice') as HTMLDivElement;
-    (this.root.querySelector('.move-reference-close') as HTMLButtonElement).addEventListener('click', () =>
-      this.hide(),
+    const closeBtn = this.root.querySelector('.move-reference-close') as HTMLButtonElement;
+    closeBtn.addEventListener('click', () => this.hide());
+    this.dialogFocus = new DialogFocusController(
+      this.root,
+      this.root.querySelector('.move-reference-title') as HTMLDivElement,
+      closeBtn,
+      'settings-panel-title',
     );
     this.root.addEventListener('click', (e) => {
       if (e.target === this.root) this.hide();
@@ -249,10 +256,12 @@ export class SettingsPanel {
     this.render();
     this.root.classList.remove('hidden');
     window.addEventListener('keydown', this.dismissHandler);
+    this.dialogFocus.onOpen();
   }
 
   hide(): void {
     this.cancelCapture();
+    this.dialogFocus.onClose();
     this.root.classList.add('hidden');
     window.removeEventListener('keydown', this.dismissHandler);
   }
@@ -360,6 +369,11 @@ export class SettingsPanel {
     } else {
       this.noticeEl.classList.add('hidden');
     }
+    // Rebuilding the rows drops keyboard focus to the page, so put it back on
+    // the same key button afterwards.
+    const focusedKey = Array.from(this.listEl.querySelectorAll('button')).indexOf(
+      document.activeElement as HTMLButtonElement,
+    );
     this.listEl.innerHTML = '';
     ([0, 1] as const).forEach((slot) => {
       const group = document.createElement('div');
@@ -388,5 +402,6 @@ export class SettingsPanel {
       }
       this.listEl.appendChild(group);
     });
+    if (focusedKey >= 0) this.listEl.querySelectorAll('button')[focusedKey]?.focus();
   }
 }
