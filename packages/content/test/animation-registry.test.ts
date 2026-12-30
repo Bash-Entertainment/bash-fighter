@@ -16,7 +16,8 @@ test('every roster character has animation params registered under its display n
   for (const entry of ALL_CHARACTERS) {
     assert.ok(
       entry.character.name in ANIMATION_BY_CHARACTER_NAME,
-      `${entry.id} ("${entry.character.name}") has no animation registered under its display name -- ` +
+      `${entry.id} ("${entry.character.name}") has no animation registered in ` +
+        'packages/content/src/animation-registry.ts (`ANIMATION_BY_CHARACTER_NAME`) -- ' +
         'it would silently fall back to the placeholder animation',
     );
   }
