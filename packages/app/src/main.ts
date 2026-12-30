@@ -25,7 +25,7 @@ import { WaitingScreen } from './ui/waiting-screen.ts';
 import type { Match } from './match.ts';
 import { isTouchCapable, prefersTouchUi } from '@bash-fighter/input';
 import { setDevMinFighterPx, setLocalReadoutBottomInset } from '@bash-fighter/render';
-import { AudioManager } from '@bash-fighter/audio';
+import { AudioManager, defaultAssetBase } from '@bash-fighter/audio';
 import { MatchSession } from './flow/match-session.ts';
 import { unlockAudioOnFirstGesture } from './flow/lobby-music.ts';
 import { mountTopRightControls, InMatchButtons } from './flow/top-right-controls.ts';
@@ -70,7 +70,7 @@ const session = new MatchSession();
 // One AudioManager for the whole app -- both local Match and NetMatch
 // play through it, so the mute control and voice cap are global rather
 // than per-match.
-const audio = new AudioManager();
+const audio = new AudioManager(defaultAssetBase(import.meta.env.BASE_URL));
 unlockAudioOnFirstGesture(audio);
 
 const topRightControls = mountTopRightControls(appRoot, audio);
