@@ -25,7 +25,7 @@ test('local match result names Player 1 or Player 2 cleanly without online wordi
 test('online win screen text is unchanged', () => {
   const won = winResultText(0, 0, slotLabel);
   assert.equal(won.headline, 'You win');
-  assert.equal(won.subtitle, 'Last one standing out of twenty.');
+  assert.equal(won.subtitle, 'Last one standing.');
 
   const otherWon = winResultText(1, 0, slotLabel);
   assert.equal(otherWon.headline, '#2 won');
