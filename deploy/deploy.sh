@@ -51,7 +51,7 @@ cleanup() { rm -rf "$WORKDIR"; }
 trap cleanup EXIT
 
 echo "==> Fetching $REPO_URL @ $REF into $WORKDIR"
-git clone --quiet --depth 50 "$REPO_URL" "$WORKDIR/repo"
+git clone --quiet "$REPO_URL" "$WORKDIR/repo"
 git -C "$WORKDIR/repo" checkout --quiet "$REF"
 SHA="$(git -C "$WORKDIR/repo" rev-parse --short HEAD)"
 RELEASE_DIR="$RELEASES/${TS}-${SHA}"
@@ -108,8 +108,14 @@ echo "==> Restarting $SERVICE"
 if command -v systemctl >/dev/null 2>&1; then
   sudo_prefix=""
   [ "$(id -u)" -ne 0 ] && sudo_prefix="sudo"
-  $sudo_prefix systemctl restart "$SERVICE" || echo "WARNING: restart failed -- check 'journalctl -u $SERVICE'" >&2
+  $sudo_prefix systemctl restart "$SERVICE" || true
+  # A server that crashes on startup is briefly "active", so look again after a moment.
+  sleep 3
   $sudo_prefix systemctl --no-pager status "$SERVICE" || true
+  if ! $sudo_prefix systemctl is-active --quiet "$SERVICE"; then
+    echo "ERROR: $SERVICE is not running on release $RELEASE_DIR -- check 'journalctl -u $SERVICE'. Old releases are kept for a rollback." >&2
+    exit 1
+  fi
 fi
 
 echo "==> Pruning old releases (keeping last 5)"
