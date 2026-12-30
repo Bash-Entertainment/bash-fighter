@@ -1,4 +1,4 @@
-import { NetMatch, type ConnectionState, type NetMatchEvents } from '../net-match.ts';
+import { clearStoredResumeToken, NetMatch, type ConnectionState, type NetMatchEvents } from '../net-match.ts';
 import { getMatchesPlayed } from '../matches-played.ts';
 import { safeLocalStorage } from '../personal-best.ts';
 import { activeTrail, finishMatch, readFinished, trailHintDue } from '../trail-unlocks.ts';
@@ -74,6 +74,20 @@ export interface OnlineMatchContext extends MatchContext {
 
 /** An online match against the match server: lobby, live play, our own
  * elimination, spectating and the match end, for one NetMatch at a time. */
+/** Overlay copy shown when an online connection fails or drops permanently. */
+export function connectionFailureOverlay(state: 'error' | 'disconnected'): { title: string; message: string } {
+  if (state === 'error') {
+    return {
+      title: 'Could not reach the match server',
+      message: 'Check your connection and try again.',
+    };
+  }
+  return {
+    title: 'Disconnected from the match',
+    message: 'The connection dropped and could not be resumed automatically. Your last match is over, but you can jump straight back into a new one.',
+  };
+}
+
 export class OnlineMatchFlow {
   // Shareable lobby links (see wiki "Shareable lobby links"). requestedJoinCode
   // is what THIS client asked to join/host with on the next hello;
@@ -268,9 +282,10 @@ export class OnlineMatchFlow {
         actions: [{ label: 'Reload', onClick: () => location.reload() }],
       });
     } else if (state === 'disconnected' || state === 'error') {
+      const copy = connectionFailureOverlay(state);
       matchOverlay.show({
-        title: state === 'error' ? 'Could not reach the match server' : 'Disconnected from the match',
-        message: 'The connection dropped and could not be resumed automatically. Your last match is over, but you can jump straight back into a new one.',
+        title: copy.title,
+        message: copy.message,
         tone: 'danger',
         actions: [{ label: 'Retry', onClick: () => void this.begin(false, this.requestedJoinCode, this.requestedSpectate) }],
       });
@@ -279,7 +294,16 @@ export class OnlineMatchFlow {
         title: 'Connection dropped, reconnecting…',
         message: 'Trying to get you back into your match. This usually takes a few seconds.',
         tone: 'danger',
-        actions: [{ label: 'Give up and start a new match', onClick: () => void this.begin(), kind: 'plain' }],
+        actions: [
+          {
+            label: 'Give up and start a new match',
+            onClick: () => {
+              clearStoredResumeToken();
+              void this.begin(false, this.requestedJoinCode);
+            },
+            kind: 'plain',
+          },
+        ],
       });
     } else {
       matchOverlay.hide();

@@ -34,3 +34,12 @@ test('an eliminated fighter gives the camera nothing to follow', () => {
   follow.target({ x: 1, y: 2, eliminated: false, state: FighterStateId.IDLE });
   assert.equal(follow.target({ x: 0, y: 0, eliminated: true, state: FighterStateId.DEAD }), null);
 });
+
+test('after a fall the camera waits for the respawn at floor level, not in the pit', () => {
+  const stage = { minY: 0 };
+  const follow = new LocalFollow();
+  const falling = { x: 420, y: -350, eliminated: false, state: FighterStateId.HITSTUN };
+  assert.deepEqual(follow.target(falling, stage), { x: 420, y: -350 });
+  const waiting = { x: 0, y: -99999, eliminated: false, state: FighterStateId.RESPAWN };
+  assert.deepEqual(follow.target(waiting, stage), { x: 420, y: 0 });
+});

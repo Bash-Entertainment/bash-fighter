@@ -13,7 +13,8 @@
 // without a DOM.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { winnerAnnouncementLine, messageAfterMatchEnd, SPECTATE_OFFER } from '../src/ui/match-overlay.ts';
+import { MatchOverlay, winnerAnnouncementLine, messageAfterMatchEnd, SPECTATE_OFFER } from '../src/ui/match-overlay.ts';
+import { FakeElement, installFakeDom } from './helpers/fake-panel-dom.ts';
 
 test('winnerAnnouncementLine names the winning slot for a watching spectator', () => {
   // Eliminated 6th, watched slot 16 win: this is the exact case from the
@@ -67,4 +68,66 @@ test('a match that has ended stops offering to keep watching it', () => {
   // harmless on messages that never carried the offer.
   assert.equal(messageAfterMatchEnd('You can jump straight into a new match.'), 'You can jump straight into a new match.');
   assert.equal(messageAfterMatchEnd('This match ended before it finished.'), 'This match ended before it finished.');
+});
+
+test('MatchOverlay clears winnerAnnounced on show() so the same winning slot announces again in a later match (#409)', () => {
+  const dom = installFakeDom();
+  try {
+    const parent = new FakeElement('div');
+    const overlay = new MatchOverlay(parent as unknown as HTMLElement);
+
+    overlay.show({
+      kicker: 'ELIMINATED',
+      title: 'Match 1 out',
+      message: `Finished 5th${SPECTATE_OFFER}.`,
+      actions: [
+        { label: 'Play again', onClick: () => {} },
+        { label: 'Keep spectating', onClick: () => {}, kind: 'plain' },
+      ],
+    });
+    overlay.announceWinner(7, 2);
+    assert.equal(overlay.isVisible, true);
+    assert.match(overlay.root.querySelector('.match-overlay-message')!.textContent, /#8 won\./);
+
+    // Second watched match ends with the exact same winning slot (7).
+    overlay.show({
+      kicker: 'ELIMINATED',
+      title: 'Match 2 out',
+      message: `Finished 4th${SPECTATE_OFFER}.`,
+      actions: [
+        { label: 'Play again', onClick: () => {} },
+        { label: 'Keep spectating', onClick: () => {}, kind: 'plain' },
+      ],
+    });
+    overlay.hide();
+    overlay.announceWinner(7, 2);
+
+    assert.equal(overlay.isVisible, true, 'overlay should become visible again for the second match winner');
+    assert.match(overlay.root.querySelector('.match-overlay-message')!.textContent, /#8 won\./);
+    const buttons = Array.from(overlay.root.querySelector('.match-overlay-actions')!.querySelectorAll('button'));
+    assert.deepEqual(buttons.map((b) => b.textContent), ['Play again']);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('MatchOverlay.announceWinner only appends the winner line once per match (#409)', () => {
+  const dom = installFakeDom();
+  try {
+    const parent = new FakeElement('div');
+    const overlay = new MatchOverlay(parent as unknown as HTMLElement);
+    overlay.show({
+      title: 'Eliminated',
+      message: 'Out at 3rd.',
+      actions: [{ label: 'Play again', onClick: () => {} }],
+    });
+
+    overlay.announceWinner(7, 2);
+    overlay.announceWinner(7, 2);
+    const text = overlay.root.querySelector('.match-overlay-message')!.textContent;
+    const matches = text.match(/#8 won\./g) ?? [];
+    assert.equal(matches.length, 1);
+  } finally {
+    dom.restore();
+  }
 });

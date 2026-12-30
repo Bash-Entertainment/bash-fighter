@@ -132,6 +132,8 @@ export interface Seat {
    *  (added for the actually-playing session-duration metric, 2026-09-15,
    *  see wiki 'Private Stats and QA Traffic Tagging 2026-09-14'). */
   eliminatedAtTick: number | null;
+  /** Final match placement recorded when this seat was eliminated, or null while alive. */
+  eliminatedPlacement: number | null;
   /** Self-declared QA hint from this seat's `hello.profile.qa` (see
    *  packages/net/src/protocol.ts and docs/MEASUREMENT.md). False for a
    *  bot seat and for any human seat whose client didn't opt in --
@@ -230,12 +232,14 @@ export interface MatchEvents {
   //          Screen Missing Entirely').
 }
 
-/** Deterministic seed derived from the match id so every client can be
- *  told the same 32-bit seed without trusting Math.random on the wire. */
-export function seedFromMatchId(matchId: string): number {
+/** Seed for a match's sim, stage and bots. Match ids restart at m1 with the
+ *  server, so `salt` must differ per server run or every restart replays the
+ *  same matches. */
+export function seedFromMatchId(matchId: string, salt = ''): number {
+  const text = salt ? `${matchId}:${salt}` : matchId;
   let h = 0x811c9dc5;
-  for (let i = 0; i < matchId.length; i++) {
-    h ^= matchId.charCodeAt(i);
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
   return h >>> 0;
@@ -254,7 +258,7 @@ export class Match {
   endCause: 'resolved' | 'abandoned_by_humans' | 'max_duration' | null = null;
   seats: Seat[] = [];
   sim: Sim | null = null;
-  seed = 0;
+  readonly seed: number;
   /** Stage this match plays on, chosen once in start() from the match
    *  seed (see pickArenaId) -- server-decided, never client-chosen, and
    *  told to every client via MatchStartMessage.arenaId so a joining or
@@ -465,8 +469,9 @@ export class Match {
    *  waiting room. Private lobbies raise this to their own waiting time. */
   lobbyGraceMs = RECONNECT_GRACE_MS;
 
-  constructor(id: string, capacity: number, minimum: number, events: MatchEvents) {
+  constructor(id: string, capacity: number, minimum: number, events: MatchEvents, seedSalt = '') {
     this.id = id;
+    this.seed = seedFromMatchId(id, seedSalt);
     this.capacity = capacity;
     this.botFillSeats = capacity;
     this.minimum = minimum;
@@ -503,6 +508,7 @@ export class Match {
       connected: true,
       eliminated: false,
       eliminatedAtTick: null,
+      eliminatedPlacement: null,
       isBot,
       characterId,
       inputs: new InputQueue(),
@@ -531,12 +537,6 @@ export class Match {
   findReclaimableSeat(token: string): Seat | undefined {
     const seat = this.seats.find((s) => s.resumeToken !== null && s.resumeToken === token && !s.connected);
     if (!seat) return undefined;
-    // An eliminated seat has no fighter left to hand control back to --
-    // but only while the match is still running. Once phase is 'ended'
-    // there is nothing to reclaim control of anyway (the caller reports
-    // the outcome instead, see handleResume), so an eliminated seat's
-    // token must keep working for that.
-    if (seat.eliminated && this.phase !== 'ended') return undefined;
     // The grace-window setTimeout in markDisconnected is the seat's primary
     // expiry mechanism, but a JS timer is only guaranteed to fire no
     // earlier than its delay -- under event-loop load it can fire
@@ -561,7 +561,6 @@ export class Match {
   findSeatByAnyToken(token: string): Seat | undefined {
     const seat = this.seats.find((s) => s.resumeToken !== null && s.resumeToken === token);
     if (!seat) return undefined;
-    if (seat.eliminated && this.phase !== 'ended') return undefined;
     if (!seat.connected && seat.graceEndsAt !== null && Date.now() >= seat.graceEndsAt) {
       this.releaseSeat(seat.slot, true);
       return undefined;
@@ -593,6 +592,19 @@ export class Match {
       seat.name = dedupeName(seat.name, otherNames);
     }
     return true;
+  }
+
+  /** Consumes a disconnected eliminated seat's resume token so the player can
+   *  rejoin as a spectator and see their placement without reclaiming control. */
+  consumeEliminatedResume(slot: number): { placement: number; token: string } | null {
+    const seat = this.seats[slot];
+    if (!seat || seat.connected || !seat.eliminated || seat.resumeToken === null) return null;
+    const token = seat.resumeToken;
+    this.clearGraceTimer(slot);
+    seat.resumeToken = null;
+    seat.graceEndsAt = null;
+    const placement = seat.eliminatedPlacement ?? this.sim?.getFighter(slot).placement ?? this.seats.length;
+    return { placement, token };
   }
 
   private clearGraceTimer(slot: number): void {
@@ -695,7 +707,6 @@ export class Match {
         takenNames.push(seat.name);
       }
     }
-    this.seed = seedFromMatchId(this.id);
     // Seeded, not wall-clock-rotated: two matches created in the same
     // second must not collide, and a match must be able to replay
     // identically from its recorded seed (see pickArenaId's comment).
@@ -782,6 +793,7 @@ export class Match {
     // once the sim (and therefore the real resolved winCondition) exists.
     console.log(`[matchStart] ${JSON.stringify({
       matchId: this.id,
+      seed: this.seed,
       arenaId: this.arenaId,
       // Only present when a dev-only hello pin actually won (issue #19):
       // a log reader can tell a pinned dev/CI match from a seeded pick
@@ -925,6 +937,7 @@ export class Match {
       if (snap.eliminated) {
         seat.eliminated = true;
         seat.eliminatedAtTick = this.tick;
+        seat.eliminatedPlacement = snap.placement;
         if (this.firstEliminationTick === null) this.firstEliminationTick = this.tick;
         // Deliberately NOT calling releaseSeat/nulling the token here.
         // Elimination alone must not end reclaimability: a disconnected

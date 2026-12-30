@@ -319,7 +319,8 @@ function makeEventsFor(matchId: string) {
 
 const CAPACITY = Number(process.env.MATCH_CAPACITY ?? DEFAULT_CAPACITY);
 const MINIMUM = Number(process.env.MATCH_MINIMUM ?? DEFAULT_MINIMUM);
-const manager = new RoomManager(makeEventsFor, CAPACITY, MINIMUM);
+// Set MATCH_SEED_SALT (even to '') to get the same matches on every start.
+const manager = new RoomManager(makeEventsFor, CAPACITY, MINIMUM, process.env.MATCH_SEED_SALT ?? randomUUID());
 
 // Durable private stats aggregation (server/src/stats-store.ts) -- no
 // HTTP route reads this; it exists purely so scripts/stats-report.mjs
@@ -557,6 +558,7 @@ const handlerDeps: HandlerDeps = {
   findIncumbentConn,
   retireConn,
   seatKey,
+  emitSessionEndOnce,
 };
 
 function handleText(conn: ClientConn, text: string): void {

@@ -37,6 +37,8 @@
 // move list -- doubly so now that touch controls exist and a phone
 // player can't glance at a keyboard to know what a button does.
 import { fixed as fx, moveTotalDuration, MoveId, type CharacterData, type MoveDef } from '@bash-fighter/sim';
+import { DEFAULT_P1_BINDING, type KeyBinding } from '@bash-fighter/input';
+import { codeLabel } from './ui/settings-panel.ts';
 
 export interface MoveReferenceEntry {
   id: number;
@@ -56,13 +58,31 @@ export interface MoveReferenceEntry {
 // here rather than per character. If a character ever gets its own
 // input scheme this needs to move per-character; nothing here assumes
 // that yet.
-const INPUT_TEXT: Record<number, { keyboard: string; touch: string }> = {
-  [MoveId.JAB]: { keyboard: 'F, no direction held, on the ground', touch: 'Attack, no direction, on the ground' },
-  [MoveId.FTILT]: { keyboard: 'A or D + F, on the ground', touch: 'Attack while holding a side on the stick, on the ground' },
-  [MoveId.UAIR]: { keyboard: 'F in the air, no direction (or up) held', touch: 'Attack in the air, no direction (or up) held' },
-  [MoveId.DAIR]: { keyboard: 'S + F, in the air', touch: 'Attack while holding down on the stick, in the air' },
-  [MoveId.SPECIAL]: { keyboard: 'G, on the ground or in the air', touch: 'Special, on the ground or in the air' },
-};
+function keyOrDash(code: string): string {
+  return code ? codeLabel(code) : '—';
+}
+
+function inputTextFor(moveId: number, binding: KeyBinding): { keyboard: string; touch: string } | undefined {
+  const atk = keyOrDash(binding.attack);
+  const left = keyOrDash(binding.left);
+  const right = keyOrDash(binding.right);
+  const down = keyOrDash(binding.down);
+  const special = keyOrDash(binding.special);
+  switch (moveId) {
+    case MoveId.JAB:
+      return { keyboard: `${atk}, no direction held, on the ground`, touch: 'Attack, no direction, on the ground' };
+    case MoveId.FTILT:
+      return { keyboard: `${left} or ${right} + ${atk}, on the ground`, touch: 'Attack while holding a side on the stick, on the ground' };
+    case MoveId.UAIR:
+      return { keyboard: `${atk} in the air, no direction (or up) held`, touch: 'Attack in the air, no direction (or up) held' };
+    case MoveId.DAIR:
+      return { keyboard: `${down} + ${atk}, in the air`, touch: 'Attack while holding down on the stick, in the air' };
+    case MoveId.SPECIAL:
+      return { keyboard: `${special}, on the ground or in the air`, touch: 'Special, on the ground or in the air' };
+    default:
+      return undefined;
+  }
+}
 
 function startupOf(move: MoveDef): number {
   return move.windows.find((w) => w.kind === 'startup')?.duration ?? 0;
@@ -150,7 +170,10 @@ function cap(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-export function moveReferenceFor(character: CharacterData): MoveReferenceEntry[] {
+export function moveReferenceFor(
+  character: CharacterData,
+  binding: KeyBinding = DEFAULT_P1_BINDING,
+): MoveReferenceEntry[] {
   const ownStats: Stat[] = character.moves.map((m) => ({
     id: m.id,
     startup: startupOf(m),
@@ -158,7 +181,7 @@ export function moveReferenceFor(character: CharacterData): MoveReferenceEntry[]
     reach: reachOf(m),
   }));
   return character.moves.map((m) => {
-    const input = INPUT_TEXT[m.id];
+    const input = inputTextFor(m.id, binding);
     return {
       id: m.id,
       name: m.name,

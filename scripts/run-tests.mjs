@@ -40,7 +40,8 @@ const args = process.argv.slice(2);
 const result = spawnSync(
   process.execPath,
   ['--test', ...testFlags, ...args],
-  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  // A fixed salt: online tests play the same matches on every run.
+  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { MATCH_SEED_SALT: '', ...process.env } },
 );
 if (result.stdout) process.stdout.write(result.stdout);
 if (result.stderr) process.stderr.write(result.stderr);

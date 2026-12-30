@@ -7,6 +7,7 @@ import type { ServerControlMessage, ErrorMessage } from '@bash-fighter/net/src/p
 import type { RoomManager } from '../rooms.ts';
 import type { Match } from '../match.ts';
 import type { ClientConn, PendingSessionEnd } from '../client-conn.ts';
+import type { SessionEndConnLike } from '../session-telemetry.ts';
 
 export interface HandlerDeps {
   manager: RoomManager;
@@ -20,4 +21,5 @@ export interface HandlerDeps {
   findIncumbentConn(matchId: string, slot: number): ClientConn | undefined;
   retireConn(conn: ClientConn): void;
   seatKey(matchId: string, slot: number): string;
+  emitSessionEndOnce?(connLike: SessionEndConnLike, match: Match): void;
 }
