@@ -75,6 +75,7 @@ function createHarness() {
     endScreens: {
       winScreen: { hide: () => undefined },
       timedBrawlEndScreen: { hide: () => undefined },
+      visit: noopWidget(),
     } as unknown as OnlineMatchContext['endScreens'],
     spectatorBanner: noopWidget(),
     itemPickupCaption: noopWidget(),
