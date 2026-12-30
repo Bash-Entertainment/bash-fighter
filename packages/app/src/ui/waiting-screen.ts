@@ -26,6 +26,10 @@ import { copyToClipboard } from '../join-link.ts';
 
 const TOUCH_WAITING_HINT =
   'Move with the on-screen stick, attack, special and shield with the buttons beside it.';
+const NORMAL_WAITING_EXPLAIN =
+  "Empty seats fill with bots, so a match always starts. Other players join this same lobby when they're around.";
+const SPECTATING_WAITING_EXPLAIN =
+  'Spectating. The match begins when the lobby fills or its host starts it.';
 
 export class WaitingScreen {
   // 3-2-1-GO, not 5-4-3-2-1 as the player literally asked for: a casual
@@ -82,7 +86,7 @@ export class WaitingScreen {
       <div class="waiting-goal" id="waiting-goal"></div>
       <div class="waiting-countdown" id="waiting-countdown">Waiting for players&hellip;</div>
       <div class="waiting-count" id="waiting-count"></div>
-      <div class="waiting-explain" id="waiting-explain">Empty seats fill with bots, so a match always starts. Other players join this same lobby when they're around.</div>
+      <div class="waiting-explain" id="waiting-explain">${NORMAL_WAITING_EXPLAIN}</div>
       <div class="waiting-share hidden" id="waiting-share">
         <div class="waiting-share-label">Send this link to your friends</div>
         <div class="waiting-share-row">
@@ -204,14 +208,20 @@ export class WaitingScreen {
    *  controls at all. */
   setSpectating(spectating: boolean): void {
     this.spectating = spectating;
-    if (!spectating) return;
-    this.setShareLink(null);
-    // The control hint is for someone about to fight; a watcher has no
-    // fighter, so it is just noise (and a lie on a touch device).
-    (this.root.querySelector('#waiting-hint') as HTMLDivElement).classList.add('hidden');
-    (this.root.querySelector('#waiting-explain') as HTMLDivElement).textContent =
-      'Spectating. The match begins when the lobby fills or its host starts it.';
-    this.startBtn.classList.add('hidden');
+    const hint = this.root.querySelector('#waiting-hint') as HTMLDivElement;
+    const explain = this.root.querySelector('#waiting-explain') as HTMLDivElement;
+    if (spectating) {
+      this.setShareLink(null);
+      // The control hint is for someone about to fight; a watcher has no
+      // fighter, so it is just noise (and a lie on a touch device).
+      hint.classList.add('hidden');
+      explain.textContent = SPECTATING_WAITING_EXPLAIN;
+      this.startBtn.classList.add('hidden');
+    } else {
+      hint.classList.remove('hidden');
+      explain.textContent = NORMAL_WAITING_EXPLAIN;
+      if (!this.connecting) this.startBtn.classList.remove('hidden');
+    }
   }
 
   setMode(modeName: string | undefined): void {
