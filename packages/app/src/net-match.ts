@@ -1324,7 +1324,9 @@ export class NetMatch {
     const source = this.snapshotBaseline.currState && this.renderSim ? this.renderSim : this.localSim;
     if (this.snapshotBaseline.currState && this.renderSim) this.renderSim.loadState(this.snapshotBaseline.currState);
     for (let i = 0; i < this.numFighters; i++) out[i] = source.getFighter(i);
-    if (!this.spectating && this.mySlot >= 0) out[this.mySlot] = this.localSim.getFighter(this.mySlot);
+    // The prediction runs past the match's last tick, so it can hold a fall or
+    // KO that never happened. Results come from the server alone.
+    if (!this.spectating && this.mySlot >= 0 && !this.over) out[this.mySlot] = this.localSim.getFighter(this.mySlot);
     return out;
   }
 

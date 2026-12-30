@@ -42,7 +42,7 @@ export function winResultText(
   return {
     headline: won ? 'You win' : `${label} won`,
     subtitle: won
-      ? 'Last one standing out of twenty.'
+      ? 'Last one standing.'
       : 'Last one standing. Another match starts as soon as you are ready.',
     lastResult: won ? 'won' : 'eliminated',
   };
