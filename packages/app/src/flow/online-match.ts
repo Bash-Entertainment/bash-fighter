@@ -1,4 +1,4 @@
-import { NetMatch, type ConnectionState, type NetMatchEvents } from '../net-match.ts';
+import { clearStoredResumeToken, NetMatch, type ConnectionState, type NetMatchEvents } from '../net-match.ts';
 import { getMatchesPlayed } from '../matches-played.ts';
 import { safeLocalStorage } from '../personal-best.ts';
 import { activeTrail, finishMatch, readFinished, trailHintDue } from '../trail-unlocks.ts';
@@ -295,7 +295,16 @@ export class OnlineMatchFlow {
         title: 'Connection dropped, reconnecting…',
         message: 'Trying to get you back into your match. This usually takes a few seconds.',
         tone: 'danger',
-        actions: [{ label: 'Give up and start a new match', onClick: () => void this.begin(), kind: 'plain' }],
+        actions: [
+          {
+            label: 'Give up and start a new match',
+            onClick: () => {
+              clearStoredResumeToken();
+              void this.begin(false, this.requestedJoinCode);
+            },
+            kind: 'plain',
+          },
+        ],
       });
     } else {
       matchOverlay.hide();

@@ -116,6 +116,7 @@ export class MatchOverlay {
     this.kickerEl.classList.toggle('hidden', !content.kicker);
     this.titleEl.textContent = content.title;
     this.messageEl.textContent = content.message;
+    delete this.messageEl.dataset.winnerAnnounced;
     this.panel.dataset.tone = content.tone ?? 'default';
     this.cancelCountdown();
     this.actionsEl.innerHTML = '';
