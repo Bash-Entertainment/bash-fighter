@@ -1076,7 +1076,7 @@ export class Renderer {
         // (camera.ts) has to give up on framing everyone -- undefined while
         // spectating or once this client is eliminated, which makes the
         // floor centre on the living centroid instead.
-        sharedScreen ? null : this.localFollow.target(localCandidate),
+        sharedScreen ? null : this.localFollow.target(localCandidate, matchConfig.stageExtent),
       );
     // Dev/QA hook: the camera is computed here and nowhere else, and it is
     // the one piece of framing state that cannot be inferred from the
