@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BASH_FIGHTER_ITEM_SET } from '@bash-fighter/content';
 import { fixed as fx } from '@bash-fighter/sim';
-import { ItemSprite, RenderItemTypeId, BLAST_RING_HALF, BLAST_RING_CORNER } from '../src/item-sprite.ts';
+import { ItemSprite, RenderItemTypeId, BLAST_RING_HALF, BLAST_RING_CORNER, type ItemVisualState } from '../src/item-sprite.ts';
 
 function hitBox(typeId: number): { width: number; height: number; offsetX: number } {
   const item = BASH_FIGHTER_ITEM_SET.find((i) => i.id === typeId)!;
@@ -38,4 +38,52 @@ test('an armed bomb ring encloses the whole blast box without overstating it', (
   assert.ok(drawn.maxX >= half && drawn.maxX <= half + 4, `drawn to ${drawn.maxX}, blast to ${half}`);
   const ringDiagonal = (BLAST_RING_HALF - BLAST_RING_CORNER) * Math.SQRT2 + BLAST_RING_CORNER;
   assert.ok(ringDiagonal >= half * Math.SQRT2, 'the blast corner pokes outside the ring');
+});
+
+test('drawing the same item state twice does not rebuild geometry', () => {
+  const sprite = new ItemSprite();
+  let updates = 0;
+  sprite.root.context.on('update', () => {
+    updates++;
+  });
+
+  const state: ItemVisualState = { typeId: RenderItemTypeId.BAT, held: false, facing: 1, armed: false, fuseTicks: 0 };
+  sprite.draw(state);
+  assert.ok(updates > 0);
+  const afterFirst = updates;
+
+  sprite.draw({ ...state });
+  assert.equal(updates, afterFirst);
+});
+
+test('turning a bat, picking up or throwing an item, and bomb blinking trigger redraws', () => {
+  const sprite = new ItemSprite();
+  let updates = 0;
+  sprite.root.context.on('update', () => {
+    updates++;
+  });
+
+  const expectRedraw = (state: ItemVisualState) => {
+    const before = updates;
+    sprite.draw(state);
+    assert.ok(updates > before, 'expected geometry rebuild');
+  };
+  const expectCached = (state: ItemVisualState) => {
+    const before = updates;
+    sprite.draw(state);
+    assert.equal(updates, before, 'expected cached geometry');
+  };
+
+  expectRedraw({ typeId: RenderItemTypeId.BAT, held: false, facing: 1, armed: false, fuseTicks: 0 });
+  // Picked up
+  expectRedraw({ typeId: RenderItemTypeId.BAT, held: true, facing: 1, armed: false, fuseTicks: 0 });
+  // Bat turned around
+  expectRedraw({ typeId: RenderItemTypeId.BAT, held: true, facing: -1, armed: false, fuseTicks: 0 });
+  // Thrown
+  expectRedraw({ typeId: RenderItemTypeId.BAT, held: false, facing: -1, armed: false, fuseTicks: 0 });
+
+  // Armed bomb: fuse ticks within the same 6-tick blink half skip redraws, crossing the boundary redraws
+  expectRedraw({ typeId: RenderItemTypeId.BOMB, held: false, facing: 1, armed: true, fuseTicks: 11 });
+  expectCached({ typeId: RenderItemTypeId.BOMB, held: false, facing: 1, armed: true, fuseTicks: 10 });
+  expectRedraw({ typeId: RenderItemTypeId.BOMB, held: false, facing: 1, armed: true, fuseTicks: 5 });
 });

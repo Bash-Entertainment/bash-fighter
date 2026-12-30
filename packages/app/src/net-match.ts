@@ -202,6 +202,8 @@ export class NetMatch {
   private readonly autoContinued: boolean;
   private readonly matchIndex: number;
   private stopped = false;
+  private welcomed = false;
+  private sawSocketError = false;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -550,6 +552,7 @@ export class NetMatch {
     this.name = name;
     this.characterId = characterId;
     this.stopped = false;
+    this.welcomed = false;
     this.reconnectAttempt = 0;
     // Offering a stored resumeToken here is deliberate and must stay: it is
     // what lets an accidental browser refresh mid-match drop the player
@@ -579,6 +582,7 @@ export class NetMatch {
   private openSocket(): void {
     const ws = new WebSocket(this.url);
     this.ws = ws;
+    this.sawSocketError = false;
     // Fresh connection (including a resumed reconnect) -- the server's own
     // per-connection encoder also resets on a new socket, so the very
     // first snapshot it sends will be a full keyframe. Resetting the
@@ -684,13 +688,19 @@ export class NetMatch {
       // to resume, so that is a plain disconnect.
       if (this.canReclaimSeat()) {
         this.scheduleReconnect();
-      } else {
+      } else if (this.welcomed) {
         this.events.onStateChange?.('disconnected');
+      } else if (!this.sawSocketError) {
+        // Browsers normally emit 'error' before 'close' on a failed handshake,
+        // but if a socket closes before 'welcome' without one, surface 'error'
+        // rather than leaving the overlay stuck on Connecting.
+        this.events.onStateChange?.('error', 'connection error');
       }
     });
     ws.addEventListener('error', () => {
       if (ws !== this.ws) return;
       if (this.stopped || this.over) return;
+      this.sawSocketError = true;
       if (!this.canReclaimSeat()) {
         this.events.onStateChange?.('error', 'connection error');
       }
@@ -749,6 +759,7 @@ export class NetMatch {
   private handleControl(msg: ServerControlMessage): void {
     switch (msg.t) {
       case 'welcome':
+        this.welcomed = true;
         this.events.onJoinCode?.(msg.joinCode);
         this.mySlot = msg.slot;
         this.spectating = msg.slot < 0;

@@ -557,6 +557,7 @@ const handlerDeps: HandlerDeps = {
   findIncumbentConn,
   retireConn,
   seatKey,
+  emitSessionEndOnce,
 };
 
 function handleText(conn: ClientConn, text: string): void {

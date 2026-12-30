@@ -96,6 +96,57 @@ export function handleResume(deps: HandlerDeps, conn: ClientConn, token: string)
     return;
   }
 
+  if (seat?.eliminated) {
+    const consumed = match.consumeEliminatedResume(slot);
+    if (!consumed) {
+      deps.logConn(conn, 'resume_rejected', { reason: 'resume_expired', matchId: match.id, slot });
+      deps.closeWithError(conn, 'resume_expired', 'seat is no longer reclaimable');
+      return;
+    }
+    conn.match = match;
+    conn.slot = slot;
+    conn.spectating = true;
+    // Flush the original disconnect's telemetry once; this spectator connection
+    // must not write a second sessionEnd record when it closes or the match ends.
+    const resumedKey = deps.seatKey(match.id, slot);
+    const stashed = deps.pendingSessionEnds.get(resumedKey);
+    if (stashed) {
+      deps.pendingSessionEnds.delete(resumedKey);
+      deps.emitSessionEndOnce?.({ slot, ...stashed }, match);
+    }
+    deps.watcherSet(match.id).add(conn.id);
+    deps.syncWatcherCount(match);
+    deps.logConn(conn, 'resume_eliminated_spectator', { matchId: match.id, slot, placement: consumed.placement });
+    deps.send(conn, {
+      t: 'welcome',
+      protocolVersion: PROTOCOL_VERSION,
+      clientId: conn.id,
+      slot,
+      matchId: match.id,
+      resumeToken: consumed.token,
+      resumed: true,
+      ...(match.joinCode ? { joinCode: match.joinCode } : {}),
+    });
+    deps.send(conn, {
+      t: 'matchStart',
+      matchId: match.id,
+      seed: match.seed,
+      numFighters: match.seats.length,
+      slot,
+      settings: match.getClientSettings() ?? {},
+      arenaId: match.arenaId,
+      names: match.seats.map((s) => s.name),
+      characterIds: match.seats.map((s) => s.characterId),
+    });
+    deps.send(conn, {
+      t: 'eliminated',
+      slot,
+      placement: consumed.placement,
+      tick: seat.eliminatedAtTick ?? match.tick,
+    });
+    return;
+  }
+
   if (!match.reclaimSeat(slot)) {
     // Lost a race (e.g. grace timer fired between findReclaim and here, or
     // someone else's connection beat us to it) -- fail cleanly rather than
