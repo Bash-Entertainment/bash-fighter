@@ -101,10 +101,10 @@ function runStage(
     }
     const me = sim.getFighter(0);
     const mePos = { x: fx.toFloat(me.posX), y: fx.toFloat(me.posY) };
-    const local = follow.target({ ...mePos, eliminated: me.eliminated, state: me.state });
     if (pos.length === 0) continue;
     const span = Math.max(...pos.map((p) => p.x)) - Math.min(...pos.map((p) => p.x)) + 40;
     const cfg = matchCameraConfig(stage, VW, VH, N, span);
+    const local = follow.target({ ...mePos, eliminated: me.eliminated, state: me.state }, cfg.stageExtent);
     const cam = computeCamera(pos, cfg, DT, local);
     const off = (p: { x: number; y: number }) =>
       Math.abs(p.x - cam.centerX) * cam.scale > VW / 2 || Math.abs(p.y - cam.centerY) * cam.scale > VH / 2;

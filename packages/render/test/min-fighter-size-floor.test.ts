@@ -127,5 +127,5 @@ test('spectating (no local player) centres the min-size follow on the living cen
 // follow nobody. 2026-09-19: the first implementation did exactly that.
 test('the renderer passes the local living fighter to computeCamera', () => {
   const src = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
-  assert.match(src, /computeCamera\([\s\S]*?this\.localFollow\.target\(localCandidate\),\s*\)/);
+  assert.match(src, /computeCamera\([\s\S]*?this\.localFollow\.target\(localCandidate, matchConfig\.stageExtent\),\s*\)/);
 });
