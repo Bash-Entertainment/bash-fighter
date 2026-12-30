@@ -82,6 +82,14 @@ identifiers). Kill switch: `MATCH_MODE_ROTATION_DISABLED=1` pins every
 match to Battle Royale (or whatever `MATCH_WIN_CONDITION` pins
 manually), same as before Timed Brawl shipped.
 
+## Match seeds
+
+A match's stage, bots and random events come from one seed, made from the
+match id and a salt. The salt is random per server start, so a restart does
+not replay the same matches. Set `MATCH_SEED_SALT` (even to an empty string)
+to get the same matches every time; the test runner does. The `[matchStart]`
+log line records the seed.
+
 ## A first-time visitor's first match
 
 One exception overrides the rotation: if the player creating a match did

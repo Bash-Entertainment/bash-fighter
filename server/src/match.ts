@@ -232,12 +232,14 @@ export interface MatchEvents {
   //          Screen Missing Entirely').
 }
 
-/** Deterministic seed derived from the match id so every client can be
- *  told the same 32-bit seed without trusting Math.random on the wire. */
-export function seedFromMatchId(matchId: string): number {
+/** Seed for a match's sim, stage and bots. Match ids restart at m1 with the
+ *  server, so `salt` must differ per server run or every restart replays the
+ *  same matches. */
+export function seedFromMatchId(matchId: string, salt = ''): number {
+  const text = salt ? `${matchId}:${salt}` : matchId;
   let h = 0x811c9dc5;
-  for (let i = 0; i < matchId.length; i++) {
-    h ^= matchId.charCodeAt(i);
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
   return h >>> 0;
@@ -256,7 +258,7 @@ export class Match {
   endCause: 'resolved' | 'abandoned_by_humans' | 'max_duration' | null = null;
   seats: Seat[] = [];
   sim: Sim | null = null;
-  seed = 0;
+  readonly seed: number;
   /** Stage this match plays on, chosen once in start() from the match
    *  seed (see pickArenaId) -- server-decided, never client-chosen, and
    *  told to every client via MatchStartMessage.arenaId so a joining or
@@ -467,8 +469,9 @@ export class Match {
    *  waiting room. Private lobbies raise this to their own waiting time. */
   lobbyGraceMs = RECONNECT_GRACE_MS;
 
-  constructor(id: string, capacity: number, minimum: number, events: MatchEvents) {
+  constructor(id: string, capacity: number, minimum: number, events: MatchEvents, seedSalt = '') {
     this.id = id;
+    this.seed = seedFromMatchId(id, seedSalt);
     this.capacity = capacity;
     this.botFillSeats = capacity;
     this.minimum = minimum;
@@ -704,7 +707,6 @@ export class Match {
         takenNames.push(seat.name);
       }
     }
-    this.seed = seedFromMatchId(this.id);
     // Seeded, not wall-clock-rotated: two matches created in the same
     // second must not collide, and a match must be able to replay
     // identically from its recorded seed (see pickArenaId's comment).
@@ -791,6 +793,7 @@ export class Match {
     // once the sim (and therefore the real resolved winCondition) exists.
     console.log(`[matchStart] ${JSON.stringify({
       matchId: this.id,
+      seed: this.seed,
       arenaId: this.arenaId,
       // Only present when a dev-only hello pin actually won (issue #19):
       // a log reader can tell a pinned dev/CI match from a seeded pick
