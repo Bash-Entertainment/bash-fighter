@@ -132,6 +132,8 @@ export interface Seat {
    *  (added for the actually-playing session-duration metric, 2026-09-15,
    *  see wiki 'Private Stats and QA Traffic Tagging 2026-09-14'). */
   eliminatedAtTick: number | null;
+  /** Final match placement recorded when this seat was eliminated, or null while alive. */
+  eliminatedPlacement: number | null;
   /** Self-declared QA hint from this seat's `hello.profile.qa` (see
    *  packages/net/src/protocol.ts and docs/MEASUREMENT.md). False for a
    *  bot seat and for any human seat whose client didn't opt in --
@@ -503,6 +505,7 @@ export class Match {
       connected: true,
       eliminated: false,
       eliminatedAtTick: null,
+      eliminatedPlacement: null,
       isBot,
       characterId,
       inputs: new InputQueue(),
@@ -531,12 +534,6 @@ export class Match {
   findReclaimableSeat(token: string): Seat | undefined {
     const seat = this.seats.find((s) => s.resumeToken !== null && s.resumeToken === token && !s.connected);
     if (!seat) return undefined;
-    // An eliminated seat has no fighter left to hand control back to --
-    // but only while the match is still running. Once phase is 'ended'
-    // there is nothing to reclaim control of anyway (the caller reports
-    // the outcome instead, see handleResume), so an eliminated seat's
-    // token must keep working for that.
-    if (seat.eliminated && this.phase !== 'ended') return undefined;
     // The grace-window setTimeout in markDisconnected is the seat's primary
     // expiry mechanism, but a JS timer is only guaranteed to fire no
     // earlier than its delay -- under event-loop load it can fire
@@ -561,7 +558,6 @@ export class Match {
   findSeatByAnyToken(token: string): Seat | undefined {
     const seat = this.seats.find((s) => s.resumeToken !== null && s.resumeToken === token);
     if (!seat) return undefined;
-    if (seat.eliminated && this.phase !== 'ended') return undefined;
     if (!seat.connected && seat.graceEndsAt !== null && Date.now() >= seat.graceEndsAt) {
       this.releaseSeat(seat.slot, true);
       return undefined;
@@ -593,6 +589,19 @@ export class Match {
       seat.name = dedupeName(seat.name, otherNames);
     }
     return true;
+  }
+
+  /** Consumes a disconnected eliminated seat's resume token so the player can
+   *  rejoin as a spectator and see their placement without reclaiming control. */
+  consumeEliminatedResume(slot: number): { placement: number; token: string } | null {
+    const seat = this.seats[slot];
+    if (!seat || seat.connected || !seat.eliminated || seat.resumeToken === null) return null;
+    const token = seat.resumeToken;
+    this.clearGraceTimer(slot);
+    seat.resumeToken = null;
+    seat.graceEndsAt = null;
+    const placement = seat.eliminatedPlacement ?? this.sim?.getFighter(slot).placement ?? this.seats.length;
+    return { placement, token };
   }
 
   private clearGraceTimer(slot: number): void {
@@ -925,6 +934,7 @@ export class Match {
       if (snap.eliminated) {
         seat.eliminated = true;
         seat.eliminatedAtTick = this.tick;
+        seat.eliminatedPlacement = snap.placement;
         if (this.firstEliminationTick === null) this.firstEliminationTick = this.tick;
         // Deliberately NOT calling releaseSeat/nulling the token here.
         // Elimination alone must not end reclaimability: a disconnected
