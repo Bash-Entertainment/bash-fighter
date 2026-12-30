@@ -256,8 +256,9 @@ function buildReport({ storeLines, extraLines, feedbackCount, since }) {
     const pastOpeningSeconds = group.filter((s) => typeof s.sessionDurationSec === 'number' && s.sessionDurationSec >= OPENING_SECONDS_THRESHOLD).length;
     const pressedControl = group.filter((s) => typeof s.inputTicks === 'number' && s.inputTicks > 0).length;
     const knownInputTicks = group.filter((s) => typeof s.inputTicks === 'number').length;
-    const eliminated = group.filter((s) => s.eliminated === true).length;
-    const leftWhileAlive = group.filter((s) => s.eliminated === false).length;
+    const leftInLobby = group.filter((s) => s.leftInLobby === true).length;
+    const eliminated = group.filter((s) => s.eliminated === true && s.leftInLobby !== true).length;
+    const leftWhileAlive = group.filter((s) => s.eliminated === false && s.leftInLobby !== true).length;
     const touchCount = group.filter((s) => s.touchActive === true).length;
     const keyboardCount = group.filter((s) => s.touchActive === false).length;
     const touchKnown = touchCount + keyboardCount;
@@ -434,6 +435,10 @@ function buildReport({ storeLines, extraLines, feedbackCount, since }) {
     let dropoffStayedToEnd = 0; // matchEnded, not eliminated -- watched/played it out
     let dropoffUnknown = 0; // no matchAgeAtLeaveSec at all (predates this field)
     for (const s of group) {
+      if (s.leftInLobby === true) {
+        dropoffNeverStarted += 1;
+        continue;
+      }
       if (typeof s.matchAgeAtLeaveSec !== 'number') {
         // Distinguish "field present but null" (modern record, left
         // during lobby/countdown before the match started) from "field
@@ -466,6 +471,7 @@ function buildReport({ storeLines, extraLines, feedbackCount, since }) {
       pressedControlKnownDenominator: knownInputTicks,
       eliminated,
       leftWhileAlive,
+      leftInLobby,
       durationSec: {
         min: durations[0] ?? null,
         median: percentile(durations, 50),
@@ -675,7 +681,7 @@ function printReport(report) {
     }
     w(`  past the opening ${hs.pastOpeningSecondsThresholdSec}s: ${hs.pastOpeningSeconds}/${hs.total} (${pct(hs.pastOpeningSeconds, hs.total)})`);
     w(`  pressed a control at all: ${hs.pressedControl}/${hs.pressedControlKnownDenominator || hs.total} known (${pct(hs.pressedControl, hs.pressedControlKnownDenominator || hs.total)})`);
-    w(`  eliminated: ${hs.eliminated} (${pct(hs.eliminated, hs.total)})  left while still alive: ${hs.leftWhileAlive} (${pct(hs.leftWhileAlive, hs.total)})`);
+    w(`  eliminated: ${hs.eliminated} (${pct(hs.eliminated, hs.total)})  left while still alive: ${hs.leftWhileAlive} (${pct(hs.leftWhileAlive, hs.total)})  left in lobby: ${hs.leftInLobby} (${pct(hs.leftInLobby, hs.total)})`);
     w(`  session duration (s), TAB-OPEN wall clock: min ${fmt(hs.durationSec.min)}  median ${fmt(hs.durationSec.median)}  p95 ${fmt(hs.durationSec.p95)}  max ${fmt(hs.durationSec.max)}  (n=${hs.durationSec.n})`);
     // "Actually playing" duration (2026-09-15) -- see docs/MEASUREMENT.md
     // "Actually-playing session duration". Server-derived, alongside the
