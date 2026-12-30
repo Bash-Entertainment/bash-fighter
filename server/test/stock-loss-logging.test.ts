@@ -98,14 +98,21 @@ test('stocks mode: human seat first death emits exactly one stockLoss, does not 
 });
 
 test('stocks mode: human seat second death eliminates with a placement, emits elimination and no stockLoss', () => {
+  const prevArenaOverride = process.env.MATCH_ARENA_OVERRIDE;
   process.env.MATCH_WIN_CONDITION = 'stocks';
   process.env.MATCH_STARTING_STOCKS = '2';
   process.env.MATCH_SHRINK_FULLY_CLOSED_TICK = '90';
+  // Pin an open flat stage so this logging test does not depend on what
+  // stage pickArenaId('stockloss-test-2') hashes onto (on the-foundry a bot
+  // can knock the idle human over the wall into the safe centre chamber and
+  // die to the shrunk ring first, unrelated to stockLoss logging).
+  process.env.MATCH_ARENA_OVERRIDE = '1';
   try {
     let placementSeen: number | null = null;
     const match = new Match('stockloss-test-2', 2, 1, noopEvents((slot, placement) => {
       if (slot === 0) placementSeen = placement;
     }));
+    match.arenaRequest = 'battle-royale-20';
     match.addSeat('human-a', false);
     match.addSeat('bot-1', true);
     match.start();
@@ -125,6 +132,11 @@ test('stocks mode: human seat second death eliminates with a placement, emits el
     delete process.env.MATCH_WIN_CONDITION;
     delete process.env.MATCH_STARTING_STOCKS;
     delete process.env.MATCH_SHRINK_FULLY_CLOSED_TICK;
+    if (prevArenaOverride === undefined) {
+      delete process.env.MATCH_ARENA_OVERRIDE;
+    } else {
+      process.env.MATCH_ARENA_OVERRIDE = prevArenaOverride;
+    }
   }
 });
 

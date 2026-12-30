@@ -20,6 +20,8 @@ export interface SessionEndConnLike {
   /** Disconnect-time clock and match tick from PendingSessionEnd (#297). */
   leftAtMs?: number;
   leftAtTick?: number;
+  /** True when the player left before the match left the lobby (#416). */
+  leftInLobby?: boolean;
 }
 
 /** Server-derived "actually playing" figures for one ending session --
@@ -66,7 +68,7 @@ export function computeDerivedPlayMetrics(conn: SessionEndConnLike, match: Match
   // still exactly 0, which the tick-based sentinel would misreport as
   // "never started". phase is the real state machine and cannot be off
   // by a race like that.
-  if (!seat || match.phase === 'lobby') {
+  if (!seat || match.phase === 'lobby' || conn.leftInLobby) {
     return { matchAgeAtLeaveSec: null, activePlayMs: null, spectatingMs: null, leftBeforeFirstElimination: null };
   }
   const matchStartedAtTick = match.getMatchStartedAtTick();
@@ -87,6 +89,7 @@ export type SessionEndReason = 'eliminated' | 'matchEnded' | 'disconnected';
  *  record is written later when a match keeps running without them, so what
  *  happens to the empty seat after that must not count as theirs. */
 export function sessionEndReason(conn: SessionEndConnLike, match: Match): SessionEndReason {
+  if (conn.leftInLobby) return 'disconnected';
   const seat = match.seats[conn.slot];
   const leftAtTick = conn.leftAtTick ?? match.tick;
   if (seat?.eliminated && (seat.eliminatedAtTick === null || seat.eliminatedAtTick <= leftAtTick)) return 'eliminated';
@@ -118,6 +121,7 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
     const profile = conn.profile;
     const endReason = sessionEndReason(conn, match);
     const derived = computeDerivedPlayMetrics(conn, match);
+    const leftInLobby = Boolean(conn.leftInLobby);
     const endedAtMs = conn.leftAtMs ?? Date.now();
     const line = {
       ts: new Date().toISOString(),
@@ -125,13 +129,14 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
       arenaId: match.arenaId,
       winCondition: match.winCondition,
       weaponDrop: match.weaponDrop,
-      eliminated: seat.eliminated,
+      eliminated: leftInLobby ? false : seat.eliminated,
       endReason,
+      ...(leftInLobby ? { leftInLobby: true } : {}),
       sessionDurationSec: Number(((endedAtMs - seat.joinedAt) / 1000).toFixed(1)),
       // Added 2026-09-23: does a real newcomer ever land a knockout before
       // leaving? Bots were visibly racking up 6-9 KOs a minute around them.
-      koCount: match.sim ? match.sim.getFighter(conn.slot).koCount : null,
-      deathCount: match.sim ? match.sim.getFighter(conn.slot).deathCount : null,
+      koCount: leftInLobby ? null : match.sim ? match.sim.getFighter(conn.slot).koCount : null,
+      deathCount: leftInLobby ? null : match.sim ? match.sim.getFighter(conn.slot).deathCount : null,
       // Added 2026-09-27, same "does a newcomer ever land anything"
       // question as koCount/deathCount above but one level earlier: did
       // they even try (attackPresses, counted server-side from applied
@@ -142,10 +147,10 @@ export function logSessionEnd(conn: SessionEndConnLike, match: Match): void {
       // this session's slot has no seat record at all, which cannot
       // happen once we're past the `if (!seat) return` guard, but kept
       // null-safe like every other optional field in this line.
-      attackPresses: seat.attackPresses ?? null,
-      specialPresses: seat.specialPresses ?? null,
-      hitsLanded: seat.hitsLanded ?? null,
-      damageDealt: seat.damageDealt == null ? null : Math.round(seat.damageDealt / 65536),
+      attackPresses: leftInLobby ? null : seat.attackPresses ?? null,
+      specialPresses: leftInLobby ? null : seat.specialPresses ?? null,
+      hitsLanded: leftInLobby ? null : seat.hitsLanded ?? null,
+      damageDealt: leftInLobby || seat.damageDealt == null ? null : Math.round(seat.damageDealt / 65536),
       touchActive: profile?.touchActive ?? null,
       viewportWidth: profile?.viewportWidth ?? null,
       viewportHeight: profile?.viewportHeight ?? null,
