@@ -5,7 +5,7 @@
 // FighterSprite without those two files importing each other.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import { aerialTip, limbQuad, type Pose } from './fighter-pose.ts';
+import { aerialTip, limbQuad, strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -61,8 +61,8 @@ export function drawPlaceholderSilhouette(
     facing * HEAD_RADIUS * 0.6 + facing * Math.cos(pose.limbAngle) * len,
     headCy + Math.sin(pose.limbAngle) * len * (pose.limbVerticalScale ?? 0.6),
   );
-  let fistX = tipX - facing * 2.4;
   let fistY = tipY + 1.5;
+  let fistX = strikeTipX(pose, facing, tipX - facing * 2.4, fistY, FIST_RADIUS);
   if (pose.aerial) {
     // Up air passes beside the head, not over the face.
     fistX = pose.aerial.dir < 0 ? tipX + (facing * 7.5 - tipX) * pose.aerial.hold : tipX;

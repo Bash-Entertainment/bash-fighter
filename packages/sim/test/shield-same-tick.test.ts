@@ -25,9 +25,9 @@ const FTILT_RIGHT = makeInputFrame(BUTTON_ATTACK, fx.fromFloat(0.9), 0);
 const JAB_DELAY = 3;
 
 // Spaced so each attack reaches the defender (hurtbox -8..8) but not the
-// other attacker: tilt hitbox -7..5, jab hitbox 1..11, attacker hurtboxes
-// -22..-6 and 8..24.
-const LEFT_X = fx.fromInt(-14);
+// other attacker: tilt hitbox -13..5, jab hitbox -5..11, attacker hurtboxes
+// -28..-12 and 8..24.
+const LEFT_X = fx.fromInt(-20);
 const RIGHT_X = fx.fromInt(16);
 
 type Who = 'tilt' | 'jab';

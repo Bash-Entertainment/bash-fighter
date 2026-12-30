@@ -4,6 +4,7 @@
 // answer rather than a hidden dev page.
 import { REPLAY_FIXTURES } from '../replay/fixtures.ts';
 import { ReplayViewer } from '../replay/replay-viewer.ts';
+import { ReplayLoadGuard } from './replay-load-guard.ts';
 
 export class ReplayScreen {
   readonly root: HTMLDivElement;
@@ -14,6 +15,7 @@ export class ReplayScreen {
   private readonly tickLabel: HTMLSpanElement;
   private readonly playBtn: HTMLButtonElement;
   private viewer: ReplayViewer | null = null;
+  private readonly loadGuard = new ReplayLoadGuard<HTMLDivElement, ReplayViewer>();
   private rafHandle = 0;
 
   constructor(
@@ -79,20 +81,23 @@ export class ReplayScreen {
     if (!fixture) return;
     this.stopViewer();
     this.canvasMount.innerHTML = '';
-    const viewer = ReplayViewer.create(fixture);
-    await viewer.init(this.canvasMount);
-    this.viewer = viewer;
-    this.scrubEl.max = String(viewer.totalTicks - 1);
-    this.scrubEl.value = '0';
-    this.updateScrubA11y();
-    // Hide the fixture picker once a replay is loaded -- otherwise it
-    // keeps its full height above the player, pushing the canvas and
-    // Play/scrub/Back controls hundreds of pixels below the fold with
-    // nothing on screen to tell the player anything happened.
-    this.pickerEl.classList.add('hidden');
-    this.playerEl.classList.remove('hidden');
-    viewer.play();
-    this.tickUiLoop();
+    const loaded = await this.loadGuard.load(
+      () => ReplayViewer.create(fixture),
+      this.canvasMount,
+      (viewer) => {
+        this.viewer = viewer;
+        this.scrubEl.max = String(viewer.totalTicks - 1);
+        this.scrubEl.value = '0';
+        this.updateScrubA11y();
+        // Hide the fixture picker once a replay is loaded -- otherwise it
+        // keeps its full height above the player, pushing the canvas and
+        // Play/scrub/Back controls hundreds of pixels below the fold with
+        // nothing on screen to tell the player anything happened.
+        this.pickerEl.classList.add('hidden');
+        this.playerEl.classList.remove('hidden');
+      },
+    );
+    if (loaded) this.tickUiLoop();
   }
 
   private tickUiLoop(): void {
@@ -123,6 +128,7 @@ export class ReplayScreen {
   }
 
   private stopViewer(): void {
+    this.loadGuard.invalidate();
     cancelAnimationFrame(this.rafHandle);
     this.viewer?.destroy();
     this.viewer = null;
