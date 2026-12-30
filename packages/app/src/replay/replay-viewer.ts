@@ -232,6 +232,7 @@ export class ReplayViewer {
 
   destroy(): void {
     this.pause();
+    this.renderer.destroy();
   }
 
   private readonly frame = (nowMs: number): void => {
