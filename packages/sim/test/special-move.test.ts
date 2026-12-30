@@ -51,15 +51,16 @@ function firstHitbox(move: MoveDef) {
   return box;
 }
 
-/** Plays `input` from the attacker (grounded at the origin, facing right)
- * against a defender held at `defenderX`; returns the defender's percent
+/** Starts a move with `input` (pressed on the first tick only, so a held
+ * direction does not walk the attacker closer) from a fighter grounded at
+ * the origin, against a defender held at `defenderX`; returns the defender's percent
  * once the move has fully played out. */
 function percentDealt(character: CharacterData, input: InputFrame, move: MoveDef, defenderX: fx.Fixed): number {
   const sim = newSim(character);
   for (let i = 0; i < moveTotalDuration(move) + 2; i++) {
     pin(sim, 0, 0, 0, 1, true);
     pin(sim, 1, defenderX, 0, -1, true);
-    sim.advance([input, NEUTRAL]);
+    sim.advance([i === 0 ? input : NEUTRAL, NEUTRAL]);
   }
   return fx.toFloat(sim.getFighter(1).percent);
 }

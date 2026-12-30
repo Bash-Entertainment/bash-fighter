@@ -6,7 +6,7 @@
 // CharacterData.name is 'Reed'.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import { aerialTip, limbBasis, type Pose } from './fighter-pose.ts';
+import { aerialTip, limbBasis, strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -63,15 +63,16 @@ export function drawReedSilhouette(
   // from the body than any other character's limb, visually promising
   // the long disjointed reach the moveset actually has.
   const rootX = facing * HALF_W * 0.8;
-  const reach = HALF_W * (5 + pose.limbExtend * 3.5);
+  const reach = HALF_W * (3.6 + pose.limbExtend * 4.9);
   const vy = pose.limbVerticalScale ?? 0.35;
-  const [tipX, tipY] = aerialTip(
+  const [swingX, tipY] = aerialTip(
     pose,
     rootX,
     waistY,
     rootX + facing * Math.cos(pose.limbAngle) * reach,
     waistY + Math.sin(pose.limbAngle) * reach * vy,
   );
+  const tipX = strikeTipX(pose, facing, swingX, tipY);
   const kinkX = rootX + (tipX - rootX) * 0.55;
   const kinkY = pose.aerial
     ? waistY + (tipY - waistY) * 0.55
