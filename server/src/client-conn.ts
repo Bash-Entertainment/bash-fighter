@@ -76,4 +76,8 @@ export interface PendingSessionEnd {
    *  with the 45s grace period. Dropped if the player resumes. */
   leftAtMs?: number;
   leftAtTick?: number;
+  /** True when the player disconnected while the match was still in the lobby;
+   *  if they never reclaim the seat before a bot plays it, the eventual
+   *  sessionEnd record must not credit the bot's match activity to them (#416). */
+  leftInLobby?: boolean;
 }
