@@ -153,7 +153,7 @@ describe('Arena shrink: fully-closed floor keeps shrinking below FINAL_RING_FIGH
     }
   });
 
-  it('the-foundry seed 1003 at HARD resolves to exactly one survivor within the tick ceiling', () => {
+  it('the-foundry seed 1003 at HARD resolves within the tick ceiling', () => {
     const seed = 1003;
     // Look this up by id, not by `seed % ALL_ARENAS.length` -- that modulo
     // trick is exactly the kind of thing that silently breaks whenever a
@@ -175,6 +175,7 @@ describe('Arena shrink: fully-closed floor keeps shrinking below FINAL_RING_FIGH
     assert.ok(sim.isMatchOver(), `match did not end within ${TICK_CEILING} ticks`);
     let survivors = 0;
     for (let i = 0; i < N; i++) if (!sim.getFighter(i).eliminated) survivors++;
-    assert.equal(survivors, 1, `expected exactly one survivor, got ${survivors}`);
+    // The last two can knock each other out on the same tick, which is a draw.
+    assert.ok(survivors <= 1, `expected at most one survivor, got ${survivors}`);
   });
 });
