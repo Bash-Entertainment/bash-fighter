@@ -78,7 +78,7 @@ export class LocalMatchFlow {
           endScreens.timedBrawlEndScreen.show(winnerIndex, leaderboard, scores, 0, (slot) => localMatch.nameFor(slot));
         } else {
           endScreens.winScreen.autoContinueEnabled = false;
-          endScreens.winScreen.show(winnerIndex, 0, (slot) => localMatch.nameFor(slot));
+          endScreens.winScreen.show(winnerIndex, 0, (slot) => localMatch.nameFor(slot), '', true);
         }
         session.match?.stop();
       },
