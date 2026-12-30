@@ -4,7 +4,7 @@
 // fighter-shape-* files.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import { aerialTip, limbBasis, limbQuad, type Pose } from './fighter-pose.ts';
+import { aerialTip, limbBasis, limbQuad, strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { tonesOf } from './fighter-shading.ts';
 
@@ -75,17 +75,18 @@ export function drawZephyrSilhouette(
 
   // Forward limb: a short quick jab-ready arm on the facing side so
   // attacks still read as coming from the front.
-  const flen = HALF_W * (1.0 + pose.limbExtend * 0.8);
+  const flen = HALF_W * (0.6 + pose.limbExtend * 1.2);
   const fx2 = facing * HALF_W * 0.7;
   const fRootY = topY + HEIGHT * 0.5;
   const vy = pose.limbVerticalScale ?? 0.5;
-  const [ftipX, ftipY] = aerialTip(
+  const [swingX, ftipY] = aerialTip(
     pose,
     fx2,
     fRootY,
     fx2 + facing * Math.cos(pose.limbAngle) * flen,
     fRootY + Math.sin(pose.limbAngle) * flen * vy,
   );
+  const ftipX = strikeTipX(pose, facing, swingX, ftipY - 2);
   g.poly(limbQuad(fx2, fRootY, ftipX, ftipY, 2));
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1.5 });
