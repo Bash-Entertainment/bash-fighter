@@ -23,7 +23,7 @@
 // gone.
 import type { Graphics } from 'pixi.js';
 import { drawEyes, type Expression, type EyeStyle } from './fighter-face.ts';
-import { aerialTip, limbQuad, type Pose } from './fighter-pose.ts';
+import { aerialTip, limbQuad, strikeTipX, type Pose } from './fighter-pose.ts';
 import { PALETTE } from './palette.ts';
 import { shadeEllipse, tonesOf } from './fighter-shading.ts';
 
@@ -59,17 +59,18 @@ export function drawWispSilhouette(
 
   // Long thin thread-like limb -- the longest, thinnest limb in the
   // cast, matching its longest-reach moveset.
-  const len = HALF_W * 3.2 + pose.limbExtend * HALF_W * 3.5;
+  const len = HALF_W * 1.6 + pose.limbExtend * HALF_W * 5.1;
   const rootX = facing * HALF_W * 0.9;
   const rootY = midY;
   const vy = pose.limbVerticalScale ?? 0.35;
-  const [tipX, tipY] = aerialTip(
+  const [swingX, tipY] = aerialTip(
     pose,
     rootX,
     rootY,
     rootX + facing * Math.cos(pose.limbAngle) * len,
     rootY + Math.sin(pose.limbAngle) * len * vy,
   );
+  const tipX = strikeTipX(pose, facing, swingX, tipY, 1.8);
   g.poly(limbQuad(rootX, rootY, tipX, tipY, 1));
   g.fill({ color: tones.limb });
   g.stroke({ color: PALETTE.fighterOutline, width: 1 });

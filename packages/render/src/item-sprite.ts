@@ -35,10 +35,22 @@ const SIZE = 9;
 export const BLAST_RING_HALF = 22;
 export const BLAST_RING_CORNER = 6;
 
+function isBombBlinkOn(fuseTicks: number): boolean {
+  return Math.floor(fuseTicks / 6) % 2 === 0;
+}
+
 export class ItemSprite {
   readonly root = new Graphics();
+  private drawnShape = '';
 
   draw(state: ItemVisualState): void {
+    const blinkOn = state.typeId === RenderItemTypeId.BOMB && state.armed && isBombBlinkOn(state.fuseTicks);
+    const shape = `${state.typeId}|${state.held ? 1 : 0}|${state.facing}|${state.armed ? 1 : 0}|${blinkOn ? 1 : 0}`;
+    if (shape === this.drawnShape) {
+      return;
+    }
+    this.drawnShape = shape;
+
     const g = this.root;
     g.clear();
 
@@ -106,7 +118,7 @@ export class ItemSprite {
     if (state.armed) {
       // Blink faster as the fuse runs down: alternate stripe visibility
       // based on fuseTicks parity bucketed to be visible per-frame.
-      const blinkOn = Math.floor(state.fuseTicks / 6) % 2 === 0;
+      const blinkOn = isBombBlinkOn(state.fuseTicks);
       if (blinkOn) {
         const h = BLAST_RING_HALF;
         g.roundRect(-h, -h, h * 2, h * 2, BLAST_RING_CORNER);
