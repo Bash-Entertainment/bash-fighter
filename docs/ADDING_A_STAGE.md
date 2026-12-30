@@ -99,6 +99,11 @@ is sent over the wire in `MatchStartMessage.arenaId`, see
 `docs/PROTOCOL.md` — never change an existing id once it has shipped,
 or reconnecting clients on an older build will build the wrong `Sim`).
 
+Then add a short one-line description keyed by that same `id` to
+`STAGE_NOTES` in `packages/app/src/guide/guide-copy.ts` (for example,
+`'my-stage': '...'`). `packages/app/test/guide-page.test.ts` fails if any
+stage in `ALL_ARENAS` is missing from `STAGE_NOTES`.
+
 **Registering a new arena changes `ALL_ARENAS.length`, and at least one
 existing test picks an arena with `ALL_ARENAS[seed % ALL_ARENAS.length]`**
 (`packages/sim/test/arena-shrink.test.ts`, the "the-foundry seed 1003"
@@ -116,12 +121,14 @@ stage is broken.
 
 `packages/render/src/arena-adapter.ts` and `packages/render/src/stage.ts`
 draw whatever `ArenaData` describes generically (platforms, walls, blast
-rect), so a new stage is visible with no render code changes at all.
-Stages that want a distinct visual identity beyond the generic renderer
-(background treatment, parallax, stage-specific decoration) add that in
-`packages/render/src/stage.ts`, keyed off the arena's `name` or `id` —
-look at how the existing stages differ there for the pattern. This
-step is optional; skip it for a first draft.
+rect, and `accentColor`), so a new stage is visible with no render code
+changes at all (unrecognised stage names fall back to the `'colosseum'`
+backdrop). Stages that want a distinct visual identity beyond the generic
+platforms and walls add a `BackdropId`, an `ARENA_NAME_TO_BACKDROP` entry
+keyed by `ArenaData.name`, and background drawing logic in
+`packages/render/src/backdrop.ts` — look at how the existing stages
+differ there for the pattern. This step is optional; skip it for a first
+draft.
 
 ## 5. Test it
 

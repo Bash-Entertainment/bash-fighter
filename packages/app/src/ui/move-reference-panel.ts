@@ -92,7 +92,8 @@ export class MoveReferencePanel {
     if (!entry) return;
     this.titleEl.textContent = `Move reference: ${entry.character.name}`;
     Array.from(this.tabsEl.children).forEach((el, i) => el.classList.toggle('active', i === index));
-    const moves = moveReferenceFor(entry.character);
+    const p1 = loadPersistedBindings()?.p1 ?? DEFAULT_P1_BINDING;
+    const moves = moveReferenceFor(entry.character, p1);
     this.listEl.innerHTML = '';
     for (const move of moves) {
       const row = document.createElement('div');
@@ -109,7 +110,7 @@ export class MoveReferencePanel {
     // health, break stun). The input shows the player's own binding, like the settings panel.
     // All interpolated values are controlled: move names come from repo content data and the
     // key label from a validated binding (a KeyboardEvent.code or the shipped default).
-    const shieldCode = loadPersistedBindings()?.p1.shield ?? DEFAULT_P1_BINDING.shield;
+    const shieldCode = p1.shield;
     const shieldRow = document.createElement('div');
     shieldRow.className = 'move-reference-row move-reference-shield';
     shieldRow.innerHTML = `
