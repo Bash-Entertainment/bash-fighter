@@ -190,3 +190,43 @@ test('buildReport: non-QA frame times are cross-tabulated by DPR and touch class
   assert.deepEqual(rows['1'].nonTouch, { sessions: 1, medianOfMedianFrameMs: 15, medianOfP95FrameMs: 25 });
   assert.deepEqual(rows.unknown.nonTouch, { sessions: 1, medianOfMedianFrameMs: 50, medianOfP95FrameMs: 90 });
 });
+
+test('buildReport: lists lobby leavers separately and never counts them as match leavers (#416)', () => {
+  const storeLines = [
+    sessionLine({
+      matchId: 'm-lobby',
+      qa: false,
+      leftInLobby: true,
+      eliminated: false,
+      endReason: 'disconnected',
+      matchAgeAtLeaveSec: null,
+      koCount: null,
+      deathCount: null,
+      hitsLanded: null,
+      damageDealt: null,
+    }),
+    sessionLine({
+      matchId: 'm-early',
+      qa: false,
+      eliminated: false,
+      endReason: 'disconnected',
+      matchAgeAtLeaveSec: 5,
+      leftBeforeFirstElimination: true,
+    }),
+    sessionLine({
+      matchId: 'm-elim',
+      qa: false,
+      eliminated: true,
+      endReason: 'eliminated',
+      matchAgeAtLeaveSec: 30,
+      leftBeforeFirstElimination: false,
+    }),
+  ];
+  const hs = buildReport({ storeLines, extraLines: [], feedbackCount: 0, since: null }).humanSessions.notQa;
+  assert.equal(hs.leftInLobby, 1);
+  assert.equal(hs.leftWhileAlive, 1, 'lobby leaver must not be counted under leftWhileAlive');
+  assert.equal(hs.eliminated, 1);
+  assert.equal(hs.actuallyPlaying.dropoff.neverStarted, 1);
+  assert.equal(hs.actuallyPlaying.dropoff.firstTenSeconds, 1);
+  assert.equal(hs.actuallyPlaying.dropoff.afterOwnElimination, 1);
+});

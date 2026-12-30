@@ -33,6 +33,7 @@ export function stashOrEmitSessionEnd(
     requeuedAtJoin: conn.requeuedAtJoin,
     leftAtMs: (deps.now ?? Date.now)(),
     leftAtTick: conn.match.tick,
+    leftInLobby: conn.match.phase === 'lobby',
   });
 }
 
