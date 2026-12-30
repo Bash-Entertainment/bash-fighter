@@ -14,13 +14,20 @@ export function isInPlay(f: FighterPresence): boolean {
 
 /** Where the camera should look for the local fighter. While that fighter
  * waits to respawn, this is the last place it was in play, so the picture
- * moves once (to the respawn) and not twice. */
+ * moves once (to the respawn) and not twice; but never below the lowest
+ * floor, where there is only empty space to look at. */
 export class LocalFollow {
   private last: { x: number; y: number } | null = null;
 
-  target(f: (FighterPresence & { x: number; y: number }) | undefined): { x: number; y: number } | null {
+  target(
+    f: (FighterPresence & { x: number; y: number }) | undefined,
+    stage?: { minY: number },
+  ): { x: number; y: number } | null {
     if (!f || f.eliminated) this.last = null;
     else if (isInPlay(f)) this.last = { x: f.x, y: f.y };
+    else if (this.last && stage) {
+      this.last = { x: this.last.x, y: Math.max(this.last.y, stage.minY) };
+    }
     return this.last;
   }
 }
