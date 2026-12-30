@@ -208,17 +208,16 @@ export class WaitingScreen {
    *  controls at all. */
   setSpectating(spectating: boolean): void {
     this.spectating = spectating;
-    const hint = this.root.querySelector('#waiting-hint') as HTMLDivElement;
     const explain = this.root.querySelector('#waiting-explain') as HTMLDivElement;
     if (spectating) {
       this.setShareLink(null);
       // The control hint is for someone about to fight; a watcher has no
       // fighter, so it is just noise (and a lie on a touch device).
-      hint.classList.add('hidden');
+      (this.root.querySelector('#waiting-hint') as HTMLDivElement).classList.add('hidden');
       explain.textContent = SPECTATING_WAITING_EXPLAIN;
       this.startBtn.classList.add('hidden');
     } else {
-      hint.classList.remove('hidden');
+      (this.root.querySelector('#waiting-hint') as HTMLDivElement).classList.remove('hidden');
       explain.textContent = NORMAL_WAITING_EXPLAIN;
       if (!this.connecting) this.startBtn.classList.remove('hidden');
     }
