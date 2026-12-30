@@ -227,3 +227,51 @@ test('a drop in a private lobby goes back to that lobby, by seat first and by co
     }
   });
 });
+
+test('a failed first connection before welcome keeps error and does not emit disconnected', async () => {
+  await withFakeEnv((NetMatch) => {
+    const states: ConnectionState[] = [];
+    const match = new NetMatch('ws://localhost:9999', {
+      onStateChange: (s) => states.push(s),
+    });
+
+    try {
+      match.connect('Tester');
+      const ws = FakeWebSocket.instances.at(-1)!;
+      ws.emit('error');
+      ws.emit('close');
+      assert.deepEqual(states, ['connecting', 'error']);
+    } finally {
+      match.stop();
+    }
+  });
+});
+
+test('a pre-welcome close without an error event still finishes in error', async () => {
+  await withFakeEnv((NetMatch) => {
+    const states: ConnectionState[] = [];
+    const match = new NetMatch('ws://localhost:9999', {
+      onStateChange: (s) => states.push(s),
+    });
+
+    try {
+      match.connect('Tester');
+      const ws = FakeWebSocket.instances.at(-1)!;
+      ws.emit('close');
+      assert.deepEqual(states, ['connecting', 'error']);
+    } finally {
+      match.stop();
+    }
+  });
+});
+
+test('unreachable server overlay uses distinct copy without claiming a match ended', async () => {
+  const { connectionFailureOverlay } = await import('../src/flow/online-match.ts');
+  const errCopy = connectionFailureOverlay('error');
+  assert.equal(errCopy.title, 'Could not reach the match server');
+  assert.doesNotMatch(errCopy.message, /last match is over/i);
+
+  const dropCopy = connectionFailureOverlay('disconnected');
+  assert.equal(dropCopy.title, 'Disconnected from the match');
+  assert.match(dropCopy.message, /last match is over/i);
+});
