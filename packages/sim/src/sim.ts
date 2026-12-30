@@ -1092,9 +1092,20 @@ export class Sim {
       this.hitMoveFrame[i] = this.data[base + FighterField.MOVE_FRAME] as number;
       this.hitShielding[i] = state === FighterStateId.SHIELD ? 1 : 0;
     }
-    // Apply item swings after every fighter has stepped (#390): a lower
-    // slot's bat hit must not put a higher slot into HITSTUN before its own
-    // swing is recorded, so both same-tick swings land.
+    // Apply item uses after every fighter has stepped (#390, #424): resolve
+    // heal items first so a same-tick bat hit counts in full regardless of
+    // slot order, then resolve all remaining held items (e.g. bat swings)
+    // without a lower slot's hit cancelling a higher slot's swing.
+    for (let i = 0; i < this.numFighters; i++) {
+      const slot = this.pendingItemUse[i] as number;
+      if (slot < 0) continue;
+      const typeId = this.itemsData[slot * ItemField.FIELD_COUNT + ItemField.TYPE] as number;
+      const type = findItemType(this.itemSet, typeId);
+      if (type?.kind === 'heal') {
+        this.pendingItemUse[i] = -1;
+        this.useHeldItem(i, slot);
+      }
+    }
     for (let i = 0; i < this.numFighters; i++) {
       const slot = this.pendingItemUse[i] as number;
       if (slot >= 0) {
