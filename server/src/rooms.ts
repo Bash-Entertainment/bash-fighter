@@ -1,7 +1,7 @@
 // Lobby/room manager: assigns connecting clients to a filling match, starts
 // matches, and garbage-collects ended ones. Many independent Match objects;
 // this class never runs a sim itself.
-import { Match, RECONNECT_GRACE_MS, TICK_HZ, seedFromMatchId, type MatchEvents } from './match.ts';
+import { Match, RECONNECT_GRACE_MS, TICK_HZ, type MatchEvents } from './match.ts';
 import { botName } from '@bash-fighter/sim/src/ai/bot.ts';
 import { seedRng, nextBounded } from '@bash-fighter/sim/src/math/prng.ts';
 import { ALL_CHARACTERS } from '@bash-fighter/content/src/characters.ts';
@@ -87,11 +87,18 @@ export class RoomManager {
   readonly capacity: number;
   readonly minimum: number;
   private readonly makeEvents: (matchId: string) => MatchEvents;
+  private readonly seedSalt: string;
 
-  constructor(makeEvents: (matchId: string) => MatchEvents, capacity = DEFAULT_CAPACITY, minimum = DEFAULT_MINIMUM) {
+  constructor(
+    makeEvents: (matchId: string) => MatchEvents,
+    capacity = DEFAULT_CAPACITY,
+    minimum = DEFAULT_MINIMUM,
+    seedSalt = '',
+  ) {
     this.makeEvents = makeEvents;
     this.capacity = capacity;
     this.minimum = minimum;
+    this.seedSalt = seedSalt;
   }
 
   get matchCount(): number {
@@ -214,7 +221,7 @@ export class RoomManager {
   private createMatch(requeued: boolean, firstMatch = false, capacity = this.capacity): Match {
     const matchNumber = this.nextId;
     const id = `m${this.nextId++}`;
-    const match = new Match(id, capacity, Math.min(this.minimum, capacity), this.makeEvents(id));
+    const match = new Match(id, capacity, Math.min(this.minimum, capacity), this.makeEvents(id), this.seedSalt);
     // Mode rotation (2026-09-11, Timed Brawl launch, see
     // server/src/mode-rotation.ts): decided once per created match, not
     // per connecting player -- every seat that joins this match sees
@@ -434,16 +441,15 @@ export class RoomManager {
   private fillWithBots(match: Match): void {
     const target = Math.max(match.seats.length, Math.min(match.botFillSeats, Math.max(BOT_FILL_TARGET, match.minimum)));
     // Bots get a character deterministically drawn from the roster, seeded
-    // from the match id + slot index (never Math.random), so every client
-    // that reconstructs the sim from the same match id picks the same
+    // from the match seed + slot index (never Math.random), so every client
+    // that reconstructs the sim from the same seed picks the same
     // characters -- see resolveCharacterId in match.ts for how seat
     // characterId flows into createMatchSim. Human seats are untouched;
     // this only fills in a characterId for the isBot=true seats added here.
-    const matchSeed = seedFromMatchId(match.id);
     let botIndex = 0;
     while (match.seats.length < target) {
       const slot = match.seats.length;
-      const rng = seedRng((matchSeed ^ (slot * 0x9e3779b9)) >>> 0);
+      const rng = seedRng((match.seed ^ (slot * 0x9e3779b9)) >>> 0);
       const draw = nextBounded(rng, ALL_CHARACTERS.length);
       const characterId = ALL_CHARACTERS[draw.value]!.id;
       match.addSeat(botName(botIndex), true, characterId);
