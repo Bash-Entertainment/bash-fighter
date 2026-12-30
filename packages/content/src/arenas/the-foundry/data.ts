@@ -4,10 +4,11 @@
 // removes neither -- the floor is one unbroken solid slab -- and instead
 // drops two full-height walls straight up out of it, splitting ground
 // level into a left/centre/right pocket that cannot be walked between.
-// The only way across is up and over: two low pass-through ledges sit
-// just above each wall's top, so crossing means committing to a jump
-// arc through open air over a wall that will not budge, not drifting
-// past a platform edge. This is the stage's genuinely new primitive use:
+// The only way across is up and over: two pass-through ledges sit just
+// above each wall's top (y=175 above maxY=170), so crossing means
+// committing to a jump arc through open air over a wall that will not
+// budge, not drifting past a platform edge. This is the stage's genuinely
+// new primitive use:
 // the other two stages use walls (Spire) or gaps (Undercroft) but never
 // a wall that fully encloses ground-level pockets a fighter spawns
 // inside of.
@@ -27,24 +28,26 @@ export const THE_FOUNDRY_ARENA: ArenaData = {
     // there is no chasm here, unlike The Undercroft. Wide enough alone
     // to hold all 20 spawns under the fully-shrunk endgame rectangle.
     { minX: fx.fromInt(-440), maxX: fx.fromInt(440), y: fx.fromInt(0) },
-    // Left crossing ledge: sits just above the left wall's top, wide
-    // enough to land on deliberately but too narrow to camp safely.
-    // Pass-through so a fighter who crosses can bail downward into
-    // either neighbouring chamber instead of only forward/back along it.
-    { minX: fx.fromInt(-190), maxX: fx.fromInt(-90), y: fx.fromInt(150), kind: 'pass-through' },
+    // Left crossing ledge: sits just above the left wall's top (y=175 vs
+    // wall maxY=170), reachable with a normal jump + double jump by all
+    // eight roster fighters, and wide enough to land on deliberately without
+    // being stopped by the wall below. Pass-through so a fighter who crosses
+    // can bail downward into either neighbouring chamber instead of only
+    // forward/back along it.
+    { minX: fx.fromInt(-190), maxX: fx.fromInt(-90), y: fx.fromInt(175), kind: 'pass-through' },
     // Right crossing ledge: mirror of the left.
-    { minX: fx.fromInt(90), maxX: fx.fromInt(190), y: fx.fromInt(150), kind: 'pass-through' },
+    { minX: fx.fromInt(90), maxX: fx.fromInt(190), y: fx.fromInt(175), kind: 'pass-through' },
     // A single small perch above the centre chamber -- the stage's one
-    // king-of-the-hill spot, positioned so it does not directly connect
-    // to either crossing ledge (a fighter must commit to a full jump arc
-    // from the centre floor, not a short hop from a ledge).
+    // king-of-the-hill spot, separated horizontally from both crossing
+    // ledges so contesting it still takes a jump from a crossing ledge
+    // or a recovery from below.
     { minX: fx.fromInt(-40), maxX: fx.fromInt(40), y: fx.fromInt(210), kind: 'pass-through' },
   ],
   // The two chamber-dividing walls. Full-height from the floor (y=0) to
-  // just above the crossing ledges (y=170), so a fighter cannot walk,
-  // jump-cancel through the side, or be knocked sideways through a wall
-  // at any height a grounded or lightly-airborne fighter would occupy --
-  // only clearing the ledge height at y=150 gets over the top.
+  // y=170, stopping just below the y=175 crossing ledges so a fighter
+  // cannot walk, jump-cancel through the side, or be knocked sideways
+  // through a wall below ledge height, while reaching a crossing ledge at
+  // y=175 gets cleanly over the top without the wall splitting the ledge.
   walls: [
     { x: fx.fromInt(-140), minY: fx.fromInt(0), maxY: fx.fromInt(170) },
     { x: fx.fromInt(140), minY: fx.fromInt(0), maxY: fx.fromInt(170) },

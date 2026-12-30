@@ -28,20 +28,24 @@ cp packages/content/src/characters/placeholder/animation.ts \
 Edit `scout/data.ts`:
 
 - Rename the exported constant to `SCOUT_CHARACTER` and set
-  `name: 'Scout'`.
-- Adjust `weight`, `hurtboxWidth`, `hurtboxHeight`, and the four moves'
+  `name: 'Scout'` (and a short newcomer-facing `blurb` for the
+  character-select card).
+- Adjust `weight`, `hurtboxWidth`, `hurtboxHeight`, and the five moves'
   hitboxes (`damage`, `baseKnockback`, `knockbackGrowth`, `offsetX/Y`,
   `width`/`height`, `angleIdx`) to fit the character you're building. Every
   numeric value goes through `fromFloat`/`fromInt` from
   `packages/sim/src/math/fixed.ts` — never a raw float — because sim state
   is fixed-point (Q16.16) for determinism.
-- `moves` needs exactly the four slots the sim expects: `MoveId.JAB`,
-  `MoveId.FTILT`, `MoveId.UAIR`, `MoveId.DAIR` (see
-  `packages/sim/src/moves/types.ts` for the enum).
+- `moves` needs the five slots the sim expects: `MoveId.JAB`,
+  `MoveId.FTILT`, `MoveId.UAIR`, `MoveId.DAIR`, and `MoveId.SPECIAL`
+  (see `packages/sim/src/moves/types.ts` for the enum).
 
 Edit `scout/animation.ts` similarly — tune `AnimationParams` (windup,
 swing, run cycle, hitstun shake) to match Scout's feel; the placeholder
-values are a reasonable neutral starting point.
+values are a reasonable neutral starting point. Note that editing this
+file alone isn't enough: you must also register `SCOUT_ANIMATION` in
+`packages/content/src/animation-registry.ts` (step 4), or the renderer
+will silently fall back to `PLACEHOLDER_ANIMATION`.
 
 ## 2. Run the content validator
 
@@ -105,11 +109,11 @@ import { drawScoutSilhouette } from './fighter-shape-scout.ts';
   drawScoutSilhouette(g, tint, facing, pose, expression);
 ```
 
-## 4. Add it to the roster
+## 4. Add it to the roster and registries
 
-The roster is one file, `packages/content/src/characters.ts` — this is
-the only place a new character needs to be wired up for the character
-select screen, local bot-fill, and the online join protocol to see it:
+Wire the new character up across these four files:
+
+1. **Roster (`packages/content/src/characters.ts`):** add `{ id: 'scout', character: SCOUT_CHARACTER }` to `ALL_CHARACTERS` so character select, local bot-fill, and the online join protocol can see it:
 
 ```ts
 import { SCOUT_CHARACTER } from './characters/scout/data.ts';
@@ -121,10 +125,20 @@ export const ALL_CHARACTERS: readonly CharacterEntry[] = [
 ];
 ```
 
-Also re-export `SCOUT_CHARACTER` from `packages/content/src/index.ts`
-alongside the other characters, so other packages can import it directly
-if they need to (tests, tools) without reaching into the characters
-subfolder.
+2. **Animation registry (`packages/content/src/animation-registry.ts`):** add `SCOUT_ANIMATION` to `ANIMATION_BY_CHARACTER_NAME`, keyed by `SCOUT_CHARACTER.name` (e.g. `Scout: SCOUT_ANIMATION`, not the lowercase `id`). Without this entry, custom `AnimationParams` are silently ignored in favor of `PLACEHOLDER_ANIMATION`, and `packages/content/test/animation-registry.test.ts` fails:
+
+```ts
+import { SCOUT_ANIMATION } from './characters/scout/animation.ts';
+// ...
+export const ANIMATION_BY_CHARACTER_NAME: Readonly<Record<string, AnimationParams>> = {
+  // ...
+  Scout: SCOUT_ANIMATION,
+};
+```
+
+3. **Package exports (`packages/content/src/index.ts`):** re-export `SCOUT_CHARACTER` and `SCOUT_ANIMATION` alongside the other characters so other packages and tests can import them directly without reaching into the `characters/` subfolder.
+
+4. **Guide copy (`packages/app/src/guide/guide-copy.ts`):** add a short one-line advice string for `'scout'` in `FIGHTER_ADVICE` (keyed by roster `id`). `packages/app/test/guide-page.test.ts` fails if any character in `ALL_CHARACTERS` is missing from `FIGHTER_ADVICE`.
 
 ## 5. Verify and open the PR
 

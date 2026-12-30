@@ -253,7 +253,7 @@ change a reviewer needs to know about.
 
 Characters are data, not code changes to the sim. Each character lives in
 its own directory under `packages/content/src/characters/<name>/`, with a
-`data.ts` describing its stats and four-move kit and an `animation.ts` for
+`data.ts` describing its stats and five-move kit and an `animation.ts` for
 its pose data. The existing characters (`placeholder`, `ballast`,
 `voltling`, `reed`, `scrapper`, `anchor`, `zephyr`, `wisp`) are the
 reference pattern — copy the closest archetype to what you're building

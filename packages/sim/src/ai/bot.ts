@@ -21,6 +21,7 @@ import { ItemTypeId } from '../items/types.ts';
 import type { Sim, FighterSnapshot } from '../sim.ts';
 import { MAX_ITEMS, MAX_JUMPS, MOVE_SPEED } from '../sim.ts';
 import { AirRecovery } from './air-recovery.ts';
+import { WallClimb } from './wall-climb.ts';
 
 export const BotDifficulty = {
   EASY: 0,
@@ -398,6 +399,7 @@ export class BotController {
   readonly difficulty: BotDifficultyValue;
   private rng: RngState;
   private readonly recovery: AirRecovery;
+  private readonly wallClimb = new WallClimb();
   private decisionCooldown = 0;
   private cached: InputFrame = makeInputFrame();
   /** Sticky target index (-1 = none yet). Kept across decisions so bots
@@ -467,7 +469,8 @@ export class BotController {
     }
     const chosen = this.avoidBombs(sim, self, this.chooseInput(sim, self));
     const target = this.targetIndex >= 0 ? sim.getFighter(this.targetIndex) : null;
-    return this.recovery.apply(self, chosen, target, sim.getArena().platforms);
+    const { platforms, walls } = sim.getArena();
+    return this.recovery.apply(self, this.wallClimb.apply(self, chosen, target, walls ?? []), target, platforms);
   }
 
   private chooseInput(sim: Sim, self: FighterSnapshot): InputFrame {

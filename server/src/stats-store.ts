@@ -55,6 +55,9 @@ export interface StoredSessionEndRecord {
   winCondition: string | null;
   eliminated: boolean;
   endReason: string;
+  /** True when the player disconnected while the match was still in the lobby
+   *  and never reclaimed their seat (#416). */
+  leftInLobby?: boolean;
   sessionDurationSec: number;
   koCount: number | null;
   deathCount: number | null;
@@ -407,6 +410,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
     const report = conn.lastReport;
     const profile = conn.profile;
     const endReason = sessionEndReason(conn, match);
+    const leftInLobby = Boolean(conn.leftInLobby);
     const derived = computeDerivedPlayMetrics(conn, match);
     const endedAtMs = conn.leftAtMs ?? now();
     const record: StoredSessionEndRecord = {
@@ -415,15 +419,16 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       matchId: match.id,
       winCondition: match.winCondition ?? null,
       weaponDrop: match.weaponDrop,
-      eliminated: seat.eliminated,
+      eliminated: leftInLobby ? false : seat.eliminated,
       endReason,
+      ...(leftInLobby ? { leftInLobby: true } : {}),
       sessionDurationSec: Number(((endedAtMs - seat.joinedAt) / 1000).toFixed(1)),
-      koCount: match.sim ? match.sim.getFighter(conn.slot).koCount : null,
-      deathCount: match.sim ? match.sim.getFighter(conn.slot).deathCount : null,
-      attackPresses: seat.attackPresses ?? null,
-      specialPresses: seat.specialPresses ?? null,
-      hitsLanded: seat.hitsLanded ?? null,
-      damageDealt: seat.damageDealt == null ? null : Math.round(seat.damageDealt / 65536),
+      koCount: leftInLobby ? null : match.sim ? match.sim.getFighter(conn.slot).koCount : null,
+      deathCount: leftInLobby ? null : match.sim ? match.sim.getFighter(conn.slot).deathCount : null,
+      attackPresses: leftInLobby ? null : seat.attackPresses ?? null,
+      specialPresses: leftInLobby ? null : seat.specialPresses ?? null,
+      hitsLanded: leftInLobby ? null : seat.hitsLanded ?? null,
+      damageDealt: leftInLobby || seat.damageDealt == null ? null : Math.round(seat.damageDealt / 65536),
       touchActive: profile?.touchActive ?? null,
       firstInputMs: report?.firstInputMs ?? null,
       inputTicks: report?.inputTicks ?? null,
@@ -477,7 +482,7 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
       renderStalled: report?.renderStalled ?? null,
       renderResolution: report?.renderResolution ?? null,
       resolutionDowngrades: report?.resolutionDowngrades ?? null,
-      trace: seat.trace.entries,
+      trace: leftInLobby ? [] : seat.trace.entries,
     };
     appendStatsLine(logPath, record);
   }
