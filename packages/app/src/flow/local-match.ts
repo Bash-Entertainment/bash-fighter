@@ -143,6 +143,9 @@ export class LocalMatchFlow {
       return;
     }
     localMatch.start();
+    // A panel left open from the previous match still covers the game, so
+    // do not let the new match run behind it (#471).
+    if (session.hasOpenPanel()) localMatch.pause();
     // Local two-player harness: touch, if available, always drives slot 0
     // (the local human) same as online mode -- P2 stays keyboard/gamepad
     // only, matching the existing "second local player has no on-screen
