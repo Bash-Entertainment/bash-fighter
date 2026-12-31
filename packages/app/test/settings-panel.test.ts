@@ -28,6 +28,7 @@ async function withPanel(
       controllerVibration: boolean[];
       phoneVibration: boolean[];
       volume: number[];
+      menuMusic: boolean[];
     };
     fireKeydown: (code: string) => void;
     clickKeyButton: (slot: 0 | 1, fieldIndex: number) => void;
@@ -44,12 +45,14 @@ async function withPanel(
       controllerVibration: boolean[];
       phoneVibration: boolean[];
       volume: number[];
+      menuMusic: boolean[];
     } = {
       binding: [],
       reducedMotion: [],
       controllerVibration: [],
       phoneVibration: [],
       volume: [],
+      menuMusic: [],
     };
     const panel = new SettingsPanel(
       parent as unknown as HTMLElement,
@@ -61,6 +64,7 @@ async function withPanel(
         phoneVibration: true,
         isTouchDevice: options.isTouchDevice ?? (() => true),
         volume: 1,
+        menuMusic: true,
       },
       {
         onBindingChange: (slot, binding) => calls.binding.push([slot, binding]),
@@ -68,6 +72,7 @@ async function withPanel(
         onControllerVibrationChange: (enabled) => calls.controllerVibration.push(enabled),
         onPhoneVibrationChange: (enabled) => calls.phoneVibration.push(enabled),
         onVolumeChange: (volume) => calls.volume.push(volume),
+        onMenuMusicChange: (enabled) => calls.menuMusic.push(enabled),
       },
     );
     const fireKeydown = (code: string): void => {
@@ -156,10 +161,15 @@ test('Reset all settings restores reduced motion and volume, not just key bindin
     const volumeSlider = root.querySelector('.settings-volume-slider')!;
     volumeSlider.value = '40';
     volumeSlider.dispatchEvent(new Event('input'));
+    const menuMusicCheckbox = root.querySelector('.settings-menu-music-checkbox')!;
+    assert.equal(menuMusicCheckbox.checked, true, 'menu music defaults to on');
+    menuMusicCheckbox.checked = false;
+    menuMusicCheckbox.dispatchEvent(new Event('change'));
     assert.deepEqual(calls.reducedMotion, [true]);
     assert.deepEqual(calls.controllerVibration, [false]);
     assert.deepEqual(calls.phoneVibration, [false]);
     assert.deepEqual(calls.volume, [0.4]);
+    assert.deepEqual(calls.menuMusic, [false]);
 
     const resetBtn = root.querySelector('.settings-reset-btn')!;
     resetBtn.dispatchEvent(new Event('click'));
@@ -169,10 +179,12 @@ test('Reset all settings restores reduced motion and volume, not just key bindin
     assert.equal(calls.controllerVibration.at(-1), true, 'reset should turn controller vibration back on');
     assert.equal(calls.phoneVibration.at(-1), true, 'reset should turn phone vibration back on');
     assert.equal(calls.volume.at(-1), 1, 'reset should restore full volume');
+    assert.equal(calls.menuMusic.at(-1), true, 'reset should turn menu music back on');
     assert.equal(reducedMotionCheckbox.checked, false, 'checkbox UI should reflect the reset');
     assert.equal(vibrationCheckbox.checked, true, 'vibration checkbox UI should reflect the reset');
     assert.equal(phoneVibrationCheckbox.checked, true, 'phone vibration checkbox UI should reflect the reset');
     assert.equal(volumeSlider.value, '100', 'slider UI should reflect the reset');
+    assert.equal(menuMusicCheckbox.checked, true, 'menu music checkbox UI should reflect the reset');
   });
 });
 

@@ -16,6 +16,7 @@ import { setReducedMotion } from '@bash-fighter/render';
 const REDUCED_MOTION_KEY = 'bash-fighter-reduced-motion';
 const CONTROLLER_VIBRATION_KEY = 'bash-fighter-controller-vibration';
 const PHONE_VIBRATION_KEY = 'bash-fighter-phone-vibration';
+const MENU_MUSIC_KEY = 'bash-fighter-menu-music';
 
 function readStoredBoolPref(key: string): boolean | null {
   try {
@@ -64,6 +65,7 @@ export class PlayerPreferences {
   private reducedMotionPref: boolean;
   private controllerVibrationPref: boolean;
   private phoneVibrationPref: boolean;
+  private menuMusicPref: boolean;
 
   constructor() {
     const persisted = loadPersistedBindings();
@@ -74,6 +76,7 @@ export class PlayerPreferences {
     this.reducedMotionPref = loadReducedMotionPref();
     this.controllerVibrationPref = loadBoolPref(CONTROLLER_VIBRATION_KEY, true);
     this.phoneVibrationPref = loadBoolPref(PHONE_VIBRATION_KEY, true);
+    this.menuMusicPref = loadBoolPref(MENU_MUSIC_KEY, true);
     setReducedMotion(this.reducedMotionPref);
   }
 
@@ -87,6 +90,10 @@ export class PlayerPreferences {
 
   get phoneVibration(): boolean {
     return this.phoneVibrationPref;
+  }
+
+  get menuMusic(): boolean {
+    return this.menuMusicPref;
   }
 
   setBinding(slot: 0 | 1, binding: KeyBinding): void {
@@ -109,6 +116,11 @@ export class PlayerPreferences {
   setPhoneVibration(enabled: boolean): void {
     this.phoneVibrationPref = enabled;
     saveBoolPref(PHONE_VIBRATION_KEY, enabled);
+  }
+
+  setMenuMusic(enabled: boolean): void {
+    this.menuMusicPref = enabled;
+    saveBoolPref(MENU_MUSIC_KEY, enabled);
   }
 
   applyBindings(input: BindableInput): void {

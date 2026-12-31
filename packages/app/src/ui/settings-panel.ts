@@ -86,6 +86,8 @@ export interface SettingsPanelHost {
   onPhoneVibrationChange?: (enabled: boolean) => void;
   /** Called when the volume slider changes, 0..1 (issue #14). */
   onVolumeChange: (volume: number) => void;
+  /** Called when the menu music toggle changes (#441). */
+  onMenuMusicChange?: (enabled: boolean) => void;
 }
 
 export class SettingsPanel {
@@ -113,6 +115,7 @@ export class SettingsPanel {
   private controllerVibration: boolean;
   private phoneVibration: boolean;
   private volume: number;
+  private menuMusic: boolean;
   private readonly host: SettingsPanelHost;
   private readonly dialogFocus: DialogFocusController;
   private readonly isTouchDevice: () => boolean;
@@ -122,6 +125,7 @@ export class SettingsPanel {
   private readonly phoneVibrationRow: HTMLLabelElement;
   private readonly volumeSlider: HTMLInputElement;
   private readonly volumeValueEl: HTMLSpanElement;
+  private readonly menuMusicCheckbox: HTMLInputElement;
   private readonly noticeEl: HTMLDivElement;
 
   constructor(
@@ -134,6 +138,7 @@ export class SettingsPanel {
       phoneVibration?: boolean;
       isTouchDevice?: () => boolean;
       volume: number;
+      menuMusic?: boolean;
     },
     host: SettingsPanelHost,
   ) {
@@ -142,6 +147,7 @@ export class SettingsPanel {
     this.reducedMotion = initial.reducedMotion;
     this.controllerVibration = initial.controllerVibration ?? true;
     this.phoneVibration = initial.phoneVibration ?? true;
+    this.menuMusic = initial.menuMusic ?? true;
     this.isTouchDevice =
       initial.isTouchDevice ??
       (() => typeof navigator !== 'undefined' && typeof window !== 'undefined' && isTouchCapable());
@@ -185,6 +191,10 @@ export class SettingsPanel {
             <span class="settings-row-label">Volume</span>
             <input type="range" class="settings-volume-slider" min="0" max="100" step="1" aria-label="Volume">
             <span class="settings-volume-value"></span>
+          </label>
+          <label class="settings-row settings-checkbox-row">
+            <span class="settings-row-label">Menu music</span>
+            <input type="checkbox" class="settings-menu-music-checkbox" aria-label="Menu music">
           </label>
         </div>
       </div>
@@ -245,6 +255,15 @@ export class SettingsPanel {
       this.volumeValueEl.textContent = `${Math.round(this.volume * 100)}%`;
       this.host.onVolumeChange(this.volume);
     });
+    this.menuMusicCheckbox = bindCheckbox(
+      this.root,
+      '.settings-menu-music-checkbox',
+      this.menuMusic,
+      (checked) => {
+        this.menuMusic = checked;
+        this.host.onMenuMusicChange?.(this.menuMusic);
+      },
+    );
     parent.appendChild(this.root);
     this.render();
   }
@@ -312,6 +331,10 @@ export class SettingsPanel {
     this.volumeSlider.value = '100';
     this.volumeValueEl.textContent = '100%';
     this.host.onVolumeChange(this.volume);
+
+    this.menuMusic = true;
+    this.menuMusicCheckbox.checked = true;
+    this.host.onMenuMusicChange?.(this.menuMusic);
 
     this.render();
   }
