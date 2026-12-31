@@ -1,0 +1,8 @@
+{
+  // Browser code only, checked against what Safari 14 supports: newer built-ins such as Object.hasOwn crash there.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2021", "DOM", "DOM.Iterable"]
+  },
+  "include": ["packages/*/src/**/*.ts"]
+}

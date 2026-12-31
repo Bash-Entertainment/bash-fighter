@@ -1,7 +1,7 @@
-// Rate-limited HTTP handlers for unauthenticated beacon endpoints (/api/share, /api/title).
+// Rate-limited HTTP handlers for unauthenticated beacon endpoints (/api/share, /api/title, /api/end-screen).
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { clientAddress, createRateLimiter, sendJson } from './rate-limit.ts';
-import { parseTitleBeacon, type StatsRecorder } from './stats-store.ts';
+import { parseEndScreenBeacon, parseTitleBeacon, type StatsRecorder } from './stats-store.ts';
 
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
 const DEFAULT_TITLE_RATE_LIMIT_MAX = 30;
@@ -89,6 +89,24 @@ export function createTitleBeaconHandler(recorder: StatsRecorder, options: Beaco
         parsed = null;
       }
       if (parsed) recorder.recordTitle(parsed);
+    },
+    options,
+  );
+}
+
+/** End-screen outcome beacon; see stats-store.ts parseEndScreenBeacon. */
+export function createEndScreenBeaconHandler(recorder: StatsRecorder, options: BeaconHandlerOptions = {}) {
+  return createRateLimitedBeaconHandler(
+    DEFAULT_TITLE_RATE_LIMIT_MAX,
+    DEFAULT_TITLE_MAX_BODY_BYTES,
+    (body) => {
+      let parsed = null;
+      try {
+        parsed = parseEndScreenBeacon(JSON.parse(body));
+      } catch {
+        parsed = null;
+      }
+      if (parsed) recorder.recordEndScreen(parsed);
     },
     options,
   );
