@@ -1174,8 +1174,11 @@ export class Sim {
     this.refillWeapons();
     this.trySpawnHazard();
     let eliminatedThisTick = 0;
+    // Snapshot the crown once per tick: reading it per victim lets a KO earlier in
+    // the same loop move the crown, making same-tick KOs depend on slot order.
+    const crownHolder = this.getCrownHolder();
     for (let i = 0; i < this.numFighters; i++) {
-      if (this.checkBlastZone(i)) {
+      if (this.checkBlastZone(i, crownHolder)) {
         eliminatedThisTick++;
       }
     }
@@ -2357,7 +2360,7 @@ export class Sim {
     return fx.mul(RING_HARD_MARGIN, t);
   }
 
-  private checkBlastZone(index: number): boolean {
+  private checkBlastZone(index: number, crownHolder: number | null): boolean {
     const base = index * FighterField.FIELD_COUNT;
     const d = this.data;
     const state = d[base + FighterField.STATE] as number;
@@ -2475,7 +2478,7 @@ export class Sim {
     const creditedAttacker = cause === 'knockout' ? attacker : -1;
     if (creditedAttacker >= 0) {
       const attackerBase = creditedAttacker * FighterField.FIELD_COUNT;
-      const bonus = this.getCrownHolder() === index ? CROWN_KO_VALUE : 1;
+      const bonus = crownHolder === index ? CROWN_KO_VALUE : 1;
       d[attackerBase + FighterField.KO_COUNT] = (d[attackerBase + FighterField.KO_COUNT] as number) + bonus;
     }
     this.eliminationEvents.push({
