@@ -15,7 +15,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMatchSim, ALL_CHARACTERS, pickArenaId } from '@bash-fighter/content';
-import { buildLocalBots, buildTickInputs } from '../src/local-crowd-bots.ts';
+import { buildLocalBots, buildLocalNames, buildTickInputs } from '../src/local-crowd-bots.ts';
 
 const N = 20;
 const SEED = 424242;
@@ -85,4 +85,25 @@ test('a crowd match is reproducible for a given seed', () => {
   simA.saveState(bufA);
   simB.saveState(bufB);
   assert.deepEqual(Array.from(bufA), Array.from(bufB));
+});
+
+test('local match CPU names vary by seed, repeat identically for the same seed, and stay unique (#443)', () => {
+  const botsA = buildLocalBots(101, N, HUMAN_SLOT_COUNT);
+  const botsB = buildLocalBots(202, N, HUMAN_SLOT_COUNT);
+  const namesA1 = buildLocalNames(101, botsA, N);
+  const namesA2 = buildLocalNames(101, botsA, N);
+
+  assert.deepEqual(namesA1, namesA2, 'same seed must produce identical local CPU names');
+  for (let slot = 0; slot < HUMAN_SLOT_COUNT; slot++) {
+    assert.equal(namesA1[slot], '', `human slot ${slot} should remain unnamed`);
+  }
+  const cpuNamesA = namesA1.slice(HUMAN_SLOT_COUNT);
+  assert.equal(cpuNamesA.length, N - HUMAN_SLOT_COUNT);
+  for (const name of cpuNamesA) {
+    assert.ok(name.startsWith('CPU '), `bot name "${name}" must carry the CPU prefix`);
+  }
+  assert.equal(new Set(cpuNamesA).size, cpuNamesA.length, 'no CPU name may repeat within a 20-fighter match');
+
+  const sampleFirstBotNames = [101, 202, 303, 404, 505].map((s) => buildLocalNames(s, botsB, N)[HUMAN_SLOT_COUNT]);
+  assert.ok(new Set(sampleFirstBotNames).size > 1, 'different seeds should produce different CPU names');
 });

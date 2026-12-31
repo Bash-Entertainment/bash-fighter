@@ -1095,8 +1095,13 @@ const BOT_NAME_POOL = [
 ];
 
 /** Plausible, human-scannable bot name — prefixed so it's never confused
- * with a real player's chosen name in the lobby list. */
-export function botName(index: number): string {
-  const name = BOT_NAME_POOL[index % BOT_NAME_POOL.length] ?? 'Bot';
+ * with a real player's chosen name in the lobby list. Starts at a
+ * deterministic seed-derived offset into the pool so different matches
+ * see different bot names while avoiding duplicates within a match
+ * until the pool wraps. */
+export function botName(index: number, seed = 0): string {
+  const safeSeed = Number.isFinite(seed) ? Math.trunc(seed) : 0;
+  const offset = nextBounded(seedRng(safeSeed), BOT_NAME_POOL.length).value;
+  const name = BOT_NAME_POOL[(offset + index) % BOT_NAME_POOL.length] ?? 'Bot';
   return `CPU ${name}`;
 }
