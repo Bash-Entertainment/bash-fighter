@@ -472,7 +472,7 @@ export class RoomManager {
       const rng = seedRng((match.seed ^ (slot * 0x9e3779b9)) >>> 0);
       const draw = nextBounded(rng, ALL_CHARACTERS.length);
       const characterId = ALL_CHARACTERS[draw.value]!.id;
-      match.addSeat(botName(botIndex), true, characterId);
+      match.addSeat(botName(botIndex, match.seed), true, characterId);
       botIndex++;
     }
   }
