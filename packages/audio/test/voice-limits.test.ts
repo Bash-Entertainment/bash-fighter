@@ -223,7 +223,7 @@ describe('AudioManager: a multi-hit-plus-KO frame stays bounded', () => {
     // Fill all 14 general voice slots with cues across consecutive instants. Global stingers
     // (isOwn unset) are used because other fighters' cues are rate-limited to one per window.
     const fillers = [
-      ...Array(4).fill(() => audio.playArenaShrink()),
+      ...Array(4).fill(() => audio.playItemPickup()),
       ...Array(4).fill(() => audio.playItemSpawn()),
       ...Array(4).fill(() => audio.playFinalTwo()),
       ...Array(2).fill(() => audio.playItemUse()),
