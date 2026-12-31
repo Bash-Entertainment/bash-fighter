@@ -105,7 +105,7 @@ npm install
 npm test            # packages/*/test — see "Running the tests" below
 npm run test:server # server/test — not covered by `npm test`
 npm run test:all     # both of the above; what CI runs
-npm run typecheck   # tsc --noEmit -p tsconfig.json
+npm run typecheck   # types, plus a check that browser code runs on Safari 14
 npm run lint         # eslint .
 ```
 
