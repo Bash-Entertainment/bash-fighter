@@ -1185,20 +1185,24 @@ export class Sim {
     if (eliminatedThisTick > 0) {
       const remainingAfter = this.numFighters - (this.eliminatedCount + eliminatedThisTick);
       const isFinalDraw = remainingAfter === 0 && eliminatedThisTick > 1;
-      if (isFinalDraw) {
-        this.eliminatedCount = (this.eliminatedCount + eliminatedThisTick) | 0;
-      }
+      // Everyone knocked out on the same tick shares the best place still free
+      // among them (slot order must not decide places).
+      const place = isFinalDraw ? 2 : this.numFighters - (this.eliminatedCount + eliminatedThisTick) + 1;
       for (let i = 0; i < this.numFighters; i++) {
         const base = i * FighterField.FIELD_COUNT;
         if (
           (this.data[base + FighterField.ELIMINATED] as number) !== 0 &&
           (this.data[base + FighterField.ELIMINATED_TICK] as number) === this.tick
         ) {
-          if (isFinalDraw) {
-            this.data[base + FighterField.PLACEMENT] = 2;
-          } else {
-            this.eliminatedCount = (this.eliminatedCount + 1) | 0;
-            this.data[base + FighterField.PLACEMENT] = this.numFighters - this.eliminatedCount + 1;
+          this.data[base + FighterField.PLACEMENT] = place;
+        }
+      }
+      this.eliminatedCount = (this.eliminatedCount + eliminatedThisTick) | 0;
+      if (remainingAfter === 1) {
+        for (let i = 0; i < this.numFighters; i++) {
+          const base = i * FighterField.FIELD_COUNT;
+          if ((this.data[base + FighterField.ELIMINATED] as number) === 0) {
+            this.data[base + FighterField.PLACEMENT] = 1;
           }
         }
       }
