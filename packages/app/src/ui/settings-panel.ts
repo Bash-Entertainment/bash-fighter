@@ -364,20 +364,32 @@ export class SettingsPanel {
       return;
     }
     const binding = this.bindings[capture.slot];
+    const otherSlot: 0 | 1 = capture.slot === 0 ? 1 : 0;
+    const otherBinding = this.bindings[otherSlot];
     // Same key can't map to two different actions for the same player --
     // silently swap it off whichever other field currently holds it so
     // rebinding never leaves a slot with an ambiguous duplicate key. The
     // swapped-off action is now genuinely unbound (no key fires it), so
     // tell the player which one, instead of leaving them to discover it
-    // mid-match.
-    this.unboundNotice = null;
+    // mid-match. Across players, keep both bindings (online-only players
+    // never use P2), but warn that one press will trigger both locally.
+    const notices: string[] = [];
     for (const f of BINDING_FIELDS) {
       if (f !== capture.field && binding[f] === e.code) {
         (binding as Record<BindingField, string>)[f] = '';
         const slotLabel = capture.slot === 0 ? 'Player 1' : 'Player 2';
-        this.unboundNotice = `${slotLabel}: ${BINDING_FIELD_LABELS[f]} is now unbound -- pick a new key for it.`;
+        notices.push(`${slotLabel}: ${BINDING_FIELD_LABELS[f]} is now unbound -- pick a new key for it.`);
       }
     }
+    for (const f of BINDING_FIELDS) {
+      if (otherBinding[f] === e.code) {
+        const otherLabel = otherSlot === 0 ? 'Player 1' : 'Player 2';
+        notices.push(
+          `${otherLabel} also uses ${codeLabel(e.code)} for ${BINDING_FIELD_LABELS[f]}. In a local match one press does both.`,
+        );
+      }
+    }
+    this.unboundNotice = notices.length > 0 ? notices.join(' ') : null;
     (binding as Record<BindingField, string>)[capture.field] = e.code;
     this.capturing = null;
     window.removeEventListener('keydown', this.keydownHandler, true);

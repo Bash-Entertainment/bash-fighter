@@ -49,6 +49,10 @@ export const COUNTDOWN_SECONDS = Number(process.env.MATCH_COUNTDOWN_SECONDS ?? 1
 // (MATCH_BOT_FILL_SECONDS=0 fills immediately; a very large value
 // effectively disables bot-filling).
 export const BOT_FILL_SECONDS = Number(process.env.MATCH_BOT_FILL_SECONDS ?? 8);
+// A player coming back for another match has already waited through one
+// lobby. When nobody else is on the server there is no one to wait for, so
+// their next match starts straight away.
+export const REQUEUE_BOT_FILL_SECONDS = Number(process.env.MATCH_REQUEUE_BOT_FILL_SECONDS ?? 0);
 // How many total seats (human + bot) a bot-filled match should start with.
 // Defaults to full capacity: fill the whole 20-slot battle royale so one
 // early player still gets the intended chaotic-FFA experience.
@@ -330,7 +334,7 @@ export class RoomManager {
       })}`);
     }
 
-    if (freshMatch) this.startBotFillTimer(match, joinCode !== undefined);
+    if (freshMatch) this.startBotFillTimer(match, this.botFillSeconds(match, joinCode !== undefined, requeued));
 
     if (match.filledSlots >= match.capacity) {
       this.clearTimersFor(match.id);
@@ -391,6 +395,23 @@ export class RoomManager {
     }, 200);
   }
 
+  private botFillSeconds(match: Match, isCoded: boolean, requeued: boolean): number {
+    if (isCoded) return PRIVATE_BOT_FILL_SECONDS;
+    if (requeued && !this.otherHumansPlaying(match)) return Math.min(REQUEUE_BOT_FILL_SECONDS, BOT_FILL_SECONDS);
+    return BOT_FILL_SECONDS;
+  }
+
+  /** True when a person is connected to any other match, so they could
+   *  plausibly join this lobby soon. Ended matches count: the people on a
+   *  results screen are the likeliest to press Play again. */
+  private otherHumansPlaying(match: Match): boolean {
+    for (const other of this.matches.values()) {
+      if (other === match) continue;
+      if (other.seats.some((seat) => !seat.isBot && seat.connected)) return true;
+    }
+    return false;
+  }
+
   /** Started once per newly-created lobby. If nobody else has joined by
    *  the time it fires and the lobby is still open, fills every remaining
    *  slot (up to BOT_FILL_TARGET) with bots and starts immediately —
@@ -398,13 +419,12 @@ export class RoomManager {
    *  strangers, or wait at all beyond this short grace period. A coded
    *  lobby uses the much longer PRIVATE_BOT_FILL_SECONDS instead, since
    *  waiting for friends to click the link is the point. */
-  private startBotFillTimer(match: Match, isCoded: boolean): void {
+  private startBotFillTimer(match: Match, fillSeconds: number): void {
     const t = this.timersFor(match.id);
-    const fillSeconds = isCoded ? PRIVATE_BOT_FILL_SECONDS : BOT_FILL_SECONDS;
     // The host leaves the page to send the link, so their seat must still be
     // theirs for as long as the lobby waits. A shorter hold gave a returning
     // host a second seat and left a bot playing under their name.
-    if (isCoded) match.lobbyGraceMs = Math.max(RECONNECT_GRACE_MS, PRIVATE_BOT_FILL_SECONDS * 1000);
+    match.lobbyGraceMs = Math.max(RECONNECT_GRACE_MS, fillSeconds * 1000);
     match.noteStartDeadline(Date.now() + Math.max(0, fillSeconds) * 1000);
     t.botFillTimer = setTimeout(() => {
       t.botFillTimer = null;
@@ -452,7 +472,7 @@ export class RoomManager {
       const rng = seedRng((match.seed ^ (slot * 0x9e3779b9)) >>> 0);
       const draw = nextBounded(rng, ALL_CHARACTERS.length);
       const characterId = ALL_CHARACTERS[draw.value]!.id;
-      match.addSeat(botName(botIndex), true, characterId);
+      match.addSeat(botName(botIndex, match.seed), true, characterId);
       botIndex++;
     }
   }

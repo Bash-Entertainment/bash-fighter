@@ -715,13 +715,6 @@ export class AudioManager {
     else this.playChirp('playElimination', 300, false, 0.28, 0.3, false);
   }
 
-  /** Arena boundary shrinking -- a slow, ominous rising drone. Played
-   * once per shrink-warning crossing (caller debounces), not continuously. */
-  playArenaShrink(): void {
-    this.logCue('playArenaShrink');
-    this.playTone('playArenaShrink', 90, 0.9, 0.35, undefined, 'sawtooth');
-  }
-
   /** An item has appeared on stage. */
   playItemSpawn(): void {
     this.logCue('playItemSpawn');

@@ -107,17 +107,37 @@ test('rebinding to a key already used by another action for the same player swap
   });
 });
 
-test('the same key can be bound for different players without either being cleared', async () => {
+test('the same key can be bound for different players without either being cleared, and warns until resolved (#442)', async () => {
   await withPanel(({ clickKeyButton, fireKeydown, panel }) => {
+    const root = panel.root as unknown as FakeElement;
+    const notice = root.querySelector('.settings-unbound-notice')!;
+
     // P2's 'jump' is 'Slash' by default; P1's 'jump' is 'Space'. Rebind
-    // P1's jump to P2's key -- the swap-off rule is scoped per player, so
-    // P2's binding must be untouched even though the same physical key
-    // now appears in both bindings.
+    // P1's jump to P2's key -- keep P2's binding, and show which player
+    // and action already uses it.
     clickKeyButton(0, 4); // fieldIndex 4 = 'jump' in BINDING_FIELDS order
     fireKeydown('Slash');
-    const { p1, p2 } = panel.current();
+    let { p1, p2 } = panel.current();
     assert.equal(p1.jump, 'Slash');
     assert.equal(p2.jump, 'Slash', 'P2 binding must be unaffected by a P1 rebind using the same key');
+    assert.equal(notice.classList.contains('hidden'), false);
+    assert.match(notice.textContent, /Player 2 also uses \/ for Jump/);
+
+    // Choosing a non-clashing key next clears the warning.
+    clickKeyButton(0, 4);
+    fireKeydown('KeyB');
+    ({ p1, p2 } = panel.current());
+    assert.equal(p1.jump, 'KeyB');
+    assert.equal(notice.classList.contains('hidden'), true, 'non-clashing key clears the notice');
+
+    // Reverse direction: P2 picks a key P1 uses ('KeyF' = P1's Attack).
+    clickKeyButton(1, 5); // fieldIndex 5 = 'attack'
+    fireKeydown('KeyF');
+    ({ p1, p2 } = panel.current());
+    assert.equal(p2.attack, 'KeyF');
+    assert.equal(p1.attack, 'KeyF', 'P1 binding must be unaffected by a P2 rebind using the same key');
+    assert.equal(notice.classList.contains('hidden'), false);
+    assert.match(notice.textContent, /Player 1 also uses F for Attack/);
   });
 });
 
