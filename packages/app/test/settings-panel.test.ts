@@ -104,6 +104,9 @@ test('rebinding to a key already used by another action for the same player swap
     const p1 = panel.current().p1;
     assert.equal(p1.right, 'KeyA', 'the field being captured should take the new key');
     assert.equal(p1.left, '', 'the other field that held that key for the same player should be cleared');
+    const notice = (panel.root as unknown as FakeElement).querySelector('.settings-unbound-notice')!;
+    assert.match(notice.textContent, /is now unbound\. Pick a new key/);
+    assert.doesNotMatch(notice.textContent, / -- /);
   });
 });
 
