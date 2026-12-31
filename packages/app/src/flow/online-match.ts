@@ -148,6 +148,7 @@ export class OnlineMatchFlow {
   // button -- feeds the requeued session-report field (see net-match.ts).
   async begin(requeued = false, joinCode?: string, spectate = false, autoContinued = false): Promise<void> {
     const { session, canvasRoot, hud, endScreens } = this.ctx;
+    endScreens.visit.finish(autoContinued ? 'auto' : 'button');
     session.lastMatchWasOnline = true;
     // Friends who came in on one link stay together for the next match. The
     // server drops the code once nobody else from that group is around.
@@ -430,6 +431,7 @@ export class OnlineMatchFlow {
     // An idle tab must not chain matches forever: auto-continue only
     // after a match where the player actually pressed something.
     const playerWasActive = (netMatch?.localInputTicks() ?? 1) > 0;
+    endScreens.visit.shown(playerWasActive, this.ctx.isTouchActive(), isQaSession(location.search));
     if (isTimedBrawl(settings) && leaderboard) {
       // Timed Brawl never eliminates (fighters respawn -- see
       // eliminatedThisOnlineMatch above, which this mode never sets),

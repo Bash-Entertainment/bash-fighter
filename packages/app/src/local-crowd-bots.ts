@@ -10,6 +10,7 @@ import {
   BotDifficulty,
   BUTTON_ATTACK,
   BUTTON_SPECIAL,
+  botName,
   deriveBotSeed,
   makeInputFrame,
   type Sim,
@@ -29,6 +30,16 @@ export function buildLocalBots(seed: number, numFighters: number, humanSlotCount
     bots.set(slot, new BotController(slot, BotDifficulty.EASY, deriveBotSeed(seed, slot)));
   }
   return bots;
+}
+
+/** Assigns display names for local matches: human slots stay unnamed ('')
+ *  while bot slots get deterministic, seed-varied 'CPU <name>' labels. */
+export function buildLocalNames(
+  seed: number,
+  bots: ReadonlyMap<number, BotController>,
+  numFighters: number,
+): string[] {
+  return Array.from({ length: numFighters }, (_, slot) => (bots.has(slot) ? botName(slot, seed) : ''));
 }
 
 /** Builds one Sim.advance()-ready InputFrame per fighter slot: bot slots
