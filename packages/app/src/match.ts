@@ -8,7 +8,6 @@ import {
   hashStateBuffer,
   MAX_ITEMS,
   MAX_HAZARDS,
-  botName,
   type StateBuffer,
   type CharacterData,
   type FighterSnapshot,
@@ -18,7 +17,7 @@ import {
   type MatchSettings,
   DEFAULT_ARENA,
 } from '@bash-fighter/sim';
-import { buildLocalBots, buildTickInputs, hasHumanAttackPress, type BotController } from './local-crowd-bots.ts';
+import { buildLocalBots, buildLocalNames, buildTickInputs, hasHumanAttackPress, type BotController } from './local-crowd-bots.ts';
 import { LOCAL_ATTACK_EVENT } from './ui/controls-hint.ts';
 import { PLACEHOLDER_CHARACTER, BASH_FIGHTER_HAZARD_HALF_WIDTH, createMatchSim, pickArenaId } from '@bash-fighter/content';
 import { InputManager, LOCAL_P1_ALIASES } from '@bash-fighter/input';
@@ -202,7 +201,7 @@ export class Match {
     // deriveBotSeed(seed, slot) for determinism), just decided locally by
     // slot index instead of a per-seat isBot flag.
     this.bots = buildLocalBots(seed, this.numFighters, humanSlotCount);
-    this.names = Array.from({ length: this.numFighters }, (_, slot) => (this.bots.has(slot) ? botName(slot) : ''));
+    this.names = buildLocalNames(seed, this.bots, this.numFighters);
     this.renderer = new Renderer(arenaDataToStageBounds(this.sim.getArena()));
     this.prevSnapshots = this.snapshotAll();
     this.currSnapshots = this.snapshotAll();
