@@ -959,6 +959,12 @@ html, body {
   bottom: 84px;
 }
 
+/* Wide enough to clear the damage number at the bottom left: sit lower, so the
+   prompt covers the ground instead of the fighters standing on it. */
+@media (min-width: 900px) {
+  .controls-hint.urgent { bottom: 28px; }
+}
+
 @media (max-width: 480px) {
   .controls-hint.urgent {
     font-size: 14px;
