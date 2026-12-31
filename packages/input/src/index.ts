@@ -119,6 +119,13 @@ export class InputManager {
     }
   }
 
+  /** Release all held keyboard and touch state so nothing stays pressed
+   * across a pause or a panel opening over the game. */
+  reset(): void {
+    this.keyboard.reset();
+    for (const source of this.touch.values()) source.reset();
+  }
+
   setBinding(slot: number, binding: KeyBinding): void {
     (this.slots[slot] as PlayerSlotConfig).binding = binding;
   }

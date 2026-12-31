@@ -88,6 +88,9 @@ export interface SettingsPanelHost {
   onVolumeChange: (volume: number) => void;
   /** Called when the menu music toggle changes (#441). */
   onMenuMusicChange?: (enabled: boolean) => void;
+  /** Called when the panel opens or closes, so a local match can pause
+   * underneath it (#471). */
+  onOpenChange?: (open: boolean) => void;
 }
 
 export class SettingsPanel {
@@ -162,7 +165,7 @@ export class SettingsPanel {
           <div class="move-reference-title">Controls</div>
           <button type="button" class="move-reference-close" aria-label="Close">Close</button>
         </div>
-        <div class="local-match-running-warning hidden" role="status">Match continues while this is open.</div>
+        <div class="local-match-running-warning hidden" role="status">Match paused while this is open.</div>
         <div class="settings-hint">Click a key, then press the new key you want. Esc cancels.</div>
         <div class="settings-unbound-notice hidden"></div>
         <div class="settings-list"></div>
@@ -276,13 +279,16 @@ export class SettingsPanel {
     this.root.classList.remove('hidden');
     window.addEventListener('keydown', this.dismissHandler);
     this.dialogFocus.onOpen();
+    this.host.onOpenChange?.(true);
   }
 
   hide(): void {
+    if (!this.isOpen) return;
     this.cancelCapture();
     this.dialogFocus.onClose();
     this.root.classList.add('hidden');
     window.removeEventListener('keydown', this.dismissHandler);
+    this.host.onOpenChange?.(false);
   }
 
   get isOpen(): boolean {

@@ -693,9 +693,9 @@ html, body {
 }
 
 /* In-game move reference (repo issue #5) -- packages/app/src/ui/move-reference-panel.ts.
-   Sits above everything, same treatment as match-overlay, but never
-   pauses or ends a match underneath it -- it's a read-only lookup a
-   player can dismiss and resume from where they left off. */
+   Sits above everything, same treatment as match-overlay. A local match
+   pauses while it is open (#471) and resumes from where it stopped on
+   close; an online match keeps running underneath. */
 .move-reference-panel {
   position: fixed;
   inset: 0;

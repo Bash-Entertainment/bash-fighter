@@ -239,9 +239,10 @@ export class Match {
   // packages/app/test/webgl-context-loss.test.ts.
   private static readonly RENDER_WATCHDOG_MS = 6000;
   private renderWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private running = false;
+  private paused = false;
 
-  start(): void {
-    this.loop.start();
+  private armRenderWatchdog(): void {
     this.renderWatchdogTimer = setTimeout(() => {
       this.renderWatchdogTimer = null;
       // If onContextLost already fired for this renderer, that is the
@@ -253,13 +254,51 @@ export class Match {
     }, Match.RENDER_WATCHDOG_MS);
   }
 
+  start(): void {
+    this.running = true;
+    this.paused = false;
+    this.loop.start();
+    this.armRenderWatchdog();
+  }
+
   stop(): void {
+    this.running = false;
+    this.paused = false;
     this.loop.stop();
     this.input.detach(window);
+    this.input.reset();
     if (this.renderWatchdogTimer !== null) {
       clearTimeout(this.renderWatchdogTimer);
       this.renderWatchdogTimer = null;
     }
+  }
+
+  /** Pause a local match while a full-screen panel is open: the loop stops
+   * and held input is released, so the match does not advance or latch a key
+   * while the player is reading. Resuming restarts the loop's clock from
+   * zero (see FixedTimestepLoop.start()), so the paused time is not caught up. */
+  pause(): void {
+    if (!this.running || this.paused) return;
+    this.paused = true;
+    this.loop.stop();
+    this.input.detach(window);
+    this.input.reset();
+    if (this.renderWatchdogTimer !== null) {
+      clearTimeout(this.renderWatchdogTimer);
+      this.renderWatchdogTimer = null;
+    }
+  }
+
+  resume(): void {
+    if (!this.running || !this.paused) return;
+    this.paused = false;
+    this.input.attach(window);
+    this.loop.start();
+    this.armRenderWatchdog();
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
   }
 
   setVibrationPrefs(fn: () => { controller: boolean; phone: boolean }): void {
