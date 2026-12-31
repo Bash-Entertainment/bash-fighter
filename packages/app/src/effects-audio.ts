@@ -208,8 +208,6 @@ export class EffectsAudioBridge {
         this.audio.playJump(this.isOwn(ev.fighterIndex));
       } else if (ev.type === 'finalTwo') {
         this.audio.playFinalTwo();
-      } else if (ev.type === 'victory') {
-        this.audio.playVictory();
       }
     }
 
