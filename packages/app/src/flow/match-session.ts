@@ -39,6 +39,14 @@ export class MatchSession {
     return Boolean(this.match && !this.netMatch);
   }
 
+  /** True while either an online or local match is actively underway (past
+   *  the lobby/waiting screen and not yet finished). */
+  isMatchActive(): boolean {
+    if (this.netMatch) return this.netMatch.hasStarted() && !this.netMatch.isOver();
+    if (this.match) return !this.match.isOver();
+    return false;
+  }
+
   /** Stops and clears the current online match before another flow takes
    * ownership of the canvas. Clear the reference first so callbacks during
    * teardown cannot make the session look online-active. */

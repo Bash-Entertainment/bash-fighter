@@ -71,6 +71,7 @@ const eliminationRatingOffer = new EliminationRatingOffer();
 const eliminationRatingPanel = new EliminationRatingPanel(appRoot, () => touchCapable);
 const matchIntro = new MatchIntro(appRoot);
 const preferences = new PlayerPreferences();
+audio.setLobbyMusicEnabled(preferences.menuMusic);
 const startCountdown = new StartCountdown(appRoot);
 const controlsHint = new ControlsHint(appRoot, () => preferences.bindings.p1);
 
@@ -163,6 +164,7 @@ const settingsPanel = new SettingsPanel(
     phoneVibration: preferences.phoneVibration,
     isTouchDevice: () => touchCapable,
     volume: audio.volumeLevel,
+    menuMusic: preferences.menuMusic,
   },
   {
     onBindingChange: (slot, binding) => {
@@ -190,6 +192,11 @@ const settingsPanel = new SettingsPanel(
     // muting but doesn't touch the `muted` flag or its own button label.
     onVolumeChange: (volume) => {
       audio.setVolume(volume);
+    },
+    onMenuMusicChange: (enabled) => {
+      preferences.setMenuMusic(enabled);
+      audio.setLobbyMusicEnabled(enabled);
+      if (enabled && !session.isMatchActive()) audio.startLobbyMusic();
     },
   },
 );
