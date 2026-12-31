@@ -12,9 +12,15 @@ origin than bashfighter.com. That needs two things the normal
 
 ## What produces the build
 
-- `packages/app/vite.config.itch.ts` — same app config as
-  `vite.config.ts`, with `base: './'` and `outDir: 'dist-itch'`, plus
-  `define: { __ITCH_BUILD__: true }`.
+- `packages/app/portal-loader/` — the two-file itch loader (`index.html` +
+  one small script) built by `npm run build:itch-loader` into
+  `dist-itch-loader.zip`. On load it fetches `/portal/manifest.json` from
+  `bashfighter.com` and loads the live client, so itch does not go stale
+  when `PROTOCOL_VERSION` changes (see [`docs/PORTAL_BUILDS.md`](./PORTAL_BUILDS.md)).
+- `packages/app/vite.config.itch.ts` — full-copy app build (same config
+  as `vite.config.ts`, with `base: './'`, `outDir: 'dist-itch'`, and
+  `define: { __ITCH_BUILD__: true }`) used for local verification and
+  portals that need a self-contained copy.
 - `packages/app/src/itch-bootstrap.ts` — loaded before `main.ts` in
   `index.html`. It is a no-op unless `__ITCH_BUILD__` is set (so it
   never affects local dev or the bashfighter.com build). When active,
@@ -22,26 +28,38 @@ origin than bashfighter.com. That needs two things the normal
   page's query string to add `?server=wss://bashfighter.com/socket`
   before `main.ts` reads `location.search` — `main.ts`'s existing
   `serverUrl()` already supports that override, unchanged.
-- `scripts/package-itch-zip.mjs` — zips `packages/app/dist-itch/*` into
-  `dist-itch.zip` at the repo root with `index.html` at the zip root
-  (itch's required layout), using Python's `zipfile` module so we don't
-  add an npm dependency just to zip a handful of files.
+- `scripts/package-itch-zip.mjs` — zips `packages/app/dist-portal-loader/*`
+  into `dist-itch-loader.zip` (or `packages/app/dist-itch/*` into
+  `dist-itch.zip` for full-copy builds) at the repo root with `index.html`
+  at the zip root (itch's required layout), using Python's `zipfile`
+  module so we don't add an npm dependency just to zip a handful of files.
 
 ## Producing the zip
+
+For itch.io, build the loader zip:
+
+```
+npm run build:itch-loader
+```
+
+Output: `dist-itch-loader.zip` at the repo root.
+
+To produce a standalone full-copy zip instead (for local verification
+below, or portals that require a complete copy — see
+[`docs/PORTAL_BUILDS.md`](./PORTAL_BUILDS.md)):
 
 ```
 npm run build:itch
 ```
 
-This runs `vite build --config vite.config.itch.ts` in `packages/app`
-and then the zip script. Output: `dist-itch.zip` at the repo root.
+Output: `dist-itch.zip` at the repo root.
 
 ## Uploading to itch.io
 
 1. Go to the project's edit page: https://bashfighter.itch.io/bash-fighter/edit
 2. "Kind of project" → HTML.
-3. Uploads → upload `dist-itch.zip`, check "This file will be played in
-   the browser".
+3. Uploads → upload `dist-itch-loader.zip`, check "This file will be
+   played in the browser".
 4. Embed options: viewport 1280x720 (the game's default resolution),
    "Enable fullscreen button" checked, "Automatically start on page
    load" off (bots fill the lobby, so leaving it on the start screen
@@ -51,10 +69,17 @@ and then the zip script. Output: `dist-itch.zip` at the repo root.
 
 ## Local verification before uploading
 
+To test the itch client configuration locally (relative asset URLs and
+cross-origin socket connection) without waiting on a deployed `/portal/`
+manifest, build and serve the full copy:
+
 ```
 npm run build:itch
 cd packages/app/dist-itch && python3 -m http.server 8099
 ```
+
+(To rehearse the loader itself against a local `/portal/` origin, see
+the `PORTAL_ORIGIN` workflow in [`docs/PORTAL_BUILDS.md`](./PORTAL_BUILDS.md).)
 
 Serve that port through the browser preview tunnel (see the
 `local_testing` skill) and click through to a live match against
@@ -76,8 +101,10 @@ connect.
 
 ## Standing rule: use the loader, not a full copy
 
-The full-copy zip above (`npm run build:itch`) goes stale whenever the protocol
-changes. Upload the loader instead (`npm run build:itch-loader`,
-`dist-itch-loader.zip`, two files): it fetches the live client from
-bashfighter.com on every load, so itch needs a re-upload only if the loader
-itself changes. See `docs/PORTAL_BUILDS.md`.
+Do not upload `dist-itch.zip` to itch.io: a full copy goes stale whenever
+`PROTOCOL_VERSION` changes on the server. Always upload
+`dist-itch-loader.zip` (`npm run build:itch-loader`, two files), which
+fetches the live client from `bashfighter.com` on every load so itch needs
+a re-upload only if the loader itself changes. Reserve `npm run build:itch`
+for local verification and portals that require a complete self-contained
+copy (see [`docs/PORTAL_BUILDS.md`](./PORTAL_BUILDS.md)).
