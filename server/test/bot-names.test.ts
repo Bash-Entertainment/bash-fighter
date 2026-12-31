@@ -41,3 +41,19 @@ test('server bot names vary across matches with different seeds (#443)', () => {
   const distinctSequential = new Set(sequentialMatches.map((list) => list.join(',')));
   assert.ok(distinctSequential.size > 1, 'consecutive matches on one server should vary their CPU names');
 });
+
+test('no CPU name collides with a fighter name (#463)', async () => {
+  const { botName } = await import('@bash-fighter/sim/src/ai/bot.ts');
+  const { ALL_CHARACTERS } = await import('@bash-fighter/content/src/index.ts');
+
+  const cpuNames = Array.from({ length: 20 }, (_, index) => botName(index, 0));
+  assert.equal(new Set(cpuNames).size, 20, 'the bot name pool must stay 20 distinct names');
+
+  const fighterNames = new Set(
+    ALL_CHARACTERS.flatMap(({ id, character }) => [id.toLowerCase(), character.name.toLowerCase()]),
+  );
+  for (const name of cpuNames) {
+    const bare = name.replace(/^CPU /, '').toLowerCase();
+    assert.ok(!fighterNames.has(bare), `CPU name "${name}" collides with a fighter name`);
+  }
+});
