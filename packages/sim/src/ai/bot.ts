@@ -1075,7 +1075,7 @@ const BOT_NAME_POOL = [
   'Nova',
   'Gizmo',
   'Rook',
-  'Wisp',
+  'Quill',
   'Talon',
   'Cinder',
   'Bramble',
