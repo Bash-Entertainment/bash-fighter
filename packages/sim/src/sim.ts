@@ -1174,28 +1174,35 @@ export class Sim {
     this.refillWeapons();
     this.trySpawnHazard();
     let eliminatedThisTick = 0;
+    // Snapshot the crown once per tick: reading it per victim lets a KO earlier in
+    // the same loop move the crown, making same-tick KOs depend on slot order.
+    const crownHolder = this.getCrownHolder();
     for (let i = 0; i < this.numFighters; i++) {
-      if (this.checkBlastZone(i)) {
+      if (this.checkBlastZone(i, crownHolder)) {
         eliminatedThisTick++;
       }
     }
     if (eliminatedThisTick > 0) {
       const remainingAfter = this.numFighters - (this.eliminatedCount + eliminatedThisTick);
       const isFinalDraw = remainingAfter === 0 && eliminatedThisTick > 1;
-      if (isFinalDraw) {
-        this.eliminatedCount = (this.eliminatedCount + eliminatedThisTick) | 0;
-      }
+      // Everyone knocked out on the same tick shares the best place still free
+      // among them (slot order must not decide places).
+      const place = isFinalDraw ? 2 : this.numFighters - (this.eliminatedCount + eliminatedThisTick) + 1;
       for (let i = 0; i < this.numFighters; i++) {
         const base = i * FighterField.FIELD_COUNT;
         if (
           (this.data[base + FighterField.ELIMINATED] as number) !== 0 &&
           (this.data[base + FighterField.ELIMINATED_TICK] as number) === this.tick
         ) {
-          if (isFinalDraw) {
-            this.data[base + FighterField.PLACEMENT] = 2;
-          } else {
-            this.eliminatedCount = (this.eliminatedCount + 1) | 0;
-            this.data[base + FighterField.PLACEMENT] = this.numFighters - this.eliminatedCount + 1;
+          this.data[base + FighterField.PLACEMENT] = place;
+        }
+      }
+      this.eliminatedCount = (this.eliminatedCount + eliminatedThisTick) | 0;
+      if (remainingAfter === 1) {
+        for (let i = 0; i < this.numFighters; i++) {
+          const base = i * FighterField.FIELD_COUNT;
+          if ((this.data[base + FighterField.ELIMINATED] as number) === 0) {
+            this.data[base + FighterField.PLACEMENT] = 1;
           }
         }
       }
@@ -2353,7 +2360,7 @@ export class Sim {
     return fx.mul(RING_HARD_MARGIN, t);
   }
 
-  private checkBlastZone(index: number): boolean {
+  private checkBlastZone(index: number, crownHolder: number | null): boolean {
     const base = index * FighterField.FIELD_COUNT;
     const d = this.data;
     const state = d[base + FighterField.STATE] as number;
@@ -2471,7 +2478,7 @@ export class Sim {
     const creditedAttacker = cause === 'knockout' ? attacker : -1;
     if (creditedAttacker >= 0) {
       const attackerBase = creditedAttacker * FighterField.FIELD_COUNT;
-      const bonus = this.getCrownHolder() === index ? CROWN_KO_VALUE : 1;
+      const bonus = crownHolder === index ? CROWN_KO_VALUE : 1;
       d[attackerBase + FighterField.KO_COUNT] = (d[attackerBase + FighterField.KO_COUNT] as number) + bonus;
     }
     this.eliminationEvents.push({

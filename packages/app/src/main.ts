@@ -148,7 +148,7 @@ if (shouldShowLeavePrompt()) {
 
 // Move reference (repo issue #5): reachable from the start screen at any
 // time, and from inside a match without ending it.
-const movesPanel = new MoveReferencePanel(appRoot);
+const movesPanel = new MoveReferencePanel(appRoot, (open) => session.setPanelOpen('moves', open));
 
 // Account-free player feedback (2026-09-13, owner directive -- see
 // feedback-panel.ts and wiki "Bash Entertainment Overview"). One shared
@@ -208,6 +208,7 @@ const settingsPanel = new SettingsPanel(
       audio.setLobbyMusicEnabled(enabled);
       if (enabled && !session.isMatchActive()) audio.startLobbyMusic();
     },
+    onOpenChange: (open) => session.setPanelOpen('controls', open),
   },
 );
 startScreen.updateBindings(preferences.bindings.p1, preferences.bindings.p2);

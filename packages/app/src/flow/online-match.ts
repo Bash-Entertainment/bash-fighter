@@ -22,6 +22,7 @@ import { pauseLobbyMusic, resumeLobbyMusic } from './lobby-music.ts';
 import { hudClockInfo } from './hud-status.ts';
 import { isQaSession, requestedArenaId, serverUrl } from './url-params.ts';
 import { LOCAL_SLOT, type MatchContext } from './match-context.ts';
+import { localPlayerWon } from './victory-sound.ts';
 import type { NetStatus } from './net-status.ts';
 
 // Off since 2026-11-13: the hint missed its pre-stated line (zero-attack
@@ -428,6 +429,8 @@ export class OnlineMatchFlow {
     matchOverlay.hide();
     spectateChip.hide();
     audio.play('match_end');
+    const localSlot = netMatch?.localSlot() ?? -1;
+    if (localPlayerWon(winnerIndex, localSlot >= 0 ? [localSlot] : [])) audio.playVictory();
     resumeLobbyMusic(audio);
     // An idle tab must not chain matches forever: auto-continue only
     // after a match where the player actually pressed something.
