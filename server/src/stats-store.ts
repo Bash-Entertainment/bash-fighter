@@ -173,7 +173,12 @@ export interface StoredSessionEndRecord {
   resolutionDowngrades: number | null;
 }
 
-export type StatsRecord = StoredMatchEndRecord | StoredSessionEndRecord | StoredShareRecord | StoredTitleRecord;
+export type StatsRecord =
+  | StoredMatchEndRecord
+  | StoredSessionEndRecord
+  | StoredShareRecord
+  | StoredTitleRecord
+  | StoredEndScreenRecord;
 
 /** Appends one JSON line. Never throws -- see module docs. Exported
  *  separately from the recorder so tests can exercise the
@@ -203,6 +208,7 @@ export interface StatsRecorder {
   recordSessionEnd(conn: SessionEndConnLike, match: Match): void;
   recordShare(qa: boolean): void;
   recordTitle(event: TitleBeaconEvent): void;
+  recordEndScreen(event: EndScreenEvent): void;
   flush(): Promise<void>;
 }
 
@@ -297,6 +303,33 @@ export function parseTitleBeacon(raw: unknown): TitleBeaconEvent | null {
   };
 }
 
+/** How one visit to the online end screen finished
+ *  (packages/app/src/end-screen-beacon.ts). */
+export interface EndScreenEvent {
+  outcome: 'button' | 'auto' | 'left';
+  seconds: number;
+  countdown: boolean;
+  touch: boolean;
+  qa: boolean;
+}
+
+export type StoredEndScreenRecord = { type: 'endScreen'; ts: string } & EndScreenEvent;
+
+/** Untrusted body -> EndScreenEvent, or null when it is not one. */
+export function parseEndScreenBeacon(raw: unknown): EndScreenEvent | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const b = raw as Record<string, unknown>;
+  if (b.outcome !== 'button' && b.outcome !== 'auto' && b.outcome !== 'left') return null;
+  if (typeof b.seconds !== 'number' || !Number.isFinite(b.seconds)) return null;
+  return {
+    outcome: b.outcome,
+    seconds: Math.min(3600, Math.max(0, Math.round(b.seconds * 10) / 10)),
+    countdown: b.countdown === true,
+    touch: b.touch === true,
+    qa: b.qa === true,
+  };
+}
+
 export interface StoredShareRecord {
   type: 'share';
   ts: string;
@@ -341,6 +374,10 @@ export function createStatsRecorder(options: StatsRecorderOptions = {}): StatsRe
     },
     recordTitle(event: TitleBeaconEvent): void {
       const record: StoredTitleRecord = { type: 'title', ts: new Date(now()).toISOString(), ...event };
+      appendBeaconRecord(record);
+    },
+    recordEndScreen(event: EndScreenEvent): void {
+      const record: StoredEndScreenRecord = { type: 'endScreen', ts: new Date(now()).toISOString(), ...event };
       appendBeaconRecord(record);
     },
     flush(): Promise<void> {
