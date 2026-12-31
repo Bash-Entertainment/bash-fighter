@@ -133,7 +133,7 @@ export class FeedbackPanel {
         btn.type = 'button';
         btn.className = 'feedback-rating-btn';
         btn.textContent = String(n);
-        btn.setAttribute('aria-label', `${q.label} -- ${n} of 5`);
+        btn.setAttribute('aria-label', `${q.label}: ${n} of 5`);
         btn.addEventListener('click', () => {
           const current = this.ratings[q.key];
           // Clicking the already-selected value clears it -- every rating
@@ -229,7 +229,7 @@ export class FeedbackPanel {
       });
       const body = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (res.ok && body.ok) {
-        this.statusEl.textContent = 'Thanks -- that was sent.';
+        this.statusEl.textContent = 'Thanks, that was sent.';
         this.statusEl.className = 'feedback-status feedback-status-ok';
         this.textarea.value = '';
         this.ratings = {};

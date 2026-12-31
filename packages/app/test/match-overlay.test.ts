@@ -57,6 +57,12 @@ test('winnerAnnouncementLine still says "you won it" for the local winner even w
   assert.doesNotMatch(line, /Rook/);
 });
 
+test('winnerAnnouncementLine uses ordinary punctuation, not double dashes (#455)', () => {
+  for (const line of [winnerAnnouncementLine(null, 4), winnerAnnouncementLine(4, 4), winnerAnnouncementLine(4, 7)]) {
+    assert.doesNotMatch(line, / -- /);
+  }
+});
+
 test('a match that has ended stops offering to keep watching it', () => {
   const before = `You can jump straight into a new match${SPECTATE_OFFER}.`;
   assert.equal(

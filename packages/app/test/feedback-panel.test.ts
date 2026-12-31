@@ -73,8 +73,13 @@ test('a secondary link points at the real GitHub issue tracker', () => {
 test('submit posts to /api/feedback and surfaces both success and failure plainly', () => {
   assert.match(panel, /apiRequest\('\/api\/feedback'\)/);
   assert.match(panel, /method: 'POST'/);
-  assert.match(panel, /Thanks -- that was sent\./);
+  assert.match(panel, /Thanks, that was sent\./);
   assert.match(panel, /Could not reach the server/);
+});
+
+test('player-facing rating labels and status text avoid double dashes (#455)', () => {
+  assert.match(panel, /btn\.setAttribute\('aria-label', `\$\{q\.label\}: \$\{n\} of 5`\)/);
+  assert.doesNotMatch(panel, /`\$\{q\.label\} -- /);
 });
 
 test('start screen and in-match HUD both get a Feedback entry point, and it is a plain unobtrusive control', () => {
