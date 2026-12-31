@@ -3,6 +3,7 @@
 // would be a seat nobody is coming back for. One slot is enough (a tab
 // plays at most one match at a time).
 const RESUME_TOKEN_KEY = 'bash-fighter:resumeToken';
+const RESUME_JOIN_CODE_KEY = 'bash-fighter:resumeJoinCode';
 
 export function loadResumeToken(): string | null {
   try {
@@ -12,10 +13,24 @@ export function loadResumeToken(): string | null {
   }
 }
 
-export function saveResumeToken(token: string | null): void {
+export function loadResumeJoinCode(): string | null {
   try {
-    if (token) sessionStorage.setItem(RESUME_TOKEN_KEY, token);
-    else sessionStorage.removeItem(RESUME_TOKEN_KEY);
+    return sessionStorage.getItem(RESUME_JOIN_CODE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveResumeToken(token: string | null, joinCode?: string | null): void {
+  try {
+    if (token) {
+      sessionStorage.setItem(RESUME_TOKEN_KEY, token);
+      if (joinCode) sessionStorage.setItem(RESUME_JOIN_CODE_KEY, joinCode);
+      else sessionStorage.removeItem(RESUME_JOIN_CODE_KEY);
+    } else {
+      sessionStorage.removeItem(RESUME_TOKEN_KEY);
+      sessionStorage.removeItem(RESUME_JOIN_CODE_KEY);
+    }
   } catch {
     // best-effort only
   }
