@@ -135,7 +135,7 @@ test('OnlineMatchFlow disposes controlsHint at match end, on elimination, and wh
         },
       },
       canvasRoot: {},
-      audio: { play: noop, setMuted: noop, isMuted: () => false, startLobbyMusic: noop, stopLobbyMusic: noop },
+      audio: { play: noop, playVictory: noop, setMuted: noop, isMuted: () => false, startLobbyMusic: noop, stopLobbyMusic: noop },
       hud: { show: noop, hide: noop, update: noop, setTrailHint: noop },
       matchOverlay: { show: noop, hide: noop, isVisible: false, announceWinner: noop },
       spectatorBanner: { show: noop, hide: noop },
