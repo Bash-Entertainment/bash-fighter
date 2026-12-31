@@ -1,5 +1,6 @@
 import { sanitiseJoinCode } from '@bash-fighter/net';
 import { clearStoredResumeToken } from '../net-match.ts';
+import { loadResumeJoinCode } from '../net/resume-token.ts';
 import { generateJoinCode, searchWithJoinCode } from '../join-link.ts';
 import type { NetStatus } from './net-status.ts';
 import type { OnlineMatchFlow } from './online-match.ts';
@@ -31,7 +32,9 @@ export function followInviteLink(search: string, online: OnlineMatchFlow, netSta
     if (!sanitised) {
       netStatus.set('connecting', "That link's code wasn't valid. Joining the next public match");
     }
-    clearStoredResumeToken();
+    if (!sanitised || loadResumeJoinCode() !== sanitised) {
+      clearStoredResumeToken();
+    }
     void online.begin(false, sanitised);
   }
 
