@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createStatsRecorder, appendStatsLine, defaultStatsLogPath, parseTitleBeacon } from '../src/stats-store.ts';
+import { createStatsRecorder, appendStatsLine, defaultStatsLogPath, parseEndScreenBeacon, parseTitleBeacon } from '../src/stats-store.ts';
 import { DEFAULT_CHARACTER_ID } from '@bash-fighter/content/src/index.ts';
 import { Match, type MatchEvents, type MatchSummary } from '../src/match.ts';
 import type { SessionEndConnLike } from '../src/session-telemetry.ts';
@@ -616,4 +616,11 @@ test('recordSessionEnd: stores renderResolution, resolutionDowngrades, contextLo
   } finally {
     cleanup();
   }
+});
+
+test('parseEndScreenBeacon: keeps a valid record, clamps the time, drops junk', () => {
+  const event = { outcome: 'left' as const, seconds: 99999, countdown: true, touch: false, qa: false };
+  assert.deepEqual(parseEndScreenBeacon({ ...event, extra: 1 }), { ...event, seconds: 3600 });
+  assert.equal(parseEndScreenBeacon({ ...event, outcome: 'closed' }), null);
+  assert.equal(parseEndScreenBeacon({ outcome: 'auto' }), null);
 });
