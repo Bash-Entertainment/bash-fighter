@@ -1,7 +1,7 @@
 // Observes sim state (via FighterSnapshot diffs the app layer already
 // takes for the HUD/stock-lost callbacks) and turns it into presentation
 // events: hits, blocks, eliminations, item pickups/uses, and match-flow
-// milestones (final two, victory). This is the one place that decides
+// milestones (final two). This is the one place that decides
 // "something worth feeling just happened" -- the renderer and audio
 // layer only ever react to what comes out of here.
 //
@@ -25,8 +25,7 @@ export type EffectEvent =
   | { type: 'itemUse'; slot: number; fighterIndex: number; worldX: number; worldY: number }
   | { type: 'hazardImpact'; slot: number; worldX: number; worldY: number }
   | { type: 'jump'; fighterIndex: number }
-  | { type: 'finalTwo' }
-  | { type: 'victory'; fighterIndex: number };
+  | { type: 'finalTwo' };
 
 // Knockback magnitudes for the placeholder character's four moves run
 // roughly 3-19 (see the Combat Model wiki page); percent-gain-per-hit was
@@ -159,11 +158,6 @@ export function detectFighterEvents(
     // 'hit' event above and shouldn't also chirp a jump sound).
     if (p.grounded && !c.grounded && fx.toFloat(c.velY) > 0.5 && damageDelta <= 0.05) {
       events.push({ type: 'jump', fighterIndex: i });
-    }
-
-    // Victory: this fighter's placement just resolved to 1st (winner).
-    if (p.placement !== 1 && c.placement === 1) {
-      events.push({ type: 'victory', fighterIndex: i });
     }
   }
 

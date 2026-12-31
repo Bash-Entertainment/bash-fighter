@@ -22,6 +22,9 @@ export class MatchSession {
    * client, or 0 before the first one. Read by the exit-intent prompt. */
   liveMatchBeganAtMs = 0;
   private generation = 0;
+  // Which of the full-screen Controls/Moves panels is open. A local match
+  // pauses while any of them covers it; an online match never pauses.
+  private readonly openPanels = new Set<'controls' | 'moves'>();
 
   /** Starts a new match generation. Every per-frame loop of an older
    * match sees isCurrent() turn false and stops rescheduling itself. */
@@ -33,10 +36,30 @@ export class MatchSession {
     return generation === this.generation;
   }
 
-  /** True while a local match is the one being played -- the panels use
-   * this to warn that the match keeps running behind them. */
+  /** True while a local match is the one being played. The panels use this
+   * to show their local-match notice. */
   isLocalMatchRunning(): boolean {
     return Boolean(this.match && !this.netMatch);
+  }
+
+  /** True while a Controls/Moves panel is covering the game. A local match
+   * started under an already-open panel begins paused instead of running
+   * behind it. */
+  hasOpenPanel(): boolean {
+    return this.openPanels.size > 0;
+  }
+
+  /** A full-screen Controls/Moves panel opened or closed. A local match
+   * pauses while any of them is open and resumes from where it stopped when
+   * the last one closes; online matches keep running regardless. */
+  setPanelOpen(panel: 'controls' | 'moves', open: boolean): void {
+    const wasOpen = this.openPanels.size > 0;
+    if (open) this.openPanels.add(panel);
+    else this.openPanels.delete(panel);
+    const isOpen = this.openPanels.size > 0;
+    if (wasOpen === isOpen || this.netMatch || !this.match) return;
+    if (isOpen) this.match.pause();
+    else this.match.resume();
   }
 
   /** True while either an online or local match is actively underway (past
