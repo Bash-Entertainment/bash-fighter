@@ -378,7 +378,7 @@ export class SettingsPanel {
       if (f !== capture.field && binding[f] === e.code) {
         (binding as Record<BindingField, string>)[f] = '';
         const slotLabel = capture.slot === 0 ? 'Player 1' : 'Player 2';
-        notices.push(`${slotLabel}: ${BINDING_FIELD_LABELS[f]} is now unbound -- pick a new key for it.`);
+        notices.push(`${slotLabel}: ${BINDING_FIELD_LABELS[f]} is now unbound. Pick a new key for it.`);
       }
     }
     for (const f of BINDING_FIELDS) {

@@ -181,9 +181,9 @@ export class NetMatch {
   // immediately after is the server informing us of an outcome for a seat
   // we are no longer meaningfully part of, not a real result to show.
   private resumedIntoEndedMatch = false;
-  private setResumeToken(token: string | null): void {
+  private setResumeToken(token: string | null, joinCode?: string | null): void {
     this.resumeToken = token;
-    saveResumeToken(token);
+    saveResumeToken(token, joinCode);
   }
   // True once stop() is called deliberately (leaving the match / navigating
   // away): close/error handlers must not try to auto-reconnect after that.
@@ -763,7 +763,7 @@ export class NetMatch {
         this.mySlot = msg.slot;
         this.spectating = msg.slot < 0;
         this.resumedIntoEndedMatch = msg.resumed === true && (msg.resumeToken ?? null) === null;
-        this.setResumeToken(msg.resumeToken ?? null);
+        this.setResumeToken(msg.resumeToken ?? null, msg.joinCode ?? null);
         this.reconnectAttempt = 0;
         if (msg.resumed) {
           // Reattached to our old slot; matchStart follows immediately

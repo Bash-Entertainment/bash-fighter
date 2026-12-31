@@ -70,9 +70,9 @@ export function winnerAnnouncementLine(
   nameFor?: (slot: number) => string,
 ): string {
   if (winnerSlot == null) return 'The match ended with no winner.';
-  if (localSlot != null && localSlot === winnerSlot) return 'The match ended -- you won it!';
+  if (localSlot != null && localSlot === winnerSlot) return 'The match ended. You won it!';
   const label = nameFor ? nameFor(winnerSlot) : slotLabel(winnerSlot);
-  return `The match ended -- ${label} won.`;
+  return `The match ended. ${label} won.`;
 }
 
 /** Label for an action that is counting itself down, e.g.

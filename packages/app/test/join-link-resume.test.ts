@@ -14,7 +14,10 @@ test('both join-link entry paths drop the stored resume token first', () => {
   // One for hosting ("Play with friends"), one for arriving on ?join=CODE,
   // one for arriving on ?watch=CODE (see [[Spectate by link]]).
   assert.equal(calls.length, 3);
-  assert.match(inviteLinks, /clearStoredResumeToken\(\);\s*\n\s*void online\.begin\(false, sanitised\)/);
+  assert.match(
+    inviteLinks,
+    /if \(!sanitised \|\| loadResumeJoinCode\(\) !== sanitised\) \{\s*clearStoredResumeToken\(\);\s*\}\s*\n\s*void online\.begin\(false, sanitised\)/,
+  );
   assert.match(inviteLinks, /const code = generateJoinCode\(\);\s*\n\s*clearStoredResumeToken\(\)/);
   assert.match(inviteLinks, /clearStoredResumeToken\(\);\s*\n\s*void online\.begin\(false, sanitised, true\)/);
 });
