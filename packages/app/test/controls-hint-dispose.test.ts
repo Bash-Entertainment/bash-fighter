@@ -9,7 +9,7 @@ function withFakeHintDom<T>(fn: (controls: {
   timers: Map<number, { fn: () => void; cleared: boolean }>;
   elClasses: Set<string>;
 }) => T): T {
-  const keys = ['document', 'window', 'localStorage', 'setTimeout', 'clearTimeout'] as const;
+  const keys = ['location', 'document', 'window', 'localStorage', 'setTimeout', 'clearTimeout'] as const;
   const saved = new Map<string, PropertyDescriptor | undefined>();
   for (const k of keys) saved.set(k, Object.getOwnPropertyDescriptor(globalThis, k));
 
@@ -54,6 +54,7 @@ function withFakeHintDom<T>(fn: (controls: {
       },
     },
   });
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: { search: '' } });
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     value: { getItem: () => null, setItem: () => undefined },
@@ -140,6 +141,7 @@ test('OnlineMatchFlow disposes controlsHint at match end, on elimination, and wh
       spectatorBanner: { show: noop, hide: noop },
       titleScreen: { leave: noop },
       endScreens: {
+        visit: { shown: noop },
         winScreen: { hide: noop, show: noop, autoContinueEnabled: false },
         timedBrawlEndScreen: { hide: noop, show: noop, autoContinueEnabled: false },
       },
