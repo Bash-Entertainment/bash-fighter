@@ -15,6 +15,7 @@ import {
 const REDUCED_MOTION_KEY = 'bash-fighter-reduced-motion';
 const CONTROLLER_VIBRATION_KEY = 'bash-fighter-controller-vibration';
 const PHONE_VIBRATION_KEY = 'bash-fighter-phone-vibration';
+const MENU_MUSIC_KEY = 'bash-fighter-menu-music';
 const BINDINGS_KEY = 'bash-fighter:key-bindings';
 
 interface FakeStorage {
@@ -206,5 +207,31 @@ test('phoneVibration defaults to true and persists across reloads', () => {
   withBrowser(storage, false, () => {
     const reloaded = new PlayerPreferences();
     assert.equal(reloaded.phoneVibration, false);
+  });
+});
+
+test('menuMusic defaults to true and persists across reloads (#441)', () => {
+  const storage = memoryStorage();
+  withBrowser(storage, false, () => {
+    const prefs = new PlayerPreferences();
+    assert.equal(prefs.menuMusic, true);
+
+    prefs.setMenuMusic(false);
+    assert.equal(prefs.menuMusic, false);
+    assert.equal(storage.getItem(MENU_MUSIC_KEY), 'false');
+  });
+
+  withBrowser(storage, false, () => {
+    const reloaded = new PlayerPreferences();
+    assert.equal(reloaded.menuMusic, false);
+  });
+});
+
+test('blocked storage falls back to menuMusic on by default (#441)', () => {
+  withBrowser(throwingStorage(), false, () => {
+    const prefs = new PlayerPreferences();
+    assert.equal(prefs.menuMusic, true);
+    prefs.setMenuMusic(false);
+    assert.equal(prefs.menuMusic, false);
   });
 });

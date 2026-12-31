@@ -311,6 +311,7 @@ export class AudioManager {
   private lastOtherCueStartAt = new Map<string, number>();
   private muted: boolean;
   private volume: number;
+  private lobbyMusicEnabled = true;
   private lobbyMusicSource: AudioBufferSourceNode | null = null;
   private lobbyMusicGain: GainNode | null = null;
   private lobbyMusicBuffer: AudioBuffer | null = null;
@@ -358,6 +359,15 @@ export class AudioManager {
 
   get isMuted(): boolean {
     return this.muted;
+  }
+
+  get isLobbyMusicEnabled(): boolean {
+    return this.lobbyMusicEnabled;
+  }
+
+  setLobbyMusicEnabled(enabled: boolean): void {
+    this.lobbyMusicEnabled = enabled;
+    if (!enabled) this.stopLobbyMusic();
   }
 
   get volumeLevel(): number {
@@ -844,12 +854,13 @@ export class AudioManager {
    * "Reset to defaults" needs no lobby-music-specific code at all. */
   startLobbyMusic(): void {
     if (!this.ctx || !this.mixBus || this.lobbyMusicSource) return;
+    if (!this.lobbyMusicEnabled) return;
     const generation = this.lobbyMusicGeneration;
     void (async () => {
-      if (!this.ctx || this.lobbyMusicSource) return;
+      if (!this.ctx || this.lobbyMusicSource || !this.lobbyMusicEnabled) return;
       const buf = this.lobbyMusicBuffer ?? (await this.fetchAndDecode(LOBBY_LOOP_FILE));
       if (!buf || generation !== this.lobbyMusicGeneration) return;
-      if (!this.ctx || !this.mixBus || this.lobbyMusicSource) return;
+      if (!this.ctx || !this.mixBus || this.lobbyMusicSource || !this.lobbyMusicEnabled) return;
       this.lobbyMusicBuffer = buf;
       const src = this.ctx.createBufferSource();
       src.buffer = buf;

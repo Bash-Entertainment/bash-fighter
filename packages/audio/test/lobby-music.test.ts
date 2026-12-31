@@ -141,4 +141,35 @@ describe('AudioManager lobby music: stop wins over a pending first load', () => 
     await new Promise((r) => setTimeout(r, 10));
     assert.equal(audio.isLobbyMusicPlaying, true);
   });
+
+  it('setLobbyMusicEnabled(false) stops playing music, blocks startLobbyMusic(), and leaves SFX untouched (#441)', async () => {
+    const audio = new AudioManager('/audio/');
+    audio.initOnGesture();
+    assert.equal(audio.isLobbyMusicEnabled, true);
+    audio.startLobbyMusic();
+    releaseFetch();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(audio.isLobbyMusicPlaying, true);
+
+    audio.setLobbyMusicEnabled(false);
+    assert.equal(audio.isLobbyMusicEnabled, false);
+    assert.equal(audio.isLobbyMusicPlaying, false);
+
+    // Calling startLobbyMusic while disabled does nothing.
+    audio.startLobbyMusic();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(audio.isLobbyMusicPlaying, false);
+
+    // Other sounds still play normally.
+    const voicesBefore = audio.activeVoiceCount;
+    audio.playItemSpawn();
+    assert.equal(audio.activeVoiceCount, voicesBefore + 1);
+
+    // Re-enabling lets startLobbyMusic() start again.
+    audio.setLobbyMusicEnabled(true);
+    assert.equal(audio.isLobbyMusicEnabled, true);
+    audio.startLobbyMusic();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(audio.isLobbyMusicPlaying, true);
+  });
 });
