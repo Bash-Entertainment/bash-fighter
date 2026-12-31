@@ -2,7 +2,7 @@
 // snapshot pairs (no real Sim needed -- these functions only read plain
 // snapshot fields). Covers the new coverage added for the audio-depth
 // pass: hit damage/weight-independent data, elimination own/other,
-// finalTwo, and victory.
+// finalTwo.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BUTTON_ATTACK, BUTTON_JUMP, BUTTON_SPECIAL, FighterStateId, Sim, fixed as fx, makeInputFrame, type FighterSnapshot, type HazardSnapshot, type ItemSnapshot } from '@bash-fighter/sim';
@@ -90,13 +90,6 @@ test('detectFighterEvents: elimination fires once, on the falling edge, with pre
   const curr2 = [baseFighter({ eliminated: true, posX: fx.fromFloat(0), posY: fx.fromFloat(-1000) })];
   const noRepeat = detectFighterEvents(curr, curr2, 1);
   assert.equal(noRepeat.length, 0);
-});
-
-test('detectFighterEvents: victory fires when a fighter resolves to placement 1', () => {
-  const prev = [baseFighter({ placement: 0 }), baseFighter({ placement: 0 })];
-  const curr = [baseFighter({ placement: 1 }), baseFighter({ placement: 0 })];
-  const events = detectFighterEvents(prev, curr, 2);
-  assert.ok(events.some((e) => e.type === 'victory' && e.fighterIndex === 0));
 });
 
 test('detectFighterEvents: finalTwo fires once when alive count drops from >2 to 2', () => {

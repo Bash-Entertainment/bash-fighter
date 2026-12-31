@@ -9,6 +9,7 @@ import { hudClockInfo } from './hud-status.ts';
 import { localHumanLabels } from '../ui/hud-text.ts';
 import { localMatchParams } from './url-params.ts';
 import { LOCAL_SLOT, type MatchContext } from './match-context.ts';
+import { localPlayerWon } from './victory-sound.ts';
 
 const STATIC_ARENA: ArenaBounds = {
   minX: STAGE_BOUNDS.blastMinX,
@@ -19,6 +20,7 @@ const STATIC_ARENA: ArenaBounds = {
 
 /** This local harness is 2 human-controlled slots, crowd20 or not. */
 const LOCAL_HUMAN_SLOT_COUNT = 2;
+const LOCAL_HUMAN_SLOTS = Array.from({ length: LOCAL_HUMAN_SLOT_COUNT }, (_, slot) => slot);
 
 /** The offline local match: two players on one keyboard (or a ?crowd20=1
  * dev crowd), run entirely client-side, with the spectator camera taking
@@ -72,6 +74,7 @@ export class LocalMatchFlow {
         inMatchButtons.hideAll();
         touchControls.hide();
         audio.play('match_end');
+        if (localPlayerWon(winnerIndex, LOCAL_HUMAN_SLOTS)) audio.playVictory();
         resumeLobbyMusic(audio);
         if (isTimedBrawl(settings) && leaderboard) {
           const scores = localMatch.currentSnapshots().map((s, slot) => ({ slot, koCount: s.koCount, deathCount: s.deathCount }));
@@ -143,6 +146,9 @@ export class LocalMatchFlow {
       return;
     }
     localMatch.start();
+    // A panel left open from the previous match still covers the game, so
+    // do not let the new match run behind it (#471).
+    if (session.hasOpenPanel()) localMatch.pause();
     // Local two-player harness: touch, if available, always drives slot 0
     // (the local human) same as online mode -- P2 stays keyboard/gamepad
     // only, matching the existing "second local player has no on-screen

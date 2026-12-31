@@ -15,9 +15,11 @@ export class MoveReferencePanel {
   private readonly tabsEl: HTMLDivElement;
   private readonly listEl: HTMLDivElement;
   private readonly dialogFocus: DialogFocusController;
+  private readonly onOpenChange: ((open: boolean) => void) | undefined;
   private selectedIndex = 0;
 
-  constructor(parent: HTMLElement) {
+  constructor(parent: HTMLElement, onOpenChange?: (open: boolean) => void) {
+    this.onOpenChange = onOpenChange;
     this.root = document.createElement('div');
     this.root.id = 'move-reference-panel';
     this.root.className = 'move-reference-panel hidden';
@@ -27,7 +29,7 @@ export class MoveReferencePanel {
           <div class="move-reference-title">Move reference</div>
           <button type="button" class="move-reference-close" aria-label="Close">Close</button>
         </div>
-        <div class="local-match-running-warning hidden" role="status">Match continues while this is open.</div>
+        <div class="local-match-running-warning hidden" role="status">Match paused while this is open.</div>
         <div class="move-reference-tabs"></div>
         <div class="move-reference-list"></div>
       </div>
@@ -74,12 +76,15 @@ export class MoveReferencePanel {
     this.root.classList.remove('hidden');
     window.addEventListener('keydown', this.dismissHandler);
     this.dialogFocus.onOpen();
+    this.onOpenChange?.(true);
   }
 
   hide(): void {
+    if (!this.isOpen) return;
     this.dialogFocus.onClose();
     this.root.classList.add('hidden');
     window.removeEventListener('keydown', this.dismissHandler);
+    this.onOpenChange?.(false);
   }
 
   get isOpen(): boolean {

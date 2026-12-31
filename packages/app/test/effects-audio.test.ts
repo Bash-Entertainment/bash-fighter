@@ -225,7 +225,7 @@ test('knockout event plays playKnockout only for the local fighter', () => {
   assert.deepEqual(cues, []);
 });
 
-test('itemPickup, itemUse, jump, finalTwo, and victory each play their cue once', () => {
+test('itemPickup, itemUse, jump, and finalTwo each play their cue once', () => {
   const { cues, audio } = createFakeAudio();
   const bridge = new EffectsAudioBridge(audio);
   bridge.setContext([], 0);
@@ -238,7 +238,6 @@ test('itemPickup, itemUse, jump, finalTwo, and victory each play their cue once'
     { type: 'jump', fighterIndex: 0 },
     { type: 'jump', fighterIndex: 1 },
     { type: 'finalTwo' },
-    { type: 'victory', fighterIndex: 0 },
   ];
 
   const res = bridge.consume(events, [baseFighter(), baseFighter(), baseFighter()]);
@@ -256,7 +255,6 @@ test('itemPickup, itemUse, jump, finalTwo, and victory each play their cue once'
     { name: 'playJump', args: [true] },
     { name: 'playJump', args: [false] },
     { name: 'playFinalTwo', args: [] },
-    { name: 'playVictory', args: [] },
   ]);
 });
 

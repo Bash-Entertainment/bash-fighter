@@ -34,7 +34,7 @@ for (const name of ['Move reference', 'Controls'] as const) {
       }
       const warning = panel.root.querySelector('.local-match-running-warning');
       assert.ok(warning, 'the panel should render the warning');
-      assert.equal(warning.textContent, 'Match continues while this is open.');
+      assert.equal(warning.textContent, 'Match paused while this is open.');
       assert.equal(warning.classList.contains('hidden'), true);
 
       show();
