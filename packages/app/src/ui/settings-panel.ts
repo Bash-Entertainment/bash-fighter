@@ -55,6 +55,7 @@ const CODE_LABELS: Record<string, string> = {
 };
 
 export function codeLabel(code: string): string {
+  if (code === '') return '—';
   if (CODE_LABELS[code]) return CODE_LABELS[code];
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit[0-9]$/.test(code)) return code.slice(5);
@@ -435,7 +436,7 @@ export class SettingsPanel {
         button.type = 'button';
         button.className = 'settings-key-btn';
         if (isCapturing) button.classList.add('capturing');
-        button.textContent = isCapturing ? 'Press a key…' : key ? codeLabel(key) : '—';
+        button.textContent = isCapturing ? 'Press a key…' : codeLabel(key);
         button.addEventListener('click', () => this.beginCapture(slot, field));
         row.appendChild(label);
         row.appendChild(button);
