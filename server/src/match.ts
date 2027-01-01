@@ -206,6 +206,8 @@ export interface MatchEvents {
   /** Fired while the lobby is filling or counting down, so clients see a
    *  countdown that actually moves. */
   onLobbyUpdate?: () => void;
+  /** Fired when an unstarted lobby closes because every player left. */
+  onLobbyClosed?: () => void;
   /** Fired when a disconnected seat's grace window expires and its resume
    *  token is invalidated (releaseSeat). Otherwise a player who comes back
    *  after the grace window has nothing server-side explaining why they
@@ -692,6 +694,7 @@ export class Match {
     for (const seat of this.seats) {
       seat.resumeToken = null;
     }
+    this.events.onLobbyClosed?.();
   }
 
   /** Starts the fixed tick loop. Idempotent. */

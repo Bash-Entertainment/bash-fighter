@@ -232,6 +232,12 @@ function makeEventsFor(matchId: string) {
       const match = manager.getMatch(matchId);
       if (match && match.phase === 'lobby') broadcastLobby(match);
     },
+    onLobbyClosed() {
+      for (const cid of [...watcherSet(matchId)]) {
+        const c = clients.get(cid);
+        if (c) closeWithError(c, 'lobby_closed', 'everyone left this lobby');
+      }
+    },
     onSeatGraceExpired(slot: number) {
       if (LOGGING_ENABLED) {
         const line = {

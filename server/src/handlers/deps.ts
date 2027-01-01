@@ -21,5 +21,5 @@ export interface HandlerDeps {
   findIncumbentConn(matchId: string, slot: number): ClientConn | undefined;
   retireConn(conn: ClientConn): void;
   seatKey(matchId: string, slot: number): string;
-  emitSessionEndOnce?(connLike: SessionEndConnLike, match: Match): void;
+  emitSessionEndOnce(connLike: SessionEndConnLike, match: Match): void;
 }
