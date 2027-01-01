@@ -1,3 +1,4 @@
+import type { ServerControlMessage } from '@bash-fighter/net';
 import { clearStoredResumeToken, NetMatch, type ConnectionState, type NetMatchEvents } from '../net-match.ts';
 import { getMatchesPlayed } from '../matches-played.ts';
 import { safeLocalStorage } from '../personal-best.ts';
@@ -75,9 +76,49 @@ export interface OnlineMatchContext extends MatchContext {
 
 /** An online match against the match server: lobby, live play, our own
  * elimination, spectating and the match end, for one NetMatch at a time. */
+export type ServerErrorCode = Extract<ServerControlMessage, { t: 'error' }>['code'];
+
+const SERVER_ERROR_MESSAGES: Partial<Record<ServerErrorCode, { title: string; message: string }>> = {
+  no_match_to_spectate: {
+    title: 'No match to watch right now',
+    message: 'There is no active match available to spectate. Jump in and play instead.',
+  },
+  match_full: {
+    title: 'This match is full',
+    message: 'Every seat in this match is taken right now. Try again in a moment.',
+  },
+  bad_message: {
+    title: 'Connection rejected by the match server',
+    message: 'The server could not understand the join request. Try again.',
+  },
+  server_error: {
+    title: 'Match server error',
+    message: 'The server ran into a problem handling your request. Try again.',
+  },
+  resume_invalid: {
+    title: 'Previous seat is no longer available',
+    message: 'That match seat expired or was already claimed. Start a new match when you are ready.',
+  },
+  resume_expired: {
+    title: 'Previous seat expired',
+    message: 'Too much time passed while disconnected, so your seat was released. Start a new match when you are ready.',
+  },
+};
+
+/** Extracts a known server ErrorMessage code from `onStateChange('error', detail)`. */
+export function parseServerErrorCode(detail?: string): ServerErrorCode | undefined {
+  if (!detail) return undefined;
+  const colon = detail.indexOf(':');
+  const raw = (colon >= 0 ? detail.slice(0, colon) : detail).trim() as ServerErrorCode;
+  return raw in SERVER_ERROR_MESSAGES || raw === 'protocol_mismatch' || raw === 'resume_seat_taken' ? raw : undefined;
+}
+
 /** Overlay copy shown when an online connection fails or drops permanently. */
-export function connectionFailureOverlay(state: 'error' | 'disconnected'): { title: string; message: string } {
+export function connectionFailureOverlay(state: 'error' | 'disconnected', detail?: string): { title: string; message: string } {
   if (state === 'error') {
+    const code = parseServerErrorCode(detail);
+    const specific = code ? SERVER_ERROR_MESSAGES[code] : undefined;
+    if (specific) return specific;
     return {
       title: 'Could not reach the match server',
       message: 'Check your connection and try again.',
@@ -313,12 +354,17 @@ export class OnlineMatchFlow {
         actions: [{ label: 'Reload', onClick: () => location.reload() }],
       });
     } else if (state === 'disconnected' || state === 'error') {
-      const copy = connectionFailureOverlay(state);
+      const code = state === 'error' ? parseServerErrorCode(detail) : undefined;
+      const copy = connectionFailureOverlay(state, detail);
+      const actions =
+        code === 'no_match_to_spectate'
+          ? [{ label: 'Play', onClick: () => void this.begin(false) }]
+          : [{ label: 'Retry', onClick: () => void this.begin(false, this.requestedJoinCode, this.requestedSpectate) }];
       matchOverlay.show({
         title: copy.title,
         message: copy.message,
         tone: 'danger',
-        actions: [{ label: 'Retry', onClick: () => void this.begin(false, this.requestedJoinCode, this.requestedSpectate) }],
+        actions,
       });
     } else if (state === 'reconnecting') {
       matchOverlay.show({
