@@ -432,11 +432,15 @@ export class SettingsPanel {
         label.textContent = BINDING_FIELD_LABELS[field];
         const key = this.bindings[slot][field];
         const isCapturing = this.capturing?.slot === slot && this.capturing?.field === field;
+        const playerLabel = slot === 0 ? 'Player 1' : 'Player 2';
+        const actionLabel = BINDING_FIELD_LABELS[field];
+        const keyDescription = isCapturing ? 'press a key' : key === '' ? 'unbound' : codeLabel(key);
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'settings-key-btn';
         if (isCapturing) button.classList.add('capturing');
         button.textContent = isCapturing ? 'Press a key…' : codeLabel(key);
+        button.setAttribute('aria-label', `${playerLabel}, ${actionLabel}: ${keyDescription}`);
         button.addEventListener('click', () => this.beginCapture(slot, field));
         row.appendChild(label);
         row.appendChild(button);

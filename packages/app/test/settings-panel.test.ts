@@ -250,3 +250,32 @@ test('Phone vibration checkbox is only shown on touch devices', async () => {
     { isTouchDevice: () => touch },
   );
 });
+
+test('key buttons expose player, action, and key state via aria-label (#504)', async () => {
+  await withPanel(({ clickKeyButton, fireKeydown, panel }) => {
+    const listEl = (panel as unknown as { listEl: FakeElement }).listEl;
+    const keyButton = (slot: 0 | 1, fieldIndex: number): FakeElement =>
+      listEl.children[slot]!.children[fieldIndex + 1]!.children[1]!;
+
+    // Before capture: Player 1 & Player 2 buttons include player, action, and current key.
+    assert.equal(keyButton(0, 0).getAttribute('aria-label'), 'Player 1, Move left: A');
+    assert.equal(keyButton(0, 1).getAttribute('aria-label'), 'Player 1, Move right: D');
+    assert.equal(keyButton(0, 4).getAttribute('aria-label'), 'Player 1, Jump: Space');
+    assert.equal(keyButton(1, 0).getAttribute('aria-label'), 'Player 2, Move left: ←');
+
+    // During capture: announces waiting for a key press.
+    clickKeyButton(0, 1);
+    assert.equal(keyButton(0, 1).getAttribute('aria-label'), 'Player 1, Move right: press a key');
+
+    // Rebind Move right to KeyA: announces the new key and marks swapped-off Move left as unbound.
+    fireKeydown('KeyA');
+    assert.equal(keyButton(0, 1).getAttribute('aria-label'), 'Player 1, Move right: A');
+    assert.equal(keyButton(0, 0).getAttribute('aria-label'), 'Player 1, Move left: unbound');
+    assert.equal(keyButton(0, 0).textContent, '—');
+
+    // Rebind Move left to KeyQ: updates back to the newly bound key.
+    clickKeyButton(0, 0);
+    fireKeydown('KeyQ');
+    assert.equal(keyButton(0, 0).getAttribute('aria-label'), 'Player 1, Move left: Q');
+  });
+});
