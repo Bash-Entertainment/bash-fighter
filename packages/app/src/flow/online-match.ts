@@ -74,8 +74,6 @@ export interface OnlineMatchContext extends MatchContext {
   feedbackPanel: FeedbackPanel;
 }
 
-/** An online match against the match server: lobby, live play, our own
- * elimination, spectating and the match end, for one NetMatch at a time. */
 export type ServerErrorCode = Extract<ServerControlMessage, { t: 'error' }>['code'];
 
 const SERVER_ERROR_MESSAGES: Partial<Record<ServerErrorCode, { title: string; message: string }>> = {
@@ -130,6 +128,8 @@ export function connectionFailureOverlay(state: 'error' | 'disconnected', detail
   };
 }
 
+/** An online match against the match server: lobby, live play, our own
+ * elimination, spectating and the match end, for one NetMatch at a time. */
 export class OnlineMatchFlow {
   // Shareable lobby links (see wiki "Shareable lobby links"). requestedJoinCode
   // is what THIS client asked to join/host with on the next hello;
