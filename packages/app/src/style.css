@@ -2491,6 +2491,15 @@ body:has(.match-intro:not(.hidden) .with-goal) .hud-objective { visibility: hidd
   border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer;
 }
 
+/* Gamepad menu focus (#507): style the element the pad moved to with the
+   same ring as :focus-visible -- a pad press is not a pointer click, but
+   the browser does not treat it as keyboard focus either, so :focus-visible
+   would not always show. ui/gamepad-menu.ts adds/removes the class. */
+.gamepad-focused {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 @media (max-height: 500px) {
   .hero {
     padding: 8px 20px 12px;
