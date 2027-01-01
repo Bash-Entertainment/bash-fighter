@@ -127,7 +127,11 @@ export class CharacterSelect {
   }
 
   private applySelectionStyles(): void {
-    for (const [cid, card] of this.cards) card.classList.toggle('selected', cid === this.selectedId);
+    for (const [cid, card] of this.cards) {
+      const selected = cid === this.selectedId;
+      card.classList.toggle('selected', selected);
+      card.setAttribute('aria-pressed', String(selected));
+    }
   }
 
   /** Called when player 1's keys change, so the moveset preview shows the
