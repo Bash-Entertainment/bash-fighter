@@ -46,7 +46,13 @@ export function gamepadMenuLayers(deps: GamepadMenuDeps): GamepadMenuLayer[] {
     {
       key: 'waiting',
       root: deps.waitingScreen.root,
-      primary: () => deps.waitingScreen.root.querySelector<HTMLElement>('#waiting-start-btn'),
+      // A hosted lobby opens with Copy link focused (#511). A must press the
+      // button that shows the ring, not start the match.
+      primary: () => {
+        const copyBtn = deps.waitingScreen.root.querySelector<HTMLElement>('#waiting-share-copy');
+        if (copyBtn && document.activeElement === copyBtn) return copyBtn;
+        return deps.waitingScreen.root.querySelector<HTMLElement>('#waiting-start-btn');
+      },
     },
     {
       key: 'title',
