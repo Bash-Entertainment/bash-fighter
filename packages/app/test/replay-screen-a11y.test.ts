@@ -87,13 +87,13 @@ test('show() captures the passed-in opener and focuses a visible control after u
   assert.match(show, /pickerEl\.querySelector[^;]*replay-fixture-card/, 'show() focuses the first fixture card in the picker');
 });
 
-test('main.ts passes the button that opened the replay screen in as the opener', () => {
+test('main.ts reads the opener before the title screen is hidden', () => {
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-  const showCall = main.match(/replayScreen\.show\(([^)]*)\)/);
-  assert.ok(showCall, 'main.ts calls replayScreen.show(...)');
-  const arg = showCall?.[1];
-  assert.ok(arg, 'show() is called with an argument');
-  assert.match(arg, /document\.activeElement/, 'main.ts passes the focused element (the "Watch a replay" button) as the opener');
+  const showAt = main.indexOf('replayScreen.show(opener)');
+  assert.ok(showAt >= 0, 'main.ts passes the opener to replayScreen.show()');
+  const leaveAt = main.lastIndexOf('titleScreen.leave()', showAt);
+  const readAt = main.lastIndexOf('const opener = document.activeElement', showAt);
+  assert.ok(readAt >= 0 && readAt < leaveAt, 'the focused button is read before leave() hides it');
 });
 
 test('loadFixture focuses the Play button once the player is shown', () => {
@@ -110,10 +110,4 @@ test('hide() hands focus back to the element that opened the screen', () => {
   const focusAt = hide.indexOf('target.focus()');
   assert.match(hide, /this\.previouslyFocused/);
   assert.ok(closeAt >= 0 && focusAt > closeAt, 'hide() restores focus after closing the screen');
-});
-
-test('hide() falls back to document.body when the opener is gone', () => {
-  const hide = member('hide(): void {');
-  assert.match(hide, /isConnected/);
-  assert.match(hide, /document\.body/);
 });

@@ -143,9 +143,8 @@ export class ReplayScreen {
 
   show(opener: HTMLElement | null = null): void {
     // Remember what opened the screen so hide() can hand focus back to it.
-    // The opener is passed in rather than read from document.activeElement:
-    // by the time this runs, the title screen is already hidden, so the
-    // focused "Watch a replay" button is no longer the active element.
+    // The caller reads it before hiding the title screen, because a browser
+    // may drop focus from a hidden button before this runs.
     this.previouslyFocused = opener;
     this.root.classList.remove('hidden');
     // Focus the picker's first control once the screen is visible -- a
@@ -160,8 +159,6 @@ export class ReplayScreen {
     this.previouslyFocused = null;
     if (target && target.isConnected && target.style.display !== 'none' && !target.closest('.hidden')) {
       target.focus();
-      return;
     }
-    document.body.focus();
   }
 }
