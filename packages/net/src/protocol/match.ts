@@ -148,6 +148,7 @@ export interface ErrorMessage {
   code:
     | 'protocol_mismatch'
     | 'no_match_to_spectate'
+    | 'lobby_closed'
     | 'bad_message'
     | 'match_full'
     | 'server_error'
