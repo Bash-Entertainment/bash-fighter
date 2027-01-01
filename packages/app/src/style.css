@@ -1667,7 +1667,7 @@ body.end-screen-open #net-mode-line {
   }
 
   .title-wordmark {
-    font-size: min(20vw, 96px);
+    font-size: min(20vw, 17vh, 96px);
   }
 
   .title-play-row {
@@ -2489,4 +2489,14 @@ body:has(.match-intro:not(.hidden) .with-goal) .hud-objective { visibility: hidd
 .quick-rating-send {
   min-height: 48px; padding: 0 16px; background: var(--accent); color: var(--bg);
   border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer;
+}
+
+@media (max-height: 500px) {
+  .hero {
+    padding: 8px 20px 12px;
+  }
+
+  .hero-copy {
+    gap: 8px;
+  }
 }
