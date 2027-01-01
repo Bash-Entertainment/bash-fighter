@@ -3126,6 +3126,15 @@ body.end-screen-open #net-mode-line {
   border: 0; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer;
 }
 
+/* Gamepad menu focus (#507): style the element the pad moved to with the
+   same ring as :focus-visible -- a pad press is not a pointer click, but
+   the browser does not treat it as keyboard focus either, so :focus-visible
+   would not always show. ui/gamepad-menu.ts adds/removes the class. */
+.gamepad-focused {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* A phone held sideways has no room for a row of fighter cards: with the 8
    fighters of a first match they covered most of the arena, and the status
    text sat under the stick. Every fighter already wears a damage badge. */
