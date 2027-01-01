@@ -232,6 +232,26 @@ test('moving with the pad keeps restarting the end-screen wait, and holding a di
   }
 });
 
+test('once the quiet second has passed, moving and confirming work without another wait', () => {
+  const dom = installFakeDom();
+  try {
+    const h = setup({ graceMs: END_SCREEN_GRACE_MS });
+    h.controller.poll();
+    h.advance(END_SCREEN_GRACE_MS);
+    for (const press of [{ right: true }, { right: true }, { a: true }]) {
+      h.set(press);
+      h.controller.poll();
+      h.advance(100);
+      h.set({});
+      h.controller.poll();
+      h.advance(100);
+    }
+    assert.deepEqual(h.clicks, ['second']);
+  } finally {
+    dom.restore();
+  }
+});
+
 test('does nothing while the screen is hidden (during a match)', () => {
   const dom = installFakeDom();
   try {

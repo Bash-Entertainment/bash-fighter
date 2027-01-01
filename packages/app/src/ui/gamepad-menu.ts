@@ -6,8 +6,8 @@
 import { readGamepadMenuState, type GamepadMenuState } from '@bash-fighter/input';
 
 /** End screens sit over a match that just ended while the player is still
- *  mashing the pad: a press is accepted only after this long with nothing
- *  pressed or held, and every press during the wait starts it again. */
+ *  mashing the pad: presses are accepted once this long has passed with
+ *  nothing pressed or held, and every press during the wait starts it again. */
 export const END_SCREEN_GRACE_MS = 1000;
 export const GAMEPAD_FOCUS_CLASS = 'gamepad-focused';
 /** Bubbling event fired by the focused control when the pad moves focus, so
@@ -89,8 +89,10 @@ export class GamepadMenuController {
   private readonly readPad: () => GamepadMenuState | null;
   private activeKey: string | null = null;
   // Last time a button or direction was pressed or held; end-screen grace
-  // needs a full quiet period after it.
+  // needs one full quiet period after it.
   private quietSince = 0;
+  // Once this screen has seen that quiet period, every press counts.
+  private graceOver = false;
   // True once the pad has actually produced input: the focus ring is only
   // shown on screen appearance when the pad was the last thing used.
   private padUsed = false;
@@ -159,6 +161,7 @@ export class GamepadMenuController {
     if (appeared) {
       this.activeKey = layer.key;
       this.quietSince = nowMs;
+      this.graceOver = false;
       this.clearFocus();
       // A dialog that focused its own Close button on open already has a
       // sensible starting point: show the pad ring there without moving it
@@ -176,9 +179,10 @@ export class GamepadMenuController {
       this.prev = NEUTRAL;
       return;
     }
-    // Grace: a press counts only after `graceMs` with nothing pressed or
-    // held before it; any input during the wait restarts the wait.
-    const quietEnough = !layer.graceMs || layer.graceMs <= 0 || nowMs - this.quietSince >= layer.graceMs;
+    // Grace: presses count once `graceMs` has passed with nothing pressed or
+    // held; any input during the wait restarts it. After that the screen
+    // responds to every press, so moving and confirming is not slowed down.
+    if (nowMs - this.quietSince >= (layer.graceMs ?? 0)) this.graceOver = true;
     if (hasAnyInput(state)) {
       this.padUsed = true;
       this.quietSince = nowMs;
@@ -188,7 +192,7 @@ export class GamepadMenuController {
     // comes down again; a held button never fires twice.
     const prev = appeared ? state : this.prev;
     this.prev = state;
-    if (!quietEnough) return;
+    if (!this.graceOver) return;
 
     if (freshPress('left', state, prev)) this.move(layer, 'left');
     else if (freshPress('right', state, prev)) this.move(layer, 'right');
