@@ -25,3 +25,9 @@ export function shouldShowAttackHint(s: AttackHintSample): boolean {
   if (s.msSinceGo === null || s.attackOrSpecialPressed) return false;
   return s.enemyInRange || s.tookDamage || s.msSinceGo >= HINT_IDLE_AFTER_GO_MS;
 }
+
+/** Hint text for the current attack key label; an unbound attack ("—")
+ *  is told how to set one rather than shown a bare dash. */
+export function attackHintText(keyLabel: string): string {
+  return keyLabel === '—' ? 'Attack has no key. Set one in Controls' : `Press ${keyLabel} to attack`;
+}
