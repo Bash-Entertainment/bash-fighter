@@ -91,7 +91,9 @@ test('main.ts passes the button that opened the replay screen in as the opener',
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
   const showCall = main.match(/replayScreen\.show\(([^)]*)\)/);
   assert.ok(showCall, 'main.ts calls replayScreen.show(...)');
-  assert.match(showCall[1], /document\.activeElement/, 'main.ts passes the focused element (the "Watch a replay" button) as the opener');
+  const arg = showCall?.[1];
+  assert.ok(arg, 'show() is called with an argument');
+  assert.match(arg, /document\.activeElement/, 'main.ts passes the focused element (the "Watch a replay" button) as the opener');
 });
 
 test('loadFixture focuses the Play button once the player is shown', () => {
