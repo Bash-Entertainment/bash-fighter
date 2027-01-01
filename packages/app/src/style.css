@@ -3044,7 +3044,7 @@ body.end-screen-open #net-mode-line {
   top: 64px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 60;
+  z-index: 55; /* above .match-overlay, below the full-screen panels */
   width: min(360px, calc(100vw - 32px));
   box-sizing: border-box;
   padding: 12px 14px;

@@ -3,7 +3,7 @@
 // once-per-match / gone-for-good-after-an-attack lifecycle. Presentation
 // only: it reads samples and never feeds anything back into the sim.
 import { isReducedMotion } from '@bash-fighter/render';
-import { shouldShowAttackHint, type AttackHintSample } from '../attack-hint.ts';
+import { attackHintText, shouldShowAttackHint, type AttackHintSample } from '../attack-hint.ts';
 
 export interface AttackHintTarget {
   /** Highlights the on-screen Attack button with a label; touch only. */
@@ -69,7 +69,7 @@ export class AttackHint {
     if (touch) {
       touch.setTouchAttackHint(true);
     } else {
-      this.el.textContent = `Press ${this.attackKeyLabel()} to attack`;
+      this.el.textContent = attackHintText(this.attackKeyLabel());
       this.el.classList.toggle('reduced', isReducedMotion());
       this.el.classList.remove('hidden');
     }
