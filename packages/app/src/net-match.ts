@@ -203,6 +203,7 @@ export class NetMatch {
   private stopped = false;
   private welcomed = false;
   private sawSocketError = false;
+  private sawServerError = false;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -582,6 +583,7 @@ export class NetMatch {
     const ws = new WebSocket(this.url);
     this.ws = ws;
     this.sawSocketError = false;
+    this.sawServerError = false;
     // Fresh connection (including a resumed reconnect) -- the server's own
     // per-connection encoder also resets on a new socket, so the very
     // first snapshot it sends will be a full keyframe. Resetting the
@@ -687,6 +689,8 @@ export class NetMatch {
       // to resume, so that is a plain disconnect.
       if (this.canReclaimSeat()) {
         this.scheduleReconnect();
+      } else if (this.sawServerError) {
+        return;
       } else if (this.welcomed) {
         this.events.onStateChange?.('disconnected');
       } else if (!this.sawSocketError) {
@@ -700,7 +704,7 @@ export class NetMatch {
       if (ws !== this.ws) return;
       if (this.stopped || this.over) return;
       this.sawSocketError = true;
-      if (!this.canReclaimSeat()) {
+      if (!this.canReclaimSeat() && !this.sawServerError) {
         this.events.onStateChange?.('error', 'connection error');
       }
     });
@@ -858,6 +862,7 @@ export class NetMatch {
             return;
           }
         }
+        this.sawServerError = true;
         this.events.onStateChange?.('error', `${msg.code}: ${msg.message}`);
         this.ws?.close();
         break;

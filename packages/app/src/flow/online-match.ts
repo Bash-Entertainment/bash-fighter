@@ -1,3 +1,4 @@
+import type { ServerControlMessage } from '@bash-fighter/net';
 import { clearStoredResumeToken, NetMatch, type ConnectionState, type NetMatchEvents } from '../net-match.ts';
 import { getMatchesPlayed } from '../matches-played.ts';
 import { safeLocalStorage } from '../personal-best.ts';
@@ -75,9 +76,24 @@ export interface OnlineMatchContext extends MatchContext {
 
 /** An online match against the match server: lobby, live play, our own
  * elimination, spectating and the match end, for one NetMatch at a time. */
+export type ServerErrorCode = Extract<ServerControlMessage, { t: 'error' }>['code'];
+
+function extractServerErrorCode(detail?: string): ServerErrorCode | undefined {
+  if (!detail) return undefined;
+  const colon = detail.indexOf(':');
+  return (colon >= 0 ? detail.slice(0, colon) : detail).trim() as ServerErrorCode;
+}
+
 /** Overlay copy shown when an online connection fails or drops permanently. */
-export function connectionFailureOverlay(state: 'error' | 'disconnected'): { title: string; message: string } {
+export function connectionFailureOverlay(state: 'error' | 'disconnected', detail?: string): { title: string; message: string } {
   if (state === 'error') {
+    const code = extractServerErrorCode(detail);
+    if (code === 'lobby_closed') {
+      return {
+        title: 'Everyone left this lobby',
+        message: 'That waiting room closed because all players left before the match started.',
+      };
+    }
     return {
       title: 'Could not reach the match server',
       message: 'Check your connection and try again.',
@@ -313,12 +329,17 @@ export class OnlineMatchFlow {
         actions: [{ label: 'Reload', onClick: () => location.reload() }],
       });
     } else if (state === 'disconnected' || state === 'error') {
-      const copy = connectionFailureOverlay(state);
+      const code = state === 'error' ? extractServerErrorCode(detail) : undefined;
+      const copy = connectionFailureOverlay(state, detail);
+      const actions =
+        code === 'lobby_closed'
+          ? [{ label: 'Play', onClick: () => void this.begin(false) }]
+          : [{ label: 'Retry', onClick: () => void this.begin(false, this.requestedJoinCode, this.requestedSpectate) }];
       matchOverlay.show({
         title: copy.title,
         message: copy.message,
         tone: 'danger',
-        actions: [{ label: 'Retry', onClick: () => void this.begin(false, this.requestedJoinCode, this.requestedSpectate) }],
+        actions,
       });
     } else if (state === 'reconnecting') {
       matchOverlay.show({
