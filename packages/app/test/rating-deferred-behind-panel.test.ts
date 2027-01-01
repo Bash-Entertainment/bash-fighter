@@ -129,3 +129,20 @@ test('with no panel open nothing changes: the offer shows immediately', () => {
     h.internal.clearSpectateStallTimer();
   }
 });
+
+test('switching from Controls to Moves does not release the waiting offer', () => {
+  const h = createHarness();
+  try {
+    h.session.setPanelOpen('controls', true);
+    h.internal.onEliminated(3, 20);
+    h.session.withPanelSwitch(() => {
+      h.session.setPanelOpen('controls', false);
+      h.session.setPanelOpen('moves', true);
+    });
+    assert.deepEqual(h.shown, [], 'Moves covers the match now');
+    h.session.setPanelOpen('moves', false);
+    assert.equal(h.shown.length, 1);
+  } finally {
+    h.internal.clearSpectateStallTimer();
+  }
+});

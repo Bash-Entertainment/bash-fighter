@@ -26,6 +26,8 @@ export class MatchSession {
   // pauses while any of them covers it; an online match never pauses.
   private readonly openPanels = new Set<'controls' | 'moves'>();
   private readonly panelListeners = new Set<(open: boolean) => void>();
+  private switchingPanels = false;
+  private announcedPanelOpen = false;
 
   /** Starts a new match generation. Every per-frame loop of an older
    * match sees isCurrent() turn false and stops rescheduling itself. */
@@ -68,11 +70,28 @@ export class MatchSession {
    * pauses while any of them is open and resumes from where it stopped when
    * the last one closes; online matches keep running regardless. */
   setPanelOpen(panel: 'controls' | 'moves', open: boolean): void {
-    const wasOpen = this.openPanels.size > 0;
     if (open) this.openPanels.add(panel);
     else this.openPanels.delete(panel);
-    const isOpen = this.openPanels.size > 0;
-    if (wasOpen === isOpen) return;
+    if (!this.switchingPanels) this.announcePanelChange();
+  }
+
+  /** Runs a swap from Controls to Moves or back. The moment in between, with
+   * both closed, does not count: a local match stays paused and a waiting
+   * rating question keeps waiting (#477). */
+  withPanelSwitch(run: () => void): void {
+    this.switchingPanels = true;
+    try {
+      run();
+    } finally {
+      this.switchingPanels = false;
+      this.announcePanelChange();
+    }
+  }
+
+  private announcePanelChange(): void {
+    const isOpen = this.hasOpenPanel();
+    if (isOpen === this.announcedPanelOpen) return;
+    this.announcedPanelOpen = isOpen;
     for (const listener of this.panelListeners) listener(isOpen);
     if (this.netMatch || !this.match) return;
     if (isOpen) this.match.pause();
