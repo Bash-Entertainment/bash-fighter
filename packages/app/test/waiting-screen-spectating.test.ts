@@ -11,7 +11,7 @@ test('WaitingScreen.setSpectating(false) restores the controls hint, explanation
   const dom = installFakeDom();
   try {
     const parent = new FakeElement('div');
-    const screen = new WaitingScreen(parent as unknown as HTMLElement, false, () => {});
+    const screen = new WaitingScreen(parent as unknown as HTMLElement, () => false, () => {});
     const hint = parent.querySelector('#waiting-hint')!;
     const explain = parent.querySelector('#waiting-explain')!;
     const startBtn = parent.querySelector('#waiting-start-btn')!;
@@ -39,7 +39,7 @@ test('WaitingScreen.setSpectating(true) keeps the spectating state for an active
   const dom = installFakeDom();
   try {
     const parent = new FakeElement('div');
-    const screen = new WaitingScreen(parent as unknown as HTMLElement, true, () => {});
+    const screen = new WaitingScreen(parent as unknown as HTMLElement, () => true, () => {});
     screen.setSpectating(true);
     assert.equal(parent.querySelector('#waiting-hint')!.classList.contains('hidden'), true);
     assert.equal(parent.querySelector('#waiting-start-btn')!.classList.contains('hidden'), true);
