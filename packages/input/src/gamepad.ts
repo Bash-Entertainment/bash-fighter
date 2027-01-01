@@ -5,16 +5,17 @@ import { fixed as fx, makeInputFrame, type InputFrame } from '@bash-fighter/sim'
 import { BUTTON_ATTACK, BUTTON_JUMP, BUTTON_SHIELD, BUTTON_SPECIAL } from '@bash-fighter/sim';
 
 // Standard mapping (https://www.w3.org/TR/gamepad/#remapping): 0=A/Cross
-// (jump), 1=B/Circle (attack), 2=X/Square (special), 5=RB/R1 (shield),
-// 12=D-pad up, 13=D-pad down, 14=D-pad left, 15=D-pad right.
-const BTN_JUMP = 0;
-const BTN_ATTACK = 1;
-const BTN_SPECIAL = 2;
-const BTN_SHIELD = 5;
-const BTN_DPAD_UP = 12;
-const BTN_DPAD_DOWN = 13;
-const BTN_DPAD_LEFT = 14;
-const BTN_DPAD_RIGHT = 15;
+// (jump in a match, confirm in a menu), 1=B/Circle (attack, back in a menu),
+// 2=X/Square (special), 5=RB/R1 (shield), 12=D-pad up, 13=D-pad down,
+// 14=D-pad left, 15=D-pad right.
+export const PAD_BUTTON_A = 0;
+export const PAD_BUTTON_B = 1;
+export const PAD_BUTTON_X = 2;
+export const PAD_BUTTON_RB = 5;
+export const PAD_DPAD_UP = 12;
+export const PAD_DPAD_DOWN = 13;
+export const PAD_DPAD_LEFT = 14;
+export const PAD_DPAD_RIGHT = 15;
 const DEADZONE = 0.2;
 
 export function axisToFixed(v: number): number {
@@ -22,22 +23,43 @@ export function axisToFixed(v: number): number {
   return fx.fromFloat(Math.max(-1, Math.min(1, clamped)));
 }
 
-/** Returns the InputFrame for gamepad `padIndex`, or null if not connected. */
-export function pollGamepad(padIndex: number): InputFrame | null {
-  const pads = typeof navigator !== 'undefined' ? navigator.getGamepads() : [];
-  const pad = pads[padIndex];
+function getGamepads(): readonly (Gamepad | null | undefined)[] {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return [];
+  return navigator.getGamepads();
+}
+
+/** Bitmask of every button currently held on gamepad `padIndex` (0 when that
+ *  pad is missing or disconnected). Used to ignore buttons that were already
+ *  down when a match attached, until the player lets them go. */
+export function pressedButtonMask(padIndex: number): number {
+  const pad = getGamepads()[padIndex];
+  if (!pad || !pad.connected) return 0;
+  let mask = 0;
+  for (let i = 0; i < pad.buttons.length; i++) {
+    if (pad.buttons[i]?.pressed) mask |= 1 << i;
+  }
+  return mask;
+}
+
+/** Returns the InputFrame for gamepad `padIndex`, or null if not connected.
+ *  Buttons in `suppressMask` read as released: a button held before a match
+ *  attached (e.g. the A that started it) must not also jump or attack. */
+export function pollGamepad(padIndex: number, suppressMask = 0): InputFrame | null {
+  const pad = getGamepads()[padIndex];
   if (!pad || !pad.connected) return null;
+  const pressed = (button: number): boolean =>
+    Boolean(pad.buttons[button]?.pressed) && (suppressMask & (1 << button)) === 0;
 
   let buttons = 0;
-  if (pad.buttons[BTN_JUMP]?.pressed) buttons |= BUTTON_JUMP;
-  if (pad.buttons[BTN_ATTACK]?.pressed) buttons |= BUTTON_ATTACK;
-  if (pad.buttons[BTN_SPECIAL]?.pressed) buttons |= BUTTON_SPECIAL;
-  if (pad.buttons[BTN_SHIELD]?.pressed) buttons |= BUTTON_SHIELD;
+  if (pressed(PAD_BUTTON_A)) buttons |= BUTTON_JUMP;
+  if (pressed(PAD_BUTTON_B)) buttons |= BUTTON_ATTACK;
+  if (pressed(PAD_BUTTON_X)) buttons |= BUTTON_SPECIAL;
+  if (pressed(PAD_BUTTON_RB)) buttons |= BUTTON_SHIELD;
 
-  const dpadUp = Boolean(pad.buttons[BTN_DPAD_UP]?.pressed);
-  const dpadDown = Boolean(pad.buttons[BTN_DPAD_DOWN]?.pressed);
-  const dpadLeft = Boolean(pad.buttons[BTN_DPAD_LEFT]?.pressed);
-  const dpadRight = Boolean(pad.buttons[BTN_DPAD_RIGHT]?.pressed);
+  const dpadUp = pressed(PAD_DPAD_UP);
+  const dpadDown = pressed(PAD_DPAD_DOWN);
+  const dpadLeft = pressed(PAD_DPAD_LEFT);
+  const dpadRight = pressed(PAD_DPAD_RIGHT);
 
   const stickX =
     dpadLeft || dpadRight
@@ -61,11 +83,49 @@ export function isNeutralFrame(frame: InputFrame): boolean {
 }
 
 export function listConnectedGamepads(): number[] {
-  if (typeof navigator === 'undefined') return [];
-  const pads = navigator.getGamepads();
+  const pads = getGamepads();
   const result: number[] = [];
   for (let i = 0; i < pads.length; i++) {
     if (pads[i]?.connected) result.push(i);
   }
   return result;
+}
+
+/** The menu-relevant state of the first connected pad, for packages/app's
+ *  gamepad menu module: D-pad/left stick direction and the raw pressed bits
+ *  for A and B. Raw bits, not edge-detected: the menu module owns the
+ *  "react on press, not while held" and "ignore a button already down when
+ *  the screen appeared" rules. */
+export interface GamepadMenuState {
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+  a: boolean;
+  b: boolean;
+}
+
+const MENU_DEADZONE = 0.5;
+
+export function readGamepadMenuState(): GamepadMenuState | null {
+  const pads = getGamepads();
+  let pad: Gamepad | null | undefined = null;
+  for (let i = 0; i < pads.length; i++) {
+    if (pads[i]?.connected) {
+      pad = pads[i];
+      break;
+    }
+  }
+  if (!pad) return null;
+  const held = (button: number): boolean => Boolean(pad.buttons[button]?.pressed);
+  const axisX = pad.axes[0] ?? 0;
+  const axisY = pad.axes[1] ?? 0;
+  return {
+    up: held(PAD_DPAD_UP) || axisY <= -MENU_DEADZONE,
+    down: held(PAD_DPAD_DOWN) || axisY >= MENU_DEADZONE,
+    left: held(PAD_DPAD_LEFT) || axisX <= -MENU_DEADZONE,
+    right: held(PAD_DPAD_RIGHT) || axisX >= MENU_DEADZONE,
+    a: held(PAD_BUTTON_A),
+    b: held(PAD_BUTTON_B),
+  };
 }

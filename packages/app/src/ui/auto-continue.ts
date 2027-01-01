@@ -7,7 +7,10 @@
 //
 // It must stay cancellable: a player reading the standings, or opening
 // the feedback panel, should not be yanked into a new fight. Any click
-// or key inside the screen other than the button itself cancels.
+// or key inside the screen other than the button itself cancels -- and so
+// does moving the pad's focus (GAMEPAD_FOCUS_EVENT), with the same exceptions.
+import { GAMEPAD_FOCUS_EVENT } from './gamepad-menu.ts';
+
 const DEFAULT_SECONDS = 6;
 // Phone players are mid-mash when the clock runs out; their next tap landed
 // on the end screen and cancelled the countdown, leaving a static screen they
@@ -49,6 +52,7 @@ export class AutoContinue {
     this.button.textContent = `${this.label} (${left})`;
     this.root.addEventListener('pointerdown', this.cancelOnInteraction);
     this.root.addEventListener('keydown', this.cancelOnInteraction);
+    this.root.addEventListener(GAMEPAD_FOCUS_EVENT, this.cancelOnInteraction);
     this.timer = setInterval(() => {
       left -= 1;
       if (left > 0) {
@@ -63,6 +67,7 @@ export class AutoContinue {
   cancel(): void {
     this.root.removeEventListener('pointerdown', this.cancelOnInteraction);
     this.root.removeEventListener('keydown', this.cancelOnInteraction);
+    this.root.removeEventListener(GAMEPAD_FOCUS_EVENT, this.cancelOnInteraction);
     if (this.timer !== null) {
       clearInterval(this.timer);
       this.timer = null;

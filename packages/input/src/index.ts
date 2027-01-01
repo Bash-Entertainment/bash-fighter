@@ -10,7 +10,7 @@ import { fixed as fx, makeInputFrame, type InputFrame } from '@bash-fighter/sim'
 import { BINDING_FIELDS, BUTTON_BY_FIELD, BUTTON_FIELDS, DEFAULT_P1_BINDING, DEFAULT_P2_BINDING, type BindingField, type KeyBinding } from './bindings.ts';
 import { codesForField, MOUSE_ATTACK_CODE, type KeyAliases } from './aliases.ts';
 import { KeyboardSource } from './keyboard.ts';
-import { pollGamepad, listConnectedGamepads, isNeutralFrame } from './gamepad.ts';
+import { pollGamepad, listConnectedGamepads, isNeutralFrame, pressedButtonMask } from './gamepad.ts';
 import { TouchSource } from './touch.ts';
 
 export type { KeyBinding } from './bindings.ts';
@@ -28,7 +28,18 @@ export {
 } from './bindings.ts';
 export { ONLINE_ALIASES, LOCAL_P1_ALIASES, MOUSE_ATTACK_CODE, codesForField, type KeyAliases } from './aliases.ts';
 export { shouldIgnoreKeydown } from './keyboard.ts';
-export { listConnectedGamepads, isNeutralFrame } from './gamepad.ts';
+export {
+  listConnectedGamepads,
+  isNeutralFrame,
+  readGamepadMenuState,
+  PAD_BUTTON_A,
+  PAD_BUTTON_B,
+  PAD_DPAD_UP,
+  PAD_DPAD_DOWN,
+  PAD_DPAD_LEFT,
+  PAD_DPAD_RIGHT,
+  type GamepadMenuState,
+} from './gamepad.ts';
 export { isTouchCapable, prefersTouchUi, TouchSource, type TouchButton } from './touch.ts';
 
 export interface PlayerSlotConfig {
@@ -80,6 +91,10 @@ export class InputManager {
   // to `'auto'`, so that pad keeps priority until disconnected or another
   // connected pad takes over (#324).
   private readonly lastAutoGamepad = new Map<number, number>();
+  // Buttons that were already held when attach() ran, per pad index: read as
+  // released until the player lets go, so the A that clicked "Play online"
+  // does not also make the fighter jump on the first tick. Cleared on detach.
+  private readonly suppressedButtons = new Map<number, number>();
   // Local slots are an array, not a fixed pair: this milestone plays 2
   // local humans, but nothing here assumes exactly 2 — a future local
   // multi-controller session (or a networked FFA where only your own
@@ -109,6 +124,11 @@ export class InputManager {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.onVisibilityChange);
     }
+    this.suppressedButtons.clear();
+    for (const idx of listConnectedGamepads()) {
+      const mask = pressedButtonMask(idx);
+      if (mask !== 0) this.suppressedButtons.set(idx, mask);
+    }
   }
 
   detach(target: Window = window): void {
@@ -117,6 +137,19 @@ export class InputManager {
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
     }
+    this.suppressedButtons.clear();
+  }
+
+  /** pollGamepad with held-at-attach buttons suppressed until released. */
+  private pollPad(index: number): InputFrame | null {
+    const mask = this.suppressedButtons.get(index) ?? 0;
+    const frame = pollGamepad(index, mask);
+    if (mask !== 0) {
+      const stillHeld = pressedButtonMask(index) & mask;
+      if (stillHeld === 0) this.suppressedButtons.delete(index);
+      else this.suppressedButtons.set(index, stillHeld);
+    }
+    return frame;
   }
 
   /** Release all held keyboard and touch state so nothing stays pressed
@@ -222,7 +255,7 @@ export class InputManager {
         return pad;
       }
     } else if (cfg.gamepadIndex !== null) {
-      const pad = pollGamepad(cfg.gamepadIndex);
+      const pad = this.pollPad(cfg.gamepadIndex);
       if (pad && !isNeutralFrame(pad)) {
         this.lastSource[slot] = 'gamepad';
         return pad;
@@ -266,7 +299,7 @@ export class InputManager {
   private pollAutoGamepad(slot: number): InputFrame | null {
     const lastIdx = this.lastAutoGamepad.get(slot);
     if (lastIdx !== undefined) {
-      const lastPad = pollGamepad(lastIdx);
+      const lastPad = this.pollPad(lastIdx);
       if (lastPad === null) {
         this.lastAutoGamepad.delete(slot);
       } else if (!isNeutralFrame(lastPad)) {
@@ -275,7 +308,7 @@ export class InputManager {
     }
     for (const idx of listConnectedGamepads()) {
       if (idx === lastIdx) continue;
-      const pad = pollGamepad(idx);
+      const pad = this.pollPad(idx);
       if (pad && !isNeutralFrame(pad)) {
         this.lastAutoGamepad.set(slot, idx);
         return pad;
