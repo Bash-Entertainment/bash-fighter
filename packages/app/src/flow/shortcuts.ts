@@ -2,6 +2,7 @@ import { shouldIgnoreKeydown } from '@bash-fighter/input';
 import { BINDING_FIELDS, type KeyBinding } from '@bash-fighter/input';
 import type { MoveReferencePanel } from '../ui/move-reference-panel.ts';
 import type { SettingsPanel } from '../ui/settings-panel.ts';
+import type { FeedbackPanel } from '../ui/feedback-panel.ts';
 import type { MatchSession } from './match-session.ts';
 
 /** True when a keystroke belongs to whatever the player is typing into, so
@@ -42,25 +43,40 @@ export function shouldTriggerPanelShortcut(
 
 /** Window-level shortcuts: C (Controls), M (move reference), and the
  * developer keys F3 (debug overlay), TAB (cycle survivors) and O (overview)
- * while spectating a local match. */
+ * while spectating a local match. Controls and Moves never stack (#477):
+ * opening one closes the other, and both stand aside while Feedback is
+ * open so nobody loses typed feedback. */
 export function installShortcuts(
   session: MatchSession,
   settingsPanel: SettingsPanel,
   movesPanel: MoveReferencePanel,
+  feedbackPanel?: Pick<FeedbackPanel, 'isOpen'>,
 ): void {
   window.addEventListener('keydown', (e) => {
     if (isTypingKeystroke(e)) return;
+    if (feedbackPanel?.isOpen) return;
     if (shouldTriggerPanelShortcut(e, 'c', 'KeyC', localPlayerBindings(session, settingsPanel))) {
       if (settingsPanel.isOpen) settingsPanel.hide();
-      else settingsPanel.show(session.isLocalMatchRunning());
+      else if (movesPanel.isOpen) {
+        session.withPanelSwitch(() => {
+          movesPanel.hide();
+          settingsPanel.show(session.isLocalMatchRunning());
+        });
+      } else settingsPanel.show(session.isLocalMatchRunning());
     }
   });
 
   window.addEventListener('keydown', (e) => {
     if (isTypingKeystroke(e)) return;
+    if (feedbackPanel?.isOpen) return;
     if (shouldTriggerPanelShortcut(e, 'm', 'KeyM', localPlayerBindings(session, settingsPanel))) {
       if (movesPanel.isOpen) movesPanel.hide();
-      else movesPanel.show(undefined, session.isLocalMatchRunning());
+      else if (settingsPanel.isOpen) {
+        session.withPanelSwitch(() => {
+          settingsPanel.hide();
+          movesPanel.show(undefined, session.isLocalMatchRunning());
+        });
+      } else movesPanel.show(undefined, session.isLocalMatchRunning());
     }
   });
 

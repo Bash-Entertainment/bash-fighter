@@ -224,7 +224,7 @@ mountTitleMenuButtons(startScreen, {
   openMoves: () => movesPanel.show(startScreen.selectedCharacterId),
 });
 const inMatchButtons = new InMatchButtons(topRightControls, touchCapable, { openFeedback, openSettings, openMoves });
-installShortcuts(session, settingsPanel, movesPanel);
+installShortcuts(session, settingsPanel, movesPanel, feedbackPanel);
 
 wireOnlineButton(startScreen, onlineButton, () => touchCapable, () => void online.begin());
 
