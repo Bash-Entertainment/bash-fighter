@@ -52,7 +52,7 @@ function installEnv(opts: { share?: boolean; rejectAbort?: boolean } = {}): { en
 }
 
 function mount(parent: FakeElement, touchCapable: boolean): WaitingScreen {
-  const screen = new WaitingScreen(parent as unknown as HTMLElement, touchCapable, () => {});
+  const screen = new WaitingScreen(parent as unknown as HTMLElement, () => touchCapable, () => {});
   screen.setShareLink('https://bashfighter.example/?join=ABCD');
   return screen;
 }
