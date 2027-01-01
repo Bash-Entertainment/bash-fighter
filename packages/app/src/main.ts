@@ -102,10 +102,13 @@ const startScreen = new StartScreen(
   appRoot,
   () => void local.begin(),
   () => {
+    // Read before leave(): once the title screen is hidden, the browser may
+    // drop focus from the button inside it.
+    const opener = document.activeElement as HTMLElement | null;
     titleScreen.leave();
-    replayScreen.show();
+    replayScreen.show(opener);
   },
-  () => hostPrivateLobby(online),
+  () => hostPrivateLobby(online, waitingScreen),
 );
 if (touchCapable) startScreen.useTouchControls();
 const titleScreen = new TitleScreen(startScreen, () => preferences.reducedMotion);
