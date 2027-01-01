@@ -132,6 +132,9 @@ export class OnlineMatchFlow {
   // them if they dismissed it and nothing else ever will.
   private lastEliminationContent: MatchOverlayContent | null = null;
   private spectateStallTimer: ReturnType<typeof setInterval> | null = null;
+  // A rating offer held back because Controls/Moves was open over it (#476).
+  // Shown when the last panel closes, forgotten if the match ends first.
+  private pendingRating: { mode: string; placement: number; trigger: string; autoHideMs: number; generation: number } | null = null;
 
   private readonly ctx: OnlineMatchContext;
   private readonly createNetMatch: NetMatchFactory;
@@ -141,6 +144,31 @@ export class OnlineMatchFlow {
   constructor(ctx: OnlineMatchContext, createNetMatch: NetMatchFactory = newNetMatch) {
     this.ctx = ctx;
     this.createNetMatch = createNetMatch;
+    this.ctx.session.onPanelChange?.((open) => {
+      if (!open) this.flushPendingRating();
+    });
+  }
+
+  /** Offers the elimination rating now, or holds it until Controls/Moves
+   * closes so it never sits on top of the panel (#476). */
+  private requestEliminationRating(mode: string, placement: number, trigger = 'eliminated', autoHideMs = 0): void {
+    if (this.ctx.session.hasOpenPanel()) {
+      this.pendingRating = { mode, placement, trigger, autoHideMs, generation: this.ctx.session.currentGeneration };
+      return;
+    }
+    if (this.ctx.eliminationRatingOffer.claim()) {
+      this.ctx.eliminationRatingPanel.show(mode, placement, trigger, autoHideMs);
+    }
+  }
+
+  /** Shows a held-back rating once no panel covers the match. */
+  private flushPendingRating(): void {
+    const pending = this.pendingRating;
+    if (!pending || this.ctx.session.hasOpenPanel() || !this.ctx.session.isCurrent(pending.generation)) return;
+    this.pendingRating = null;
+    if (this.ctx.eliminationRatingOffer.claim()) {
+      this.ctx.eliminationRatingPanel.show(pending.mode, pending.placement, pending.trigger, pending.autoHideMs);
+    }
   }
 
   // requeued: true when this call is a click on "Play again" (elimination
@@ -159,6 +187,7 @@ export class OnlineMatchFlow {
     this.currentJoinCode = null;
     this.eliminatedThisOnlineMatch = false;
     this.lastEliminationContent = null;
+    this.pendingRating = null;
     this.clearSpectateStallTimer();
     this.ctx.spectateChip.hide();
     this.ctx.eliminationRatingOffer.reset();
@@ -366,6 +395,7 @@ export class OnlineMatchFlow {
     // each branch, so nothing can fall through without it.
     resumeLobbyMusic(audio);
     this.ctx.eliminationRatingPanel.hide();
+    this.pendingRating = null;
     this.ctx.hud.hide();
     this.ctx.inMatchButtons.hideAll();
     this.ctx.touchControls.hide();
@@ -513,7 +543,7 @@ export class OnlineMatchFlow {
       ],
     };
     matchOverlay.show(this.lastEliminationContent);
-    if (this.ctx.eliminationRatingOffer.claim()) eliminationRatingPanel.show(netStatus.modeName || 'online', placement);
+    this.requestEliminationRating(netStatus.modeName || 'online', placement);
     this.clearSpectateStallTimer();
     // Recurring, not one-shot: the player may dismiss this re-shown
     // overlay again ("Keep spectating") and the match may still never
@@ -576,8 +606,8 @@ export class OnlineMatchFlow {
         if (isTimedBrawl(onlineSettings) && holdingASeat
           && (netMatch.currentSnapshots()[netMatch.localSlot()]?.deathCount ?? 0) > 0
           && session.liveMatchBeganAtMs > 0 && performance.now() - session.liveMatchBeganAtMs >= 20_000
-          && this.ctx.eliminationRatingOffer.claim()) {
-          this.ctx.eliminationRatingPanel.show(this.ctx.netStatus.modeName || 'online', 0, 'knocked-out', 15000);
+          && !this.pendingRating) {
+          this.requestEliminationRating(this.ctx.netStatus.modeName || 'online', 0, 'knocked-out', 15000);
         }
         itemPickupCaption.update();
       } else {

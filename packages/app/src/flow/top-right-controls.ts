@@ -52,8 +52,12 @@ export class InMatchButtons {
   private readonly inMatchFeedbackButton: HTMLButtonElement;
   private readonly inMatchSettingsButton: HTMLButtonElement;
   private readonly inMatchMovesButton: HTMLButtonElement;
+  // A getter, not a value: a touchscreen laptop turns touch on at its
+  // first touch, after these buttons were built (#479).
+  private readonly isTouchCapable: () => boolean;
 
-  constructor(topRightControls: HTMLElement, touchCapable: boolean, actions: InMatchButtonActions) {
+  constructor(topRightControls: HTMLElement, isTouchCapable: () => boolean, actions: InMatchButtonActions) {
+    this.isTouchCapable = isTouchCapable;
     // The in-match feedback entry point lives in the same wrap-safe row
     // as the mute and Controls/Moves buttons -- see mountTopRightControls
     // for why this row exists at all, and feedback-panel.test.ts for the
@@ -68,22 +72,29 @@ export class InMatchButtons {
     const inMatchSettingsButton = document.createElement('button');
     inMatchSettingsButton.id = 'in-match-settings-btn';
     inMatchSettingsButton.className = 'in-match-moves-btn hidden';
-    // On a touch device the (C)/(M) hints name keys the player has no way
-    // to press, so the label is just noise taking up scarce width.
-    inMatchSettingsButton.textContent = touchCapable ? 'Controls' : 'Controls (C)';
     bindPointerSafeClick(inMatchSettingsButton, actions.openSettings);
     topRightControls.appendChild(inMatchSettingsButton);
 
     const inMatchMovesButton = document.createElement('button');
     inMatchMovesButton.id = 'in-match-moves-btn';
     inMatchMovesButton.className = 'in-match-moves-btn hidden';
-    inMatchMovesButton.textContent = touchCapable ? 'Moves' : 'Moves (M)';
     bindPointerSafeClick(inMatchMovesButton, actions.openMoves);
     topRightControls.appendChild(inMatchMovesButton);
 
     this.inMatchFeedbackButton = inMatchFeedbackButton;
     this.inMatchSettingsButton = inMatchSettingsButton;
     this.inMatchMovesButton = inMatchMovesButton;
+    this.refreshLabels();
+  }
+
+  /** Re-reads touch capability, which a touchscreen laptop turns on at its
+   *  first touch; see main.ts's onFirstTouch (#479). */
+  refreshLabels(): void {
+    const touch = this.isTouchCapable();
+    // On a touch device the (C)/(M) hints name keys the player has no way
+    // to press, so the label is just noise taking up scarce width.
+    this.inMatchSettingsButton.textContent = touch ? 'Controls' : 'Controls (C)';
+    this.inMatchMovesButton.textContent = touch ? 'Moves' : 'Moves (M)';
   }
 
   showAll(): void {

@@ -43,7 +43,9 @@ export class WaitingScreen {
   private readonly countLine: HTMLDivElement;
   private readonly startBtn: HTMLButtonElement;
   private readonly hintLine: HTMLDivElement;
-  private readonly touchCapable: boolean;
+  // A getter, not a boolean: a touchscreen laptop switches to touch on its
+  // first touch after this screen was built (#479).
+  private readonly isTouchCapable: () => boolean;
   private readonly getP1Binding: () => KeyBinding;
   // Ticks remaining as of the last server lobby message, and the local
   // wall-clock time (Date.now()) that message was received at. Between
@@ -61,11 +63,11 @@ export class WaitingScreen {
 
   constructor(
     parent: HTMLElement,
-    touchCapable: boolean,
+    isTouchCapable: () => boolean,
     onStartNow: () => void,
     getP1Binding: () => KeyBinding = () => DEFAULT_P1_BINDING,
   ) {
-    this.touchCapable = touchCapable;
+    this.isTouchCapable = isTouchCapable;
     this.getP1Binding = getP1Binding;
     this.root = document.createElement('div');
     this.root.className = 'waiting-screen hidden';
@@ -74,7 +76,7 @@ export class WaitingScreen {
     // touch devices with navigator.share get the button. Copy link stays
     // for everyone.
     const shareFn =
-      touchCapable && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+      isTouchCapable() && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
         ? navigator.share.bind(navigator)
         : null;
     const shareBtnHtml = shareFn
@@ -140,7 +142,7 @@ export class WaitingScreen {
   /** Updates #waiting-hint to match player 1's current keyboard bindings
    *  (or touch wording on touch devices). */
   refreshHint(): void {
-    this.hintLine.textContent = this.touchCapable
+    this.hintLine.textContent = this.isTouchCapable()
       ? TOUCH_WAITING_HINT
       : formatKeyHints(this.getP1Binding()).waitingHint;
   }
