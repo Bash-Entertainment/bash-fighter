@@ -90,7 +90,9 @@ export class DialogFocusController {
     const state = typeof window !== 'undefined' ? ensureInputTracker(window) : { lastInputWasKeyboard: false };
     const current = activeElement();
     if (!rootContains(this.root, current)) {
-      this.returnFocusTo = state.lastInputWasKeyboard ? current : null;
+      // Never return focus to a hidden element: switching Controls <-> Moves
+      // by keyboard leaves focus on the panel that just hid (#477).
+      this.returnFocusTo = state.lastInputWasKeyboard && current && !isHiddenOrDisabled(current) ? current : null;
     }
     if (typeof window !== 'undefined') {
       // Bubble phase so Controls' capture-phase key-rebind listener still sees keys first.
