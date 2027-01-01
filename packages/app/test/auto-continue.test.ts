@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { AutoContinue, CANCEL_GRACE_MS, KEEPS_COUNTDOWN_SELECTOR } from '../src/ui/auto-continue.ts';
+import { GAMEPAD_FOCUS_EVENT } from '../src/ui/gamepad-menu.ts';
 
 // Only the DOM operations used by AutoContinue: ancestry checks and events.
 // Dispatch on root with a child target to model a bubbled DOM interaction.
@@ -53,7 +54,7 @@ function setup(t: TestContext, seconds?: number) {
       else Reflect.deleteProperty(globalThis, name);
     }
   });
-  const interact = (type: 'pointerdown' | 'keydown', target: FakeNode = root): void => {
+  const interact = (type: 'pointerdown' | 'keydown' | typeof GAMEPAD_FOCUS_EVENT, target: FakeNode = root): void => {
     const event = new Event(type);
     Object.defineProperty(event, 'target', { value: target });
     root.dispatchEvent(event);
@@ -160,3 +161,22 @@ test('restart replaces the old callback, resets grace, and respects a custom cou
   assert.equal(oldFires, 0);
   assert.equal(newFires, 1);
 });
+
+for (const type of ['pointerdown', 'keydown', GAMEPAD_FOCUS_EVENT] as const) {
+  test(`${type} cancels the countdown, except on the Play again button`, (t) => {
+    const h = setup(t);
+    let fires = 0;
+    h.countdown.start(() => fires++);
+    t.mock.timers.tick(CANCEL_GRACE_MS);
+    h.interact(type);
+    assert.equal(h.button.textContent, 'Play again');
+    t.mock.timers.tick(10000);
+    assert.equal(fires, 0);
+
+    h.countdown.start(() => fires++);
+    t.mock.timers.tick(CANCEL_GRACE_MS);
+    h.interact(type, h.button);
+    t.mock.timers.tick(6000);
+    assert.equal(fires, 1, 'press on Play again keeps the countdown');
+  });
+}

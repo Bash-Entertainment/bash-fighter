@@ -40,6 +40,7 @@ import { OnlineMatchFlow } from './flow/online-match.ts';
 import { LOCAL_SLOT } from './flow/match-context.ts';
 import { installShortcuts } from './flow/shortcuts.ts';
 import { followInviteLink, hostPrivateLobby } from './flow/invite-links.ts';
+import { installGamepadMenu } from './flow/gamepad-menu.ts';
 import { devMinFighterPx } from './flow/url-params.ts';
 
 // App entry: builds every screen and widget once, in DOM order, and wires
@@ -279,6 +280,17 @@ const online = new OnlineMatchFlow({
   netStatus,
   waitingScreen,
   feedbackPanel,
+});
+
+installGamepadMenu({
+  settingsPanel,
+  movesPanel,
+  feedbackPanel,
+  matchOverlay,
+  endScreens,
+  replayScreen,
+  waitingScreen,
+  startScreen,
 });
 
 followInviteLink(location.search, online, netStatus);
