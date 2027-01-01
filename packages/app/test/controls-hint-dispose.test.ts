@@ -125,6 +125,8 @@ test('OnlineMatchFlow disposes controlsHint at match end, on elimination, and wh
         nextGeneration: () => 1,
         isCurrent: () => false,
         stopNetMatch: noop,
+        hasOpenPanel: () => false,
+        onPanelChange: () => noop,
         match: null,
         netMatch: {
           nameFor: () => 'Bot',

@@ -11,19 +11,15 @@ export interface KeyHintTexts {
   controlsAttackNext: string;
 }
 
-function keyOrDash(code: string): string {
-  return code ? codeLabel(code) : '—';
-}
-
 /** Builds all player-facing keyboard hint strings from player 1's active
  *  KeyBinding so the start screen, waiting room, and in-match controls hint
  *  follow rebound keys cleanly (#384). */
 export function formatKeyHints(b: KeyBinding): KeyHintTexts {
-  const move = `${keyOrDash(b.left)}/${keyOrDash(b.right)}`;
-  const jump = keyOrDash(b.jump);
-  const attack = keyOrDash(b.attack);
-  const special = keyOrDash(b.special);
-  const shield = keyOrDash(b.shield);
+  const move = `${codeLabel(b.left)}/${codeLabel(b.right)}`;
+  const jump = codeLabel(b.jump);
+  const attack = codeLabel(b.attack);
+  const special = codeLabel(b.special);
+  const shield = codeLabel(b.shield);
   return {
     chips: [
       { key: move, action: 'move' },

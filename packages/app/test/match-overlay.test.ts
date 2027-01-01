@@ -13,7 +13,7 @@
 // without a DOM.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MatchOverlay, winnerAnnouncementLine, messageAfterMatchEnd, SPECTATE_OFFER } from '../src/ui/match-overlay.ts';
+import { MatchOverlay, winnerAnnouncementLine, messageAfterMatchEnd, messageWithoutAutoContinue, SPECTATE_OFFER, AUTO_CONTINUE_OFFER } from '../src/ui/match-overlay.ts';
 import { FakeElement, installFakeDom } from './helpers/fake-panel-dom.ts';
 
 test('winnerAnnouncementLine names the winning slot for a watching spectator', () => {
@@ -136,4 +136,94 @@ test('MatchOverlay.announceWinner only appends the winner line once per match (#
   } finally {
     dom.restore();
   }
+});
+
+// #485: the screen after a knockout promised "A new match starts on its
+// own in a few seconds" even after the countdown was stopped, and left the
+// button reading "Play again (3)" after another action cancelled it.
+const ELIMINATION_MESSAGE = `${AUTO_CONTINUE_OFFER}${SPECTATE_OFFER}.`;
+
+test('messageWithoutAutoContinue drops the promise once the countdown is stopped', () => {
+  assert.doesNotMatch(messageWithoutAutoContinue(ELIMINATION_MESSAGE), /starts on its own/);
+  assert.equal(messageAfterMatchEnd(ELIMINATION_MESSAGE), '');
+  assert.equal(
+    messageWithoutAutoContinue(`${AUTO_CONTINUE_OFFER}, or jump straight in.`),
+    'You can jump straight in.',
+  );
+  assert.equal(messageWithoutAutoContinue('Out at 3rd.'), 'Out at 3rd.');
+});
+
+test('MatchOverlay.restores the Play again label and drops the promise when another action cancels the countdown (#485)', (t) => {
+  const dom = installFakeDom();
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  t.after(() => dom.restore());
+  const parent = new FakeElement('div');
+  const overlay = new MatchOverlay(parent as unknown as HTMLElement);
+  let autoFired = 0;
+  let feedbackOpened = 0;
+  overlay.show({
+    title: 'You finished 2 of 20',
+    message: ELIMINATION_MESSAGE,
+    actions: [
+      { label: 'Play again', autoAfterSec: 4, onClick: () => autoFired++ },
+      { label: 'Say what felt wrong', kind: 'plain', onClick: () => feedbackOpened++ },
+    ],
+  });
+  const buttons = () => Array.from(overlay.root.querySelectorAll('button'));
+  const playAgain = () => buttons().find((b) => b.textContent?.startsWith('Play again'))!;
+  const feedback = () => buttons().find((b) => b.textContent === 'Say what felt wrong')!;
+  t.mock.timers.tick(1000);
+  assert.equal(playAgain().textContent, 'Play again (3)');
+
+  feedback().dispatchEvent(new Event('click'));
+  assert.equal(feedbackOpened, 1);
+  assert.equal(playAgain().textContent, 'Play again', 'the countdown label must be put back');
+  assert.doesNotMatch(
+    overlay.root.querySelector('.match-overlay-message')!.textContent,
+    /starts on its own/,
+    'the screen must not promise a match that will not start',
+  );
+  t.mock.timers.tick(10000);
+  assert.equal(autoFired, 0, 'cancelled countdown must not fire the play-again action');
+});
+
+test('MatchOverlay dropping the promise when the match ends during the countdown (#485)', (t) => {
+  const dom = installFakeDom();
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  t.after(() => dom.restore());
+  const parent = new FakeElement('div');
+  const overlay = new MatchOverlay(parent as unknown as HTMLElement);
+  let autoFired = 0;
+  overlay.show({
+    title: 'You finished 2 of 20',
+    message: ELIMINATION_MESSAGE,
+    actions: [{ label: 'Play again', autoAfterSec: 4, onClick: () => autoFired++ }],
+  });
+  t.mock.timers.tick(1000);
+  const btn = overlay.root.querySelectorAll('button')[0]!;
+  assert.equal(btn.textContent, 'Play again (3)');
+
+  overlay.announceWinner(7, 2);
+  const message = overlay.root.querySelector('.match-overlay-message')!.textContent;
+  assert.doesNotMatch(message, /starts on its own/, 'the ended match must not still promise a new one');
+  assert.match(message, /#8 won\./);
+  assert.equal(btn.textContent, 'Play again');
+  t.mock.timers.tick(10000);
+  assert.equal(autoFired, 0);
+});
+
+test('MatchOverlay countdown left alone still fires the play-again action on its own (#485)', (t) => {
+  const dom = installFakeDom();
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  t.after(() => dom.restore());
+  const parent = new FakeElement('div');
+  const overlay = new MatchOverlay(parent as unknown as HTMLElement);
+  const seen: (boolean | undefined)[] = [];
+  overlay.show({
+    title: 'You finished 2 of 20',
+    message: ELIMINATION_MESSAGE,
+    actions: [{ label: 'Play again', autoAfterSec: 4, onClick: (auto) => seen.push(auto) }],
+  });
+  t.mock.timers.tick(4000);
+  assert.deepEqual(seen, [true]);
 });

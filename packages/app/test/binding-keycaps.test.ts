@@ -14,3 +14,12 @@ test('the local setup shows the symbols printed on the keys, not key code names'
 test('the local setup follows a changed key', () => {
   assert.equal(keysOf(bindingRows({ ...DEFAULT_P1_BINDING, attack: 'KeyQ' })).Attack, 'Q');
 });
+
+test('an unbound action shows a dash in the keycaps and the shared key label (#478)', async () => {
+  const { codeLabel } = await import('../src/ui/settings-panel.ts');
+  assert.equal(codeLabel(''), '—');
+  assert.equal(codeLabel('KeyF'), 'F');
+  const rows = keysOf(bindingRows({ ...DEFAULT_P1_BINDING, attack: '' }));
+  assert.equal(rows.Attack, '—');
+  assert.equal(rows.Special, 'G');
+});

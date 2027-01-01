@@ -5,12 +5,14 @@
 // axes (elimination order vs running score) and forcing one component
 // to speak both makes neither reading clear. Same voice, same "screen"
 // shell, same one-button way forward as WinScreen and MatchOverlay.
+import { DEFAULT_P1_BINDING, loadPersistedBindings } from '@bash-fighter/input';
 import { PALETTE } from '@bash-fighter/render';
 import { AutoContinue } from './auto-continue.ts';
 import { OtherFighterButton } from './other-fighter-button.ts';
 import { MatchRatingRow } from './match-rating-row.ts';
+import { codeLabel } from './settings-panel.ts';
 import { buildStandings, focusStandings, ownResultHeadline, sharedFirstLine, tiedHeadline, type TimedBrawlScore } from '../timed-brawl.ts';
-import { recordKos, nextGoalLine, safeLocalStorage, standingScoreLabel, ZERO_KO_TIP } from '../personal-best.ts';
+import { recordKos, nextGoalLine, safeLocalStorage, standingScoreLabel, zeroKoTip } from '../personal-best.ts';
 
 const PLAYER_HEX = PALETTE.playerColors.map((c) => `#${c.toString(16).padStart(6, '0')}`);
 
@@ -128,7 +130,8 @@ export class TimedBrawlEndScreen {
     const result = me ? recordKos(storage, me.koCount) : null;
     bestEl.textContent = result ? `Your KOs: ${result.kos} · Best: ${result.best}` : '';
     newBestEl.classList.toggle('hidden', !result?.isNew);
-    nextEl.textContent = result && result.kos === 0 && result.best === 0 ? ZERO_KO_TIP : nextGoalLine(storage);
+    const attackLabel = codeLabel((loadPersistedBindings()?.p1 ?? DEFAULT_P1_BINDING).attack);
+    nextEl.textContent = result && result.kos === 0 && result.best === 0 ? zeroKoTip(attackLabel) : nextGoalLine(storage);
     this.lastResult = winnerSlot === null ? 'tied' : won ? 'won' : 'lost';
 
     this.list.innerHTML = '';

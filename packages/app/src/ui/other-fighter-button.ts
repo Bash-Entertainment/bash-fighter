@@ -23,7 +23,7 @@ export class OtherFighterButton {
         <span class="other-fighter-blurb"></span>
       </span>
     `;
-    primary.after(this.button);
+    primary.insertAdjacentElement('afterend', this.button);
     this.button.addEventListener('click', () => {
       if (!this.characterId) return;
       beforePick();
