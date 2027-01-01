@@ -136,6 +136,7 @@ function setupHarness(statsPath: string) {
       );
     },
     seatKey,
+    emitSessionEndOnce,
   };
 
   return {

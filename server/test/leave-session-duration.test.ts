@@ -228,6 +228,7 @@ test('resuming drops the stashed leave time and tick so the eventual sessionEnd 
       },
       retireConn() {},
       seatKey,
+      emitSessionEndOnce() {},
     };
 
     const connResumed = makeConn('conn-resumed');

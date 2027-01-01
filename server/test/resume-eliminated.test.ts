@@ -169,7 +169,7 @@ test('eliminated disconnected seat resumes as spectator with welcome, matchStart
       assert.equal(emittedCount, 1, 'stashed sessionEnd must flush exactly once on eliminated resume');
       assert.equal(pendingSessionEnds.has(seatKey(match.id, slotA)), false);
       // Closing the spectator connection must not emit a second sessionEnd.
-      stashOrEmitSessionEnd({ pendingSessionEnds, seatKey, emitSessionEndOnce: deps.emitSessionEndOnce! }, connResumed);
+      stashOrEmitSessionEnd({ pendingSessionEnds, seatKey, emitSessionEndOnce: deps.emitSessionEndOnce }, connResumed);
       assert.equal(emittedCount, 1);
 
       // A seat that is still connected (even if eliminated) cannot be taken over.

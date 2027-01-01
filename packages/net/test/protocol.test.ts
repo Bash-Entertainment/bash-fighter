@@ -245,6 +245,8 @@ describe('server->client control message encode/decode', () => {
   test('error: round-trips every documented error code', () => {
     const codes: ErrorMessage['code'][] = [
       'protocol_mismatch',
+      'no_match_to_spectate',
+      'lobby_closed',
       'bad_message',
       'match_full',
       'server_error',

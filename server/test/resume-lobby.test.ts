@@ -93,6 +93,7 @@ function setupHarness() {
     },
     retireConn() {},
     seatKey,
+    emitSessionEndOnce() {},
   };
 
   return { manager, deps, sent, lobbyBroadcasts };

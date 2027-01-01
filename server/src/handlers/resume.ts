@@ -112,7 +112,7 @@ export function handleResume(deps: HandlerDeps, conn: ClientConn, token: string)
     const stashed = deps.pendingSessionEnds.get(resumedKey);
     if (stashed) {
       deps.pendingSessionEnds.delete(resumedKey);
-      deps.emitSessionEndOnce?.({ slot, ...stashed }, match);
+      deps.emitSessionEndOnce({ slot, ...stashed }, match);
     }
     deps.watcherSet(match.id).add(conn.id);
     deps.syncWatcherCount(match);
