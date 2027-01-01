@@ -94,7 +94,7 @@ test('mouse click on Sound and in-match buttons releases focus, while keyboard a
     const muteBtn = row.children[0]!;
     assert.equal(muteBtn.id, 'mute-btn');
 
-    new InMatchButtons(row as unknown as HTMLElement, false, {
+    new InMatchButtons(row as unknown as HTMLElement, () => false, {
       openFeedback: () => {},
       openSettings: () => {},
       openMoves: () => {},

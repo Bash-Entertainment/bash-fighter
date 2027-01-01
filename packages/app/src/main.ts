@@ -128,7 +128,7 @@ const replayScreen = new ReplayScreen(appRoot, () => titleScreen.enter());
 const netStatus = new NetStatus(appRoot);
 const waitingScreen = new WaitingScreen(
   appRoot,
-  touchCapable,
+  () => touchCapable,
   () => session.netMatch?.requestStartNow(),
   () => preferences.bindings.p1,
 );
@@ -156,7 +156,7 @@ const movesPanel = new MoveReferencePanel(appRoot, (open) => session.setPanelOpe
 // context it has.
 const feedbackPanel = new FeedbackPanel(appRoot, () => touchCapable);
 
-const attackHint = new AttackHint(appRoot, touchCapable ? touchControls : null, () =>
+const attackHint = new AttackHint(appRoot, () => (touchCapable ? touchControls : null), () =>
   codeLabel(preferences.bindings.p1.attack),
 );
 const itemPickupCaption = new ItemPickupCaption(appRoot, {
@@ -223,7 +223,7 @@ mountTitleMenuButtons(startScreen, {
   openSettings: () => settingsPanel.show(),
   openMoves: () => movesPanel.show(startScreen.selectedCharacterId),
 });
-const inMatchButtons = new InMatchButtons(topRightControls, touchCapable, { openFeedback, openSettings, openMoves });
+const inMatchButtons = new InMatchButtons(topRightControls, () => touchCapable, { openFeedback, openSettings, openMoves });
 installShortcuts(session, settingsPanel, movesPanel);
 
 wireOnlineButton(startScreen, onlineButton, () => touchCapable, () => void online.begin());
@@ -234,6 +234,9 @@ if (!touchCapable && isTouchCapable()) {
     window.removeEventListener('pointerdown', onFirstTouch, true);
     touchCapable = true;
     startScreen.useTouchControls();
+    waitingScreen.refreshHint();
+    inMatchButtons.refreshLabels();
+    attackHint.refreshTouch();
     session.netMatch?.input.setTouchSource(LOCAL_SLOT, touchControls.source);
   };
   window.addEventListener('pointerdown', onFirstTouch, true);
