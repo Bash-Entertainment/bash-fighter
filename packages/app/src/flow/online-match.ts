@@ -81,6 +81,10 @@ const SERVER_ERROR_MESSAGES: Partial<Record<ServerErrorCode, { title: string; me
     title: 'No match to watch right now',
     message: 'There is no active match available to spectate. Jump in and play instead.',
   },
+  lobby_closed: {
+    title: 'Everyone left this lobby',
+    message: 'That waiting room closed because all players left before the match started.',
+  },
   match_full: {
     title: 'This match is full',
     message: 'Every seat in this match is taken right now. Try again in a moment.',
@@ -357,7 +361,7 @@ export class OnlineMatchFlow {
       const code = state === 'error' ? parseServerErrorCode(detail) : undefined;
       const copy = connectionFailureOverlay(state, detail);
       const actions =
-        code === 'no_match_to_spectate'
+        code === 'no_match_to_spectate' || code === 'lobby_closed'
           ? [{ label: 'Play', onClick: () => void this.begin(false) }]
           : [{ label: 'Retry', onClick: () => void this.begin(false, this.requestedJoinCode, this.requestedSpectate) }];
       matchOverlay.show({
