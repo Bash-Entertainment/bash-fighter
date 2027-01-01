@@ -108,6 +108,10 @@ export class OnlineMatchFlow {
   // show the fallback explanation instead of the generic "Spectating"
   // label, exactly once per welcome.
   private spectateFallbackNotice: string | undefined;
+  // Set by followInviteLink when ?join= carried an invalid code so the
+  // explanation stays visible across connecting/waiting until the match
+  // starts or a fresh invite/requeue replaces it (#496).
+  private invalidJoinNotice: string | undefined;
 
   // Set the moment our own seat is eliminated online, cleared at the start
   // of each new online match. Distinguishes "the match ended for everyone,
@@ -171,6 +175,12 @@ export class OnlineMatchFlow {
     }
   }
 
+  /** Records a one-match notice explaining why an invalid ?join= link fell
+   * back to a public match (#496). */
+  setInvalidJoinNotice(notice: string | undefined): void {
+    this.invalidJoinNotice = notice;
+  }
+
   // requeued: true when this call is a click on "Play again" (elimination
   // overlay, match-end overlay, win screen, timed-brawl end screen, or the
   // spectate-stall chip) rather than the start screen's "Play online"
@@ -179,6 +189,8 @@ export class OnlineMatchFlow {
     const { session, canvasRoot, hud, endScreens } = this.ctx;
     endScreens.visit.finish(autoContinued ? 'auto' : 'button');
     session.lastMatchWasOnline = true;
+    if (requeued || joinCode || spectate) this.invalidJoinNotice = undefined;
+    this.ctx.waitingScreen.setNotice?.(this.invalidJoinNotice);
     // Friends who came in on one link stay together for the next match. The
     // server drops the code once nobody else from that group is around.
     const groupCode = requeued && !this.requestedSpectate ? this.currentJoinCode ?? undefined : undefined;
@@ -292,7 +304,17 @@ export class OnlineMatchFlow {
     if (state === 'disconnected' || state === 'error' || state === 'outdated' || state === 'waiting') {
       this.ctx.controlsHint.dispose();
     }
-    netStatus.set(state, state === 'spectating' ? this.spectateFallbackNotice ?? detail : detail);
+    if (state === 'in-match' || state === 'spectating' || state === 'disconnected' || state === 'error' || state === 'outdated') {
+      this.invalidJoinNotice = undefined;
+    }
+    const effectiveDetail =
+      state === 'spectating'
+        ? this.spectateFallbackNotice ?? detail
+        : state === 'connecting' || state === 'waiting'
+          ? this.invalidJoinNotice ?? detail
+          : detail;
+    netStatus.set(state, effectiveDetail);
+    waitingScreen.setNotice?.(state === 'connecting' || state === 'waiting' ? this.invalidJoinNotice : undefined);
     if (state !== 'waiting') netStatus.hideMode();
     // The composed waiting screen (packages/app/src/ui/waiting-screen.ts)
     // owns this same moment: show it exactly while 'waiting', hide it for
@@ -359,7 +381,9 @@ export class OnlineMatchFlow {
   private onLobby(players: number, capacity: number, countdownTicks: number, modeName: string | undefined): void {
     const { netStatus, waitingScreen } = this.ctx;
     const countdown = countdownTicks >= 0 ? `, starting in ${Math.ceil(countdownTicks / 60)}s` : '';
-    netStatus.set('waiting', `${players}/${capacity} players${countdown}`);
+    const lobbyDetail = `${players}/${capacity} players${countdown}`;
+    netStatus.set('waiting', this.invalidJoinNotice ? `${this.invalidJoinNotice} (${lobbyDetail})` : lobbyDetail);
+    waitingScreen.setNotice?.(this.invalidJoinNotice);
     netStatus.showMode(modeName);
     waitingScreen.setMode(modeName);
     const watching = (this.ctx.session.netMatch?.localSlot() ?? 0) < 0;
