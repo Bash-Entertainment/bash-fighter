@@ -84,7 +84,7 @@ test('renderHeroControlChips, WaitingScreen, and ControlsHint follow changed pla
     const { WaitingScreen } = await import('../src/ui/waiting-screen.ts');
     const waiting = new WaitingScreen(
       parent as unknown as HTMLElement,
-      false,
+      () => false,
       () => {},
       () => p1,
     );

@@ -22,9 +22,12 @@ export class MatchSession {
    * client, or 0 before the first one. Read by the exit-intent prompt. */
   liveMatchBeganAtMs = 0;
   private generation = 0;
-  // Which of the full-screen Controls/Moves panels is open. A local match
-  // pauses while any of them covers it; an online match never pauses.
-  private readonly openPanels = new Set<'controls' | 'moves'>();
+  // Which full-screen panel is open (Controls, Moves, Feedback). A local
+  // match pauses while any of them covers it; an online match never pauses.
+  private readonly openPanels = new Set<'controls' | 'moves' | 'feedback'>();
+  private readonly panelListeners = new Set<(open: boolean) => void>();
+  private switchingPanels = false;
+  private announcedPanelOpen = false;
 
   /** Starts a new match generation. Every per-frame loop of an older
    * match sees isCurrent() turn false and stops rescheduling itself. */
@@ -36,28 +39,61 @@ export class MatchSession {
     return generation === this.generation;
   }
 
+  get currentGeneration(): number {
+    return this.generation;
+  }
+
   /** True while a local match is the one being played. The panels use this
    * to show their local-match notice. */
   isLocalMatchRunning(): boolean {
     return Boolean(this.match && !this.netMatch);
   }
 
-  /** True while a Controls/Moves panel is covering the game. A local match
-   * started under an already-open panel begins paused instead of running
+  /** True while a Controls/Moves/Feedback panel is covering the game. A local
+   * match started under an already-open panel begins paused instead of running
    * behind it. */
   hasOpenPanel(): boolean {
     return this.openPanels.size > 0;
   }
 
-  /** A full-screen Controls/Moves panel opened or closed. A local match
-   * pauses while any of them is open and resumes from where it stopped when
-   * the last one closes; online matches keep running regardless. */
-  setPanelOpen(panel: 'controls' | 'moves', open: boolean): void {
-    const wasOpen = this.openPanels.size > 0;
+  /** Called once per open/close transition of the Controls/Moves/Feedback
+   * panels, before pause/resume, so online flows can defer UI until the panel
+   * is gone. Returns an unsubscribe function. */
+  onPanelChange(listener: (open: boolean) => void): () => void {
+    this.panelListeners.add(listener);
+    return () => {
+      this.panelListeners.delete(listener);
+    };
+  }
+
+  /** A full-screen Controls/Moves/Feedback panel opened or closed. A local
+   * match pauses while any of them is open and resumes from where it stopped
+   * when the last one closes; online matches keep running regardless. */
+  setPanelOpen(panel: 'controls' | 'moves' | 'feedback', open: boolean): void {
     if (open) this.openPanels.add(panel);
     else this.openPanels.delete(panel);
-    const isOpen = this.openPanels.size > 0;
-    if (wasOpen === isOpen || this.netMatch || !this.match) return;
+    if (!this.switchingPanels) this.announcePanelChange();
+  }
+
+  /** Runs a swap from Controls to Moves or back. The moment in between, with
+   * both closed, does not count: a local match stays paused and a waiting
+   * rating question keeps waiting (#477). */
+  withPanelSwitch(run: () => void): void {
+    this.switchingPanels = true;
+    try {
+      run();
+    } finally {
+      this.switchingPanels = false;
+      this.announcePanelChange();
+    }
+  }
+
+  private announcePanelChange(): void {
+    const isOpen = this.hasOpenPanel();
+    if (isOpen === this.announcedPanelOpen) return;
+    this.announcedPanelOpen = isOpen;
+    for (const listener of this.panelListeners) listener(isOpen);
+    if (this.netMatch || !this.match) return;
     if (isOpen) this.match.pause();
     else this.match.resume();
   }

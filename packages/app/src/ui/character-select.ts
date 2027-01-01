@@ -3,6 +3,7 @@
 // switching on known ids, so a third character becomes selectable the
 // moment it's added to that package's roster, with no change here.
 import { ALL_CHARACTERS } from '@bash-fighter/content';
+import { DEFAULT_P1_BINDING, type KeyBinding } from '@bash-fighter/input';
 import { renderCharacterIcon } from '@bash-fighter/render';
 import { moveReferenceFor } from '../move-reference-data.ts';
 
@@ -22,11 +23,18 @@ function colorForId(id: string): string {
 export class CharacterSelect {
   readonly root: HTMLDivElement;
   private selectedId: string;
+  private binding: KeyBinding = DEFAULT_P1_BINDING;
+  private previewedId = '';
   private readonly cards = new Map<string, HTMLButtonElement>();
   private readonly previewTitleEl: HTMLDivElement;
   private readonly previewListEl: HTMLDivElement;
 
-  constructor(parent: HTMLElement, defaultId: string, onChange: (id: string) => void) {
+  constructor(
+    parent: HTMLElement,
+    defaultId: string,
+    onChange: (id: string) => void,
+    renderIcon: (name: string | undefined, tint: number) => Promise<string> = renderCharacterIcon,
+  ) {
     this.root = document.createElement('div');
     this.root.className = 'roster-select';
     this.root.id = 'character-select';
@@ -63,7 +71,7 @@ export class CharacterSelect {
       icon.alt = `${entry.character.name} silhouette`;
       swatch.appendChild(icon);
       const tint = Number.parseInt(colorForId(entry.id).slice(1), 16);
-      renderCharacterIcon(entry.character.name, tint).then((url) => {
+      renderIcon(entry.character.name, tint).then((url) => {
         icon.src = url;
       });
 
@@ -122,11 +130,19 @@ export class CharacterSelect {
     for (const [cid, card] of this.cards) card.classList.toggle('selected', cid === this.selectedId);
   }
 
+  /** Called when player 1's keys change, so the moveset preview shows the
+   *  player's own keys immediately instead of the defaults. */
+  setBinding(binding: KeyBinding): void {
+    this.binding = binding;
+    this.renderPreview(this.previewedId);
+  }
+
   private renderPreview(id: string): void {
     const entry = ALL_CHARACTERS.find((e) => e.id === id);
     if (!entry) return;
+    this.previewedId = id;
     this.previewTitleEl.textContent = `${entry.character.name} moves`;
-    const moves = moveReferenceFor(entry.character);
+    const moves = moveReferenceFor(entry.character, this.binding);
     this.previewListEl.innerHTML = '';
     for (const move of moves) {
       const row = document.createElement('div');

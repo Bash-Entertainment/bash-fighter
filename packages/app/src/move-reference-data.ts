@@ -58,16 +58,12 @@ export interface MoveReferenceEntry {
 // here rather than per character. If a character ever gets its own
 // input scheme this needs to move per-character; nothing here assumes
 // that yet.
-function keyOrDash(code: string): string {
-  return code ? codeLabel(code) : '—';
-}
-
 function inputTextFor(moveId: number, binding: KeyBinding): { keyboard: string; touch: string } | undefined {
-  const atk = keyOrDash(binding.attack);
-  const left = keyOrDash(binding.left);
-  const right = keyOrDash(binding.right);
-  const down = keyOrDash(binding.down);
-  const special = keyOrDash(binding.special);
+  const atk = codeLabel(binding.attack);
+  const left = codeLabel(binding.left);
+  const right = codeLabel(binding.right);
+  const down = codeLabel(binding.down);
+  const special = codeLabel(binding.special);
   switch (moveId) {
     case MoveId.JAB:
       return { keyboard: `${atk}, no direction held, on the ground`, touch: 'Attack, no direction, on the ground' };
