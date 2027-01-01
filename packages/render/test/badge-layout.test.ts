@@ -176,21 +176,69 @@ test('computeLocalPointer: returns null when there is no local player (e.g. the 
   assert.equal(computeLocalPointer(placements), null);
 });
 
+// 2026-09-14: measured on production, at least one living fighter was outside
+// the frame on 208 of 442 sampled frames -- launched toward a blast zone, or
+// briefly beyond the edge while the follow damping caught up. The "this is
+// you" pointer went with them and vanished, at precisely the moment a player
+// needs it most.
+/** Turns the pointer's resting downward tip direction (0, 1) by `angle` the
+ *  way index.ts's drawLocalPointer rotates it, and compares it with the
+ *  direction from the clamped pointer to the unclamped target point (the
+ *  local player's badge top, which tracks their head off-screen). Asserting
+ *  the drawn direction, not an expected angle, catches a sign/mirror mistake
+ *  in the rotation convention itself. */
+function assertPointsAtTarget(targetX: number, targetY: number, p: NonNullable<ReturnType<typeof computeLocalPointer>>) {
+  const sin = Math.sin(p.angle);
+  const cos = Math.cos(p.angle);
+  // Same rotation as drawLocalPointer's rot(0, 1).
+  const tipX = -sin;
+  const tipY = cos;
+  const dx = targetX - p.x;
+  const dy = targetY - p.y;
+  const len = Math.hypot(dx, dy);
+  const dot = (tipX * dx + tipY * dy) / len;
+  assert.ok(dot > 0.99, `tip (${tipX.toFixed(2)}, ${tipY.toFixed(2)}) does not point at target offset (${dx}, ${dy})`);
+}
+
 test('the local pointer clamps to the view edge and points off-screen', () => {
+  const view = { width: 1280, height: 720 };
   const placements = [
     {
       candidate: { headX: 1400, headY: 300, isLocalPlayer: true, digits: 2 },
       box: { top: 280, bottom: 296, left: 1380, right: 1420 },
     },
   ] as unknown as Parameters<typeof computeLocalPointer>[0];
-  const view = { width: 1280, height: 720 };
   const p = computeLocalPointer(placements, view);
   assert.ok(p);
   assert.equal(p.offScreen, true);
   assert.ok(p.x <= view.width - 1, 'clamped inside the right edge');
   assert.ok(p.x > view.width - 40, 'clamped to the edge it left by');
-  // Pointing right: rotated a quarter turn from its resting downward aim.
-  assert.ok(Math.abs(p.angle - Math.PI / 2) < 0.2, `angle was ${p.angle}`);
+  assertPointsAtTarget(1400, 280 - LOCAL_POINTER_GAP_PX, p);
+});
+
+test('an off-screen pointer points at the fighter past each edge and corner', () => {
+  const view = { width: 1280, height: 720 };
+  const cases: { name: string; headX: number; headY: number }[] = [
+    { name: 'right edge', headX: 1400, headY: 300 },
+    { name: 'left edge', headX: -120, headY: 300 },
+    { name: 'top edge', headX: 600, headY: -100 },
+    { name: 'bottom edge', headX: 600, headY: 900 },
+    { name: 'top-right corner', headX: 1400, headY: -100 },
+    { name: 'bottom-left corner', headX: -120, headY: 900 },
+  ];
+  for (const c of cases) {
+    const boxTop = c.headY - 20;
+    const placements = [
+      {
+        candidate: { headX: c.headX, headY: c.headY, isLocalPlayer: true, digits: 2 },
+        box: { top: boxTop, bottom: c.headY - 4, left: c.headX - 20, right: c.headX + 20 },
+      },
+    ] as unknown as Parameters<typeof computeLocalPointer>[0];
+    const p = computeLocalPointer(placements, view);
+    assert.ok(p, `${c.name}: expected a pointer`);
+    assert.equal(p.offScreen, true, `${c.name}: should be flagged off-screen`);
+    assertPointsAtTarget(c.headX, boxTop - LOCAL_POINTER_GAP_PX, p);
+  }
 });
 
 test('an on-screen local pointer is unrotated and not flagged off-screen', () => {

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   HINT_IDLE_AFTER_GO_MS,
+  attackHintText,
   isEnemyInRange,
   shouldShowAttackHint,
   type AttackHintSample,
@@ -33,4 +34,9 @@ test('attack hint: enemy range is a box around the local fighter', () => {
   assert.equal(isEnemyInRange(20, -10), true);
   assert.equal(isEnemyInRange(30, 0), false);
   assert.equal(isEnemyInRange(0, 25), false);
+});
+
+test('attack hint: an unbound attack tells the player to set a key (#478)', () => {
+  assert.equal(attackHintText('F'), 'Press F to attack');
+  assert.equal(attackHintText('—'), 'Attack has no key. Set one in Controls');
 });

@@ -3,7 +3,7 @@
 // once-per-match / gone-for-good-after-an-attack lifecycle. Presentation
 // only: it reads samples and never feeds anything back into the sim.
 import { isReducedMotion } from '@bash-fighter/render';
-import { shouldShowAttackHint, type AttackHintSample } from '../attack-hint.ts';
+import { attackHintText, shouldShowAttackHint, type AttackHintSample } from '../attack-hint.ts';
 
 export interface AttackHintTarget {
   /** Highlights the on-screen Attack button with a label; touch only. */
@@ -12,6 +12,10 @@ export interface AttackHintTarget {
 
 export class AttackHint {
   private readonly el: HTMLDivElement;
+  // A getter, not a value: a touchscreen laptop turns touch on at its
+  // first touch, after this was constructed (#479).
+  private readonly getTouch: () => AttackHintTarget | null;
+  private readonly attackKeyLabel: () => string;
   private visible = false;
   private spent = false;
 
@@ -21,9 +25,11 @@ export class AttackHint {
 
   constructor(
     parent: HTMLElement,
-    private readonly touch: AttackHintTarget | null,
-    private readonly attackKeyLabel: () => string,
+    getTouch: () => AttackHintTarget | null,
+    attackKeyLabel: () => string,
   ) {
+    this.getTouch = getTouch;
+    this.attackKeyLabel = attackKeyLabel;
     this.el = document.createElement('div');
     this.el.className = 'attack-hint hidden';
     this.el.setAttribute('aria-live', 'polite');
@@ -45,14 +51,28 @@ export class AttackHint {
     }
     if (this.visible || !shouldShowAttackHint(sample)) return false;
     this.visible = true;
-    if (this.touch) {
-      this.touch.setTouchAttackHint(true);
+    this.show();
+    return true;
+  }
+
+  /** Re-renders a visible hint after touch capability turns on mid-match
+   *  (touchscreen laptop's first touch, #479). */
+  refreshTouch(): void {
+    if (!this.visible) return;
+    this.el.classList.add('hidden');
+    this.getTouch()?.setTouchAttackHint(false);
+    this.show();
+  }
+
+  private show(): void {
+    const touch = this.getTouch();
+    if (touch) {
+      touch.setTouchAttackHint(true);
     } else {
-      this.el.textContent = `Press ${this.attackKeyLabel()} to attack`;
+      this.el.textContent = attackHintText(this.attackKeyLabel());
       this.el.classList.toggle('reduced', isReducedMotion());
       this.el.classList.remove('hidden');
     }
-    return true;
   }
 
   /** Hides the hint for the rest of this match. */
@@ -64,6 +84,6 @@ export class AttackHint {
   private hide(): void {
     this.visible = false;
     this.el.classList.add('hidden');
-    this.touch?.setTouchAttackHint(false);
+    this.getTouch()?.setTouchAttackHint(false);
   }
 }

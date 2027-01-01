@@ -302,8 +302,11 @@ export function computeLocalPointer(
     x: cx,
     y: cy,
     offScreen,
-    // Screen space: 0 points down, matching the resting pointer.
-    angle: offScreen ? Math.atan2(x - cx, cy - y) : 0,
+    // Screen space: 0 points down, matching the resting pointer. The
+    // pointer's tip is at angle 0 aimed down, so the angle that aims the
+    // tip at the fighter from the clamped position is atan2(cx - x, y - cy)
+    // -- the reverse of the offset to the fighter.
+    angle: offScreen ? Math.atan2(cx - x, y - cy) : 0,
   };
 }
 
