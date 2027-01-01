@@ -58,4 +58,11 @@ export function standingScoreLabel(kos: number, falls: number): string {
   return `${kos} ${kos === 1 ? 'KO' : 'KOs'} · ${falls} ${falls === 1 ? 'fall' : 'falls'}`;
 }
 
-export const ZERO_KO_TIP = 'Tip: attack with F (or the attack button on touch) and knock rivals off the stage to score.';
+/** The "no KOs yet" tip on the Timed Brawl end screen, naming the player's
+ *  own attack key; an unbound attack ("—") is told how to set one instead of
+ *  reading "attack with —" (#478, #486). */
+export function zeroKoTip(attackKeyLabel: string): string {
+  return attackKeyLabel === '—'
+    ? 'Tip: attack has no key. Set one in Controls (or use the attack button on touch) and knock rivals off the stage to score.'
+    : `Tip: attack with ${attackKeyLabel} (or the attack button on touch) and knock rivals off the stage to score.`;
+}
