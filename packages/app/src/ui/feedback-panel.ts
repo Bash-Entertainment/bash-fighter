@@ -148,6 +148,7 @@ export class FeedbackPanel {
         scale.appendChild(btn);
       }
       this.ratingButtons.set(q.key, buttons);
+      this.renderRatingSelection(q.key);
       row.appendChild(label);
       row.appendChild(scale);
       this.ratingsEl.appendChild(row);
@@ -158,7 +159,11 @@ export class FeedbackPanel {
     const buttons = this.ratingButtons.get(key);
     if (!buttons) return;
     const value = this.ratings[key];
-    buttons.forEach((btn, i) => btn.classList.toggle('selected', value === i + 1));
+    buttons.forEach((btn, i) => {
+      const selected = value === i + 1;
+      btn.classList.toggle('selected', selected);
+      btn.setAttribute('aria-pressed', String(selected));
+    });
   }
 
   private renderTouchVisibility(): void {
