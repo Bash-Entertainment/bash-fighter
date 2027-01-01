@@ -168,7 +168,7 @@ test('a button already down when the screen appears is ignored until released an
   }
 });
 
-test('end screens ignore every press for the first second, but an A held through the grace still does not count', () => {
+test('end screens accept a press only after a full quiet second; any press restarts the wait', () => {
   const dom = installFakeDom();
   try {
     const h = setup({ graceMs: END_SCREEN_GRACE_MS });
@@ -178,15 +178,55 @@ test('end screens ignore every press for the first second, but an A held through
     h.controller.poll();
     assert.deepEqual(h.clicks, [], 'A inside the grace is ignored');
 
-    h.advance(END_SCREEN_GRACE_MS);
+    // That press restarted the wait: a second later is still not enough
+    // because the wait restarted at the press (t=500 -> quiet until 1500).
+    h.set({});
+    h.advance(500); // t=1000
     h.controller.poll();
-    assert.deepEqual(h.clicks, [], 'an A still held from inside the grace is not a fresh press');
+    h.set({ a: true });
+    h.controller.poll();
+    assert.deepEqual(h.clicks, [], 'press at t=1000 is still inside the wait restarted at t=500');
 
+    h.set({});
+    h.advance(500); // t=1500
+    h.controller.poll();
+    h.advance(1000); // t=2500: a full quiet second since the release
+    h.set({ a: true });
+    h.controller.poll();
+    assert.deepEqual(h.clicks, ['first'], 'a press after a full quiet second counts');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('moving with the pad keeps restarting the end-screen wait, and holding a direction is not quiet', () => {
+  const dom = installFakeDom();
+  try {
+    const h = setup({ graceMs: END_SCREEN_GRACE_MS });
+    h.controller.poll();
+    h.set({ right: true });
+    h.controller.poll();
+    h.advance(400);
+    h.controller.poll();
+    h.set({});
+    h.advance(400);
+    h.controller.poll();
+    h.set({ right: true });
+    h.controller.poll();
+    h.advance(400);
     h.set({});
     h.controller.poll();
     h.set({ a: true });
     h.controller.poll();
-    assert.deepEqual(h.clicks, ['first'], 'a new press after the grace counts');
+    assert.deepEqual(h.clicks, [], 'presses within a second of earlier movement are ignored');
+
+    h.set({});
+    h.controller.poll();
+    h.advance(1000);
+    h.controller.poll();
+    h.set({ a: true });
+    h.controller.poll();
+    assert.deepEqual(h.clicks, ['first'], 'after a quiet second movement works again');
   } finally {
     dom.restore();
   }
@@ -208,6 +248,56 @@ test('does nothing while the screen is hidden (during a match)', () => {
     h.controller.poll();
     assert.deepEqual(h.clicks, [], 'hidden layer gets no presses');
     assert.equal(h.root.children.some((b) => b.classList.contains(GAMEPAD_FOCUS_CLASS)), false, 'focus is cleared');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('no pad: no focus ring on a mouse-opened panel; a pad-used session keeps the ring across screens', () => {
+  const dom = installFakeDom();
+  try {
+    const root = new FakeElement('div');
+    const close = button(root, 'close');
+    const doc = globalThis.document as unknown as { activeElement: unknown };
+    doc.activeElement = close;
+    let state: GamepadMenuState | null = null;
+    let visible: 'panel' | 'next' | 'third' = 'panel';
+    const nextRoot = new FakeElement('div');
+    const nextClose = button(nextRoot, 'next-close');
+    const thirdRoot = new FakeElement('div');
+    const thirdClose = button(thirdRoot, 'third-close');
+    const controller = new GamepadMenuController(
+      () =>
+        visible === 'panel'
+          ? [{ key: 'panel', root: root as unknown as HTMLElement }]
+          : visible === 'next'
+            ? [{ key: 'next', root: nextRoot as unknown as HTMLElement }]
+            : [{ key: 'third', root: thirdRoot as unknown as HTMLElement }],
+      { now: () => 0, readPad: () => state },
+    );
+    controller.start(); // registers the window listeners (no rAF in Node, so no loop)
+    controller.poll();
+    assert.equal(close.classList.contains(GAMEPAD_FOCUS_CLASS), false, 'no pad, no class');
+
+    // Pad used on this screen: ring appears.
+    state = pad({ right: true });
+    controller.poll();
+    assert.equal(root.children.some((b) => b.classList.contains(GAMEPAD_FOCUS_CLASS)), true);
+
+    // Next screen appears with the pad the last thing used: ring on its
+    // dialog-focused control, without a press.
+    state = pad({});
+    doc.activeElement = nextClose;
+    visible = 'next';
+    controller.poll();
+    assert.equal(nextClose.classList.contains(GAMEPAD_FOCUS_CLASS), true, 'pad was the last thing used');
+
+    // Using the keyboard instead means the next screen shows no ring.
+    (globalThis.window as EventTarget).dispatchEvent(new Event('keydown'));
+    doc.activeElement = thirdClose;
+    visible = 'third';
+    controller.poll();
+    assert.equal(thirdClose.classList.contains(GAMEPAD_FOCUS_CLASS), false, 'keyboard was the last thing used');
   } finally {
     dom.restore();
   }
@@ -269,9 +359,11 @@ test('the pad can start the title screen\'s primary action and press the end scr
     assert.deepEqual(winClicks, [], 'held A is not a fresh press after the grace either');
     state = pad({});
     controller.poll();
+    nowMs = 6000;
+    controller.poll();
     state = pad({ a: true });
     controller.poll();
-    assert.deepEqual(winClicks, ['rematch'], 'a fresh A plays again');
+    assert.deepEqual(winClicks, ['rematch'], 'a fresh A after a quiet second plays again');
   } finally {
     dom.restore();
   }

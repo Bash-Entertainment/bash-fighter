@@ -6,10 +6,13 @@
 import { readGamepadMenuState, type GamepadMenuState } from '@bash-fighter/input';
 
 /** End screens sit over a match that just ended while the player is still
- *  mashing the pad: presses this soon after the screen appears are leftover
- *  match input, not a decision. Same idea as AutoContinue's grace. */
+ *  mashing the pad: a press is accepted only after this long with nothing
+ *  pressed or held, and every press during the wait starts it again. */
 export const END_SCREEN_GRACE_MS = 1000;
 export const GAMEPAD_FOCUS_CLASS = 'gamepad-focused';
+/** Bubbling event fired by the focused control when the pad moves focus, so
+ *  AutoContinue can treat a pad move like a key press. */
+export const GAMEPAD_FOCUS_EVENT = 'bash-fighter:gamepad-focus';
 
 export interface GamepadMenuLayer {
   /** Changes when a different screen takes over; re-appearing counts as a
@@ -18,7 +21,7 @@ export interface GamepadMenuLayer {
   root: HTMLElement;
   /** B: close the panel or go back. Absent on a screen with nowhere to go. */
   onBack?: () => void;
-  /** Ignore all presses for this long after the layer appears. */
+  /** Minimum quiet time (nothing pressed or held) before a press counts. */
   graceMs?: number;
   /** Preferred button when the pad first interacts with this screen. */
   primary?: () => HTMLElement | null;
@@ -76,15 +79,28 @@ export function freshPress(action: ActionName, state: GamepadMenuState, prev: Ga
   return state[action] && !prev[action];
 }
 
+function hasAnyInput(state: GamepadMenuState): boolean {
+  return state.up || state.down || state.left || state.right || state.a || state.b;
+}
+
 export class GamepadMenuController {
   private readonly layers: () => readonly GamepadMenuLayer[];
   private readonly now: () => number;
   private readonly readPad: () => GamepadMenuState | null;
   private activeKey: string | null = null;
-  private appearedAt = 0;
+  // Last time a button or direction was pressed or held; end-screen grace
+  // needs a full quiet period after it.
+  private quietSince = 0;
+  // True once the pad has actually produced input: the focus ring is only
+  // shown on screen appearance when the pad was the last thing used.
+  private padUsed = false;
   private prev: GamepadMenuState = NEUTRAL;
   private focused: HTMLElement | null = null;
   private rafHandle = 0;
+  private readonly onOtherInput = (): void => {
+    this.padUsed = false;
+    this.clearFocus();
+  };
 
   constructor(
     layers: () => readonly GamepadMenuLayer[],
@@ -97,6 +113,10 @@ export class GamepadMenuController {
 
   /** Runs poll() once per animation frame for the life of the page. */
   start(): void {
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('keydown', this.onOtherInput, true);
+      window.addEventListener('pointerdown', this.onOtherInput, true);
+    }
     if (typeof requestAnimationFrame !== 'function') return;
     const step = (): void => {
       this.poll();
@@ -106,6 +126,10 @@ export class GamepadMenuController {
   }
 
   stop(): void {
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('keydown', this.onOtherInput, true);
+      window.removeEventListener('pointerdown', this.onOtherInput, true);
+    }
     if (typeof cancelAnimationFrame === 'function' && this.rafHandle !== 0) cancelAnimationFrame(this.rafHandle);
     this.rafHandle = 0;
     this.clearFocus();
@@ -134,26 +158,37 @@ export class GamepadMenuController {
     const appeared = layer.key !== this.activeKey;
     if (appeared) {
       this.activeKey = layer.key;
-      this.appearedAt = nowMs;
+      this.quietSince = nowMs;
       this.clearFocus();
       // A dialog that focused its own Close button on open already has a
-      // sensible starting point: show the pad ring there without moving it.
-      const active = activeElement();
-      if (active && !isTextEntry(active) && candidates(layer.root).includes(active)) {
-        this.focused = active;
-        active.classList.add(GAMEPAD_FOCUS_CLASS);
+      // sensible starting point: show the pad ring there without moving it
+      // -- but only when the pad is what the player has been using, so a
+      // mouse-opened panel with no pad shows no ring.
+      if (this.padUsed) {
+        const active = activeElement();
+        if (active && !isTextEntry(active) && candidates(layer.root).includes(active)) {
+          this.focused = active;
+          active.classList.add(GAMEPAD_FOCUS_CLASS);
+        }
       }
     }
     if (!state) {
       this.prev = NEUTRAL;
       return;
     }
+    // Grace: a press counts only after `graceMs` with nothing pressed or
+    // held before it; any input during the wait restarts the wait.
+    const quietEnough = !layer.graceMs || layer.graceMs <= 0 || nowMs - this.quietSince >= layer.graceMs;
+    if (hasAnyInput(state)) {
+      this.padUsed = true;
+      this.quietSince = nowMs;
+    }
     // Already-down rule: a button held when the screen appeared is not a
     // press. Snapshotting it as prev means no edge until it goes up and
     // comes down again; a held button never fires twice.
     const prev = appeared ? state : this.prev;
     this.prev = state;
-    if (this.inGrace(layer, nowMs)) return;
+    if (!quietEnough) return;
 
     if (freshPress('left', state, prev)) this.move(layer, 'left');
     else if (freshPress('right', state, prev)) this.move(layer, 'right');
@@ -161,10 +196,6 @@ export class GamepadMenuController {
     else if (freshPress('down', state, prev)) this.move(layer, 'down');
     if (freshPress('a', state, prev)) this.activate(layer);
     else if (freshPress('b', state, prev)) layer.onBack?.();
-  }
-
-  private inGrace(layer: GamepadMenuLayer, nowMs: number): boolean {
-    return !!layer.graceMs && layer.graceMs > 0 && nowMs - this.appearedAt < layer.graceMs;
   }
 
   private currentElement(items: readonly HTMLElement[]): HTMLElement | null {
@@ -205,6 +236,9 @@ export class GamepadMenuController {
     el.classList?.add(GAMEPAD_FOCUS_CLASS);
     if (typeof el.focus === 'function') el.focus();
     if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+    // Bubble from the newly focused control so a host like AutoContinue can
+    // treat a pad move like a key press.
+    el.dispatchEvent(new Event(GAMEPAD_FOCUS_EVENT, { bubbles: true }));
   }
 
   private clearFocus(): void {
