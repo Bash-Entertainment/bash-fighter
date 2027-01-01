@@ -136,10 +136,10 @@ export class StartScreen {
 
     this.p1BindingsEl = this.root.querySelector('.p1-bindings') as HTMLDivElement;
     this.p2BindingsEl = this.root.querySelector('.p2-bindings') as HTMLDivElement;
-    this.updateBindings(DEFAULT_P1_BINDING, DEFAULT_P2_BINDING);
 
     const rosterMount = this.root.querySelector('#roster-mount') as HTMLDivElement;
     this.characterSelect = new CharacterSelect(rosterMount, DEFAULT_CHARACTER_ID, () => {});
+    this.updateBindings(DEFAULT_P1_BINDING, DEFAULT_P2_BINDING);
 
     (this.root.querySelector('#start-btn') as HTMLButtonElement).addEventListener('click', onStart);
     if (onWatchReplay) {
@@ -197,6 +197,7 @@ export class StartScreen {
   updateBindings(p1: KeyBinding, p2: KeyBinding): void {
     renderBindingRows(this.p1BindingsEl, p1);
     renderBindingRows(this.p2BindingsEl, p2);
+    this.characterSelect.setBinding(p1);
     if (this.touchControlsActive) return;
     const row = this.root.querySelector('.how-to-play-controls') as HTMLElement | null;
     if (row) renderHeroControlChips(row, p1);
