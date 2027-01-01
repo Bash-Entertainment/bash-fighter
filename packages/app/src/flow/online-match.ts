@@ -1,3 +1,4 @@
+import type { ServerControlMessage } from '@bash-fighter/net';
 import { clearStoredResumeToken, NetMatch, type ConnectionState, type NetMatchEvents } from '../net-match.ts';
 import { getMatchesPlayed } from '../matches-played.ts';
 import { safeLocalStorage } from '../personal-best.ts';
@@ -75,9 +76,23 @@ export interface OnlineMatchContext extends MatchContext {
 
 /** An online match against the match server: lobby, live play, our own
  * elimination, spectating and the match end, for one NetMatch at a time. */
+type ServerErrorCode = Extract<ServerControlMessage, { t: 'error' }>['code'];
+
+function parseErrorCode(detail?: string): ServerErrorCode | undefined {
+  if (!detail) return undefined;
+  const colon = detail.indexOf(':');
+  return (colon >= 0 ? detail.slice(0, colon) : detail).trim() as ServerErrorCode;
+}
+
 /** Overlay copy shown when an online connection fails or drops permanently. */
-export function connectionFailureOverlay(state: 'error' | 'disconnected'): { title: string; message: string } {
+export function connectionFailureOverlay(state: 'error' | 'disconnected', detail?: string): { title: string; message: string } {
   if (state === 'error') {
+    if (parseErrorCode(detail) === 'resume_seat_taken') {
+      return {
+        title: 'You are already playing in another tab',
+        message: 'Another open tab still holds this match seat. Wait a moment and Retry if you closed it, or start a fresh match here.',
+      };
+    }
     return {
       title: 'Could not reach the match server',
       message: 'Check your connection and try again.',
@@ -313,12 +328,26 @@ export class OnlineMatchFlow {
         actions: [{ label: 'Reload', onClick: () => location.reload() }],
       });
     } else if (state === 'disconnected' || state === 'error') {
-      const copy = connectionFailureOverlay(state);
+      const code = state === 'error' ? parseErrorCode(detail) : undefined;
+      const copy = connectionFailureOverlay(state, detail);
+      const actions: MatchOverlayContent['actions'] = [
+        { label: 'Retry', onClick: () => void this.begin(false, this.requestedJoinCode, this.requestedSpectate) },
+      ];
+      if (code === 'resume_seat_taken') {
+        actions.push({
+          label: 'Start a new match',
+          onClick: () => {
+            clearStoredResumeToken();
+            void this.begin(false, this.requestedJoinCode);
+          },
+          kind: 'plain',
+        });
+      }
       matchOverlay.show({
         title: copy.title,
         message: copy.message,
         tone: 'danger',
-        actions: [{ label: 'Retry', onClick: () => void this.begin(false, this.requestedJoinCode, this.requestedSpectate) }],
+        actions,
       });
     } else if (state === 'reconnecting') {
       matchOverlay.show({
