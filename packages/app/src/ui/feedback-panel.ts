@@ -63,6 +63,7 @@ export class FeedbackPanel {
   private submitting = false;
 
   private readonly isTouchActive: () => boolean;
+  private readonly onOpenChange: ((open: boolean) => void) | undefined;
 
   /** Escape closes the panel from anywhere, including while the comment
    *  textarea has focus -- same convention as settings-panel.ts's
@@ -73,8 +74,9 @@ export class FeedbackPanel {
     this.hide();
   };
 
-  constructor(parent: HTMLElement, isTouchActive: () => boolean) {
+  constructor(parent: HTMLElement, isTouchActive: () => boolean, onOpenChange?: (open: boolean) => void) {
     this.isTouchActive = isTouchActive;
+    this.onOpenChange = onOpenChange;
     this.root = document.createElement('div');
     this.root.id = 'feedback-panel';
     this.root.className = 'move-reference-panel feedback-panel hidden';
@@ -177,12 +179,14 @@ export class FeedbackPanel {
     this.root.classList.remove('hidden');
     window.addEventListener('keydown', this.dismissHandler);
     this.dialogFocus.onOpen();
+    this.onOpenChange?.(true);
   }
 
   hide(): void {
     this.dialogFocus.onClose();
     this.root.classList.add('hidden');
     window.removeEventListener('keydown', this.dismissHandler);
+    this.onOpenChange?.(false);
   }
 
   get isOpen(): boolean {
