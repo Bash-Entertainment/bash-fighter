@@ -189,8 +189,6 @@ export class OnlineMatchFlow {
     const { session, canvasRoot, hud, endScreens } = this.ctx;
     endScreens.visit.finish(autoContinued ? 'auto' : 'button');
     session.lastMatchWasOnline = true;
-    if (requeued || joinCode || spectate) this.invalidJoinNotice = undefined;
-    this.ctx.waitingScreen.setNotice?.(this.invalidJoinNotice);
     // Friends who came in on one link stay together for the next match. The
     // server drops the code once nobody else from that group is around.
     const groupCode = requeued && !this.requestedSpectate ? this.currentJoinCode ?? undefined : undefined;
@@ -202,6 +200,8 @@ export class OnlineMatchFlow {
     this.pendingRating = null;
     this.clearSpectateStallTimer();
     this.ctx.spectateChip.hide();
+    if (requeued || joinCode || spectate) this.invalidJoinNotice = undefined;
+    this.ctx.waitingScreen.setNotice?.(this.invalidJoinNotice);
     this.ctx.eliminationRatingOffer.reset();
     this.ctx.eliminationRatingPanel.hide();
     this.ctx.controlsHint.dispose();
