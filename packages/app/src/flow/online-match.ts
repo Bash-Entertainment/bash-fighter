@@ -85,6 +85,10 @@ const SERVER_ERROR_MESSAGES: Partial<Record<ServerErrorCode, { title: string; me
     title: 'Everyone left this lobby',
     message: 'That waiting room closed because all players left before the match started.',
   },
+  resume_seat_taken: {
+    title: 'You are already playing in another tab',
+    message: 'Another open tab still holds this match seat. Wait a moment and Retry if you closed it, or start a fresh match here.',
+  },
   match_full: {
     title: 'This match is full',
     message: 'Every seat in this match is taken right now. Try again in a moment.',
@@ -112,7 +116,7 @@ export function parseServerErrorCode(detail?: string): ServerErrorCode | undefin
   if (!detail) return undefined;
   const colon = detail.indexOf(':');
   const raw = (colon >= 0 ? detail.slice(0, colon) : detail).trim() as ServerErrorCode;
-  return raw in SERVER_ERROR_MESSAGES || raw === 'protocol_mismatch' || raw === 'resume_seat_taken' ? raw : undefined;
+  return raw in SERVER_ERROR_MESSAGES || raw === 'protocol_mismatch' ? raw : undefined;
 }
 
 /** Overlay copy shown when an online connection fails or drops permanently. */
@@ -360,10 +364,20 @@ export class OnlineMatchFlow {
     } else if (state === 'disconnected' || state === 'error') {
       const code = state === 'error' ? parseServerErrorCode(detail) : undefined;
       const copy = connectionFailureOverlay(state, detail);
-      const actions =
+      const actions: MatchOverlayContent['actions'] =
         code === 'no_match_to_spectate' || code === 'lobby_closed'
           ? [{ label: 'Play', onClick: () => void this.begin(false) }]
           : [{ label: 'Retry', onClick: () => void this.begin(false, this.requestedJoinCode, this.requestedSpectate) }];
+      if (code === 'resume_seat_taken') {
+        actions.push({
+          label: 'Start a new match',
+          onClick: () => {
+            clearStoredResumeToken();
+            void this.begin(false, this.requestedJoinCode);
+          },
+          kind: 'plain',
+        });
+      }
       matchOverlay.show({
         title: copy.title,
         message: copy.message,
