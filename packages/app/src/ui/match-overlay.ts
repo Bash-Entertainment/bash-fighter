@@ -56,12 +56,35 @@ function slotLabel(slot: number): string {
  * been removed. */
 export const SPECTATE_OFFER = ', or keep watching this one play out';
 
+/** The sentence promising the overlay will start the next match by itself.
+ * Like SPECTATE_OFFER it must be built from this constant so it can be
+ * taken back out when the countdown stops and the overlay stays open
+ * (#485). */
+export const AUTO_CONTINUE_OFFER = 'A new match starts on its own in a few seconds';
+
+/** Drops the auto-continue promise from a message once its countdown has
+ * been stopped -- either by opening feedback/the match ending while the
+ * overlay stays up -- so the screen never promises a match that will not
+ * start. Pure, so match-overlay.test.ts covers it without a DOM. */
+export function messageWithoutAutoContinue(message: string): string {
+  if (!message.includes(AUTO_CONTINUE_OFFER)) return message;
+  const rest = message
+    .replace(`${AUTO_CONTINUE_OFFER}, or `, 'You can ')
+    .replace(`${AUTO_CONTINUE_OFFER}.`, '')
+    .replace(`${AUTO_CONTINUE_OFFER}, `, '')
+    .replace(AUTO_CONTINUE_OFFER, '')
+    .trim();
+  return rest.replace(/^[,;]\s*/, '').replace(/^./, (c) => c.toUpperCase());
+}
+
 /** Rewrites an eliminated-player message for a match that has ended:
- * the offer to keep watching no longer applies. Pure, so it is covered
- * by match-overlay.test.ts. */
+ * the offer to keep watching and the promise of another match starting on
+ * its own both no longer apply. Pure, so it is covered by
+ * match-overlay.test.ts. */
 export function messageAfterMatchEnd(message: string): string {
-  if (!message.includes(SPECTATE_OFFER)) return message;
-  return message.replace(SPECTATE_OFFER, '');
+  let rest = message;
+  if (rest.includes(SPECTATE_OFFER)) rest = rest.replace(SPECTATE_OFFER, '');
+  return messageWithoutAutoContinue(rest);
 }
 
 export function winnerAnnouncementLine(
@@ -90,6 +113,8 @@ export class MatchOverlay {
   private readonly messageEl: HTMLDivElement;
   private readonly actionsEl: HTMLDivElement;
   private countdownTimer: ReturnType<typeof setInterval> | null = null;
+  private countdownBtn: HTMLButtonElement | null = null;
+  private countdownBtnLabel = '';
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -112,13 +137,13 @@ export class MatchOverlay {
   }
 
   show(content: MatchOverlayContent): void {
+    this.cancelCountdown();
     this.kickerEl.textContent = content.kicker ?? '';
     this.kickerEl.classList.toggle('hidden', !content.kicker);
     this.titleEl.textContent = content.title;
     this.messageEl.textContent = content.message;
     delete this.messageEl.dataset.winnerAnnounced;
     this.panel.dataset.tone = content.tone ?? 'default';
-    this.cancelCountdown();
     this.actionsEl.innerHTML = '';
     for (const action of content.actions) {
       const btn = document.createElement('button');
@@ -143,6 +168,8 @@ export class MatchOverlay {
 
   private startCountdown(btn: HTMLButtonElement, action: MatchOverlayAction): void {
     let left = Math.ceil(action.autoAfterSec as number);
+    this.countdownBtn = btn;
+    this.countdownBtnLabel = action.label;
     btn.textContent = countdownLabel(action.label, left);
     this.countdownTimer = setInterval(() => {
       left -= 1;
@@ -160,6 +187,11 @@ export class MatchOverlay {
     if (this.countdownTimer === null) return;
     clearInterval(this.countdownTimer);
     this.countdownTimer = null;
+    if (this.countdownBtn !== null) {
+      this.countdownBtn.textContent = this.countdownBtnLabel;
+      this.countdownBtn = null;
+    }
+    this.messageEl.textContent = messageWithoutAutoContinue(this.messageEl.textContent ?? '');
   }
 
   /** 2026-09-10: a spectator who was already eliminated (their own
