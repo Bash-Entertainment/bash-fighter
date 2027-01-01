@@ -17,6 +17,7 @@ export class ReplayScreen {
   private viewer: ReplayViewer | null = null;
   private readonly loadGuard = new ReplayLoadGuard<HTMLDivElement, ReplayViewer>();
   private rafHandle = 0;
+  private previouslyFocused: HTMLElement | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -66,13 +67,14 @@ export class ReplayScreen {
       this.updateScrubA11y();
     });
     (this.root.querySelector('#replay-back-btn') as HTMLButtonElement).addEventListener('click', () => {
-      this.stopViewer();
-      this.hide();
+      // The start screen must be visible again before hide() hands focus
+      // back to the button that opened the screen.
       this.onBack();
+      this.hide();
     });
     (this.root.querySelector('#replay-picker-back-btn') as HTMLButtonElement).addEventListener('click', () => {
-      this.hide();
       this.onBack();
+      this.hide();
     });
   }
 
@@ -95,6 +97,9 @@ export class ReplayScreen {
         // nothing on screen to tell the player anything happened.
         this.pickerEl.classList.add('hidden');
         this.playerEl.classList.remove('hidden');
+        // The picker is gone (and the player is now the thing on screen),
+        // so move focus to the control that lets keyboard users act next.
+        this.playBtn.focus();
       },
     );
     if (loaded) this.tickUiLoop();
@@ -136,12 +141,24 @@ export class ReplayScreen {
     this.pickerEl.classList.remove('hidden');
   }
 
-  show(): void {
+  show(opener: HTMLElement | null = null): void {
+    // Remember what opened the screen so hide() can hand focus back to it.
+    // The caller reads it before hiding the title screen, because a browser
+    // may drop focus from a hidden button before this runs.
+    this.previouslyFocused = opener;
     this.root.classList.remove('hidden');
+    // Focus the picker's first control once the screen is visible -- a
+    // hidden root swallows focus() calls.
+    this.pickerEl.querySelector<HTMLButtonElement>('.replay-fixture-card')?.focus();
   }
 
   hide(): void {
     this.stopViewer();
     this.root.classList.add('hidden');
+    const target = this.previouslyFocused;
+    this.previouslyFocused = null;
+    if (target && target.isConnected && target.style.display !== 'none' && !target.closest('.hidden')) {
+      target.focus();
+    }
   }
 }

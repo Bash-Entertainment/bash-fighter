@@ -4,15 +4,17 @@ import { loadResumeJoinCode } from '../net/resume-token.ts';
 import { generateJoinCode, searchWithJoinCode } from '../join-link.ts';
 import type { NetStatus } from './net-status.ts';
 import type { OnlineMatchFlow } from './online-match.ts';
+import type { WaitingScreen } from '../ui/waiting-screen.ts';
 
 /** "Play with friends": host a private coded lobby. */
-export function hostPrivateLobby(online: OnlineMatchFlow): void {
+export function hostPrivateLobby(online: OnlineMatchFlow, waitingScreen: Pick<WaitingScreen, 'focusCopyLinkOnOpen'>): void {
   const code = generateJoinCode();
   clearStoredResumeToken();
   // Put the code in the address bar too, so the host's own URL is a
   // working invite link: reloading rejoins the same lobby, and copying
   // straight out of the address bar works as well as the Copy button.
   history.replaceState(null, '', `${location.pathname}${searchWithJoinCode(location.search, code)}${location.hash}`);
+  waitingScreen.focusCopyLinkOnOpen();
   void online.begin(false, code);
 }
 

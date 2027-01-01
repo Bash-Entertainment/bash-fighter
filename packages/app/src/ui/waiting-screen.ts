@@ -60,6 +60,8 @@ export class WaitingScreen {
   // lobby message. See showConnecting().
   private connecting = false;
   private spectating = false;
+  // Set by "Play with friends", used once. See focusCopyLinkOnOpen().
+  private copyLinkFocusPending = false;
 
   constructor(
     parent: HTMLElement,
@@ -155,6 +157,28 @@ export class WaitingScreen {
     if (this.tickHandle === null) {
       this.tickHandle = window.setInterval(() => this.renderCountdown(), 250);
     }
+    this.focusPendingCopyLink();
+  }
+
+  /** "Play with friends" hides the button that was focused, so the next
+   *  lobby this screen shows moves the focus to Copy link (#511). Not to
+   *  Start now: a stray Space or Enter there would start the match before
+   *  the friend arrives. */
+  focusCopyLinkOnOpen(): void {
+    this.copyLinkFocusPending = true;
+  }
+
+  private focusPendingCopyLink(): void {
+    if (!this.copyLinkFocusPending) return;
+    // The link only appears with the first lobby message; until then the
+    // button is hidden and cannot take the focus.
+    const share = this.root.querySelector('#waiting-share') as HTMLDivElement;
+    if (share.classList.contains('hidden')) return;
+    this.copyLinkFocusPending = false;
+    // Leave the focus alone if the player opened a panel while connecting.
+    const current = document.activeElement;
+    if (current && current !== document.body && !current.closest('.hidden')) return;
+    (this.root.querySelector('#waiting-share-copy') as HTMLButtonElement).focus();
   }
 
   /** 2026-09-14, found by playing production: clicking "Play online"
@@ -176,6 +200,7 @@ export class WaitingScreen {
 
   hide(): void {
     this.connecting = false;
+    this.copyLinkFocusPending = false;
     this.root.classList.add('hidden');
     if (this.tickHandle !== null) {
       window.clearInterval(this.tickHandle);
