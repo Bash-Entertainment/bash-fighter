@@ -113,7 +113,7 @@ const startScreen = new StartScreen(
   () => void local.begin(),
   () => {
     titleScreen.leave();
-    replayScreen.show();
+    replayScreen.show(document.activeElement as HTMLElement | null);
   },
   () => hostPrivateLobby(online),
 );
