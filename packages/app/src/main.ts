@@ -154,7 +154,7 @@ const movesPanel = new MoveReferencePanel(appRoot, (open) => session.setPanelOpe
 // feedback-panel.ts and wiki "Bash Entertainment Overview"). One shared
 // panel instance; every entry point just calls .show() with whatever
 // context it has.
-const feedbackPanel = new FeedbackPanel(appRoot, () => touchCapable);
+const feedbackPanel = new FeedbackPanel(appRoot, () => touchCapable, (open) => session.setPanelOpen('feedback', open));
 
 const attackHint = new AttackHint(appRoot, touchCapable ? touchControls : null, () =>
   codeLabel(preferences.bindings.p1.attack),
