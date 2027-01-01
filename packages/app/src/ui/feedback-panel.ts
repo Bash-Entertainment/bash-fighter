@@ -238,9 +238,6 @@ export class FeedbackPanel {
         this.textarea.value = '';
         this.ratings = {};
         for (const q of RATING_QUESTIONS) this.renderRatingSelection(q.key);
-        // Sending is one of the ways to close the panel: a local match paused
-        // behind it goes on again once the feedback is safely sent.
-        this.hide();
       } else {
         this.statusEl.textContent = body.error
           ? `Could not send that: ${body.error}`

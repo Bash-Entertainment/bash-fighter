@@ -1,6 +1,6 @@
 // Regression coverage for #487: opening Feedback during a local match must
 // pause it (like Controls and Moves, #471) and resume it when it closes by
-// button, Escape or a successful send; online matches keep running, and the
+// button or Escape; online matches keep running, and the
 // knockout rating question waits until Feedback is closed (#476).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -48,7 +48,7 @@ test('a local match pauses while Feedback is open and resumes once it closes; on
   assert.equal(session.netMatch, online as unknown as NetMatch);
 });
 
-test('Feedback reports open on show and closed on the close button, Escape and a successful send', async () => {
+test('Feedback reports open on show and closed on the close button and Escape, and a send keeps the thank-you visible', async () => {
   const { FeedbackPanel } = await import('../src/ui/feedback-panel.ts');
   const dom = installFakeDom();
   const g = globalThis as Record<string, unknown>;
@@ -80,8 +80,8 @@ test('Feedback reports open on show and closed on the close button, Escape and a
     const submitBtn = (panel.root as unknown as FakeElement).querySelector('.feedback-submit-btn')!;
     submitBtn.dispatchEvent(new Event('click'));
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(panel.isOpen, false, 'a successful send closes the panel');
-    assert.deepEqual(events, [true, false, true, false, true, false], 'a successful send reports closed');
+    assert.equal(panel.isOpen, true, 'the thank-you line stays on screen after a send');
+    assert.deepEqual(events, [true, false, true, false, true], 'the match waits until the player closes the panel');
   } finally {
     g.fetch = savedFetch;
     if (savedLocation === undefined) delete g.location;
