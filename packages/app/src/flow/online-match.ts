@@ -14,7 +14,7 @@ import { introGoalText } from '../ui/hud-text.ts';
 import type { AttackHint } from '../ui/attack-hint.ts';
 import type { FeedbackPanel } from '../ui/feedback-panel.ts';
 import type { WaitingScreen } from '../ui/waiting-screen.ts';
-import { SPECTATE_OFFER, type MatchOverlayContent } from '../ui/match-overlay.ts';
+import { SPECTATE_OFFER, AUTO_CONTINUE_OFFER, type MatchOverlayContent } from '../ui/match-overlay.ts';
 import { PALETTE } from '@bash-fighter/render';
 import type { MatchSettings } from '@bash-fighter/sim';
 import { pauseLobbyMusic, resumeLobbyMusic } from './lobby-music.ts';
@@ -510,7 +510,7 @@ export class OnlineMatchFlow {
     this.ctx.touchControls.hide();
     this.lastEliminationContent = {
       title: `You finished ${placement} of ${totalFighters}`,
-      message: `A new match starts on its own in a few seconds${SPECTATE_OFFER}.`,
+      message: `${AUTO_CONTINUE_OFFER}${SPECTATE_OFFER}.`,
       actions: [
         // The countdown, not just the button: many sessions ended
         // right here at the player's own elimination, so the default outcome of doing nothing should be
