@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WaitingScreen } from '../src/ui/waiting-screen.ts';
 import { hostPrivateLobby } from '../src/flow/invite-links.ts';
+import { gamepadMenuLayers, type GamepadMenuDeps } from '../src/flow/gamepad-menu.ts';
 import type { OnlineMatchFlow } from '../src/flow/online-match.ts';
 import { FakeElement, installFakeDom } from './helpers/fake-panel-dom.ts';
 
@@ -97,6 +98,21 @@ test('a failed connection drops the request, so a later Play online is unaffecte
     screen.hide();
     lobbyMessage(screen, LINK);
     assert.equal(active(), body);
+  });
+});
+
+test('a gamepad presses the focused Copy link in a hosted lobby, and Start now in any other', () => {
+  withScreen(({ screen, copyBtn }) => {
+    const other = { root: new FakeElement('div') };
+    const deps = new Proxy({ waitingScreen: screen }, {
+      get: (target, key) => (key === 'waitingScreen' ? target.waitingScreen : key === 'endScreens' ? { winScreen: other, timedBrawlEndScreen: other } : other),
+    }) as unknown as GamepadMenuDeps;
+    const waiting = gamepadMenuLayers(deps).find((layer) => layer.key === 'waiting');
+    lobbyMessage(screen, null);
+    assert.equal(waiting?.primary?.()?.id, 'waiting-start-btn');
+    screen.focusCopyLinkOnOpen();
+    lobbyMessage(screen, LINK);
+    assert.equal(waiting?.primary?.(), copyBtn as unknown as HTMLElement);
   });
 });
 
