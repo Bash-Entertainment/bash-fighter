@@ -19,7 +19,7 @@ test('the how-to-play rules section is not behind a <details> or any click-to-re
 });
 
 test('the key-chip row sits on the first screen, beside Play, not below the fold', () => {
-  const hero = startScreenSrc.slice(startScreenSrc.indexOf('<div class="hero">'), startScreenSrc.indexOf('<div class="below-fold">'));
+  const hero = startScreenSrc.slice(startScreenSrc.indexOf('<div class="hero'), startScreenSrc.indexOf('<div class="below-fold">'));
   assert.match(hero, /id="primary-actions"/);
   assert.match(hero, /class="how-to-play-controls"/);
   assert.match(hero, /Knock the other fighters off the arena\. Up to 20 in a match, free in your browser\./);
