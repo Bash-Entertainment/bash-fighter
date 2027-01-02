@@ -64,7 +64,8 @@ import { hashStateBuffer } from '@bash-fighter/sim';
 import { BUTTON_ATTACK, BUTTON_SPECIAL } from '@bash-fighter/sim';
 import { LOCAL_ATTACK_EVENT } from './ui/controls-hint.ts';
 import { AudioManager } from '@bash-fighter/audio';
-import { detectFighterEvents, detectHazardEvents, detectItemEvents } from './effects-events.ts';
+import { detectFighterEvents, detectHazardEvents, detectItemEvents, type HitEvent } from './effects-events.ts';
+import { PredictedHitLedger, trustedHitsThisTick } from './predicted-hits.ts';
 import { countdownLabel, GO_LABEL } from './start-countdown.ts';
 import { isEnemyInRange, type AttackHintSample } from './attack-hint.ts';
 import { EffectsAudioBridge } from './effects-audio.ts';
@@ -273,13 +274,13 @@ export class NetMatch {
     phone: true,
   });
   // Set once per received snapshot (handleBinary), consumed once by the
-  // next render() call. This is the ONLY source of hit/elimination
-  // effects for online play -- deliberately driven off confirmed server
-  // snapshots (20Hz), never off localSim's per-tick prediction/replay in
-  // tick()/handleBinary's reconciliation loop, so a mispredicted hit that
-  // gets rolled back on reconciliation never plays a phantom sound: it
-  // was never observed here in the first place.
+  // next render() call. Effects for online play are deliberately driven
+  // off confirmed server snapshots (20Hz), not off localSim's prediction,
+  // so a mispredicted event never plays a phantom sound. The exception is
+  // a hit the local player lands: playPredictedHits() queues its impact
+  // early, and predictedHits stops the snapshot from playing it again.
   private pendingHitEffects = new PendingEffectQueue<PendingHitEffect>();
+  private readonly predictedHits = new PredictedHitLedger();
   private pendingEliminationEffects = new PendingEffectQueue<PendingEliminationEffect>();
   private pendingExplosionEffects = new PendingEffectQueue<PendingExplosionEffect>();
   private pendingHazardImpactEffects = new PendingEffectQueue<PendingHazardImpactEffect>();
@@ -952,6 +953,7 @@ export class NetMatch {
     this.inputAckRtt = new InputAckRttTracker();
     this.predictionSmoother.reset();
     this.lastReconciledLife = null;
+    this.predictedHits.reset();
     this.lastTransitionEffectAtMs = null;
     this.pendingHitEffects.clear();
     this.pendingEliminationEffects.clear();
@@ -1040,7 +1042,17 @@ export class NetMatch {
     // neutral input in this local sim. That is fine because remote
     // fighters are never rendered from this sim — see render().
     this.localSim.advance(inputs);
+    this.playPredictedHits(this.localTick);
     this.announceCountdown();
+  }
+
+  private playPredictedHits(inputTick: number): void {
+    if (this.spectating || this.mySlot < 0 || !this.localSim || !this.renderSim || !this.snapshotBaseline.currState) return;
+    const hits = trustedHitsThisTick(this.localSim, this.mySlot, this.latestFighters, this.renderSim.getTick())
+      .filter((hit) => this.predictedHits.predict(hit.fighterIndex, inputTick))
+      .map((hit): HitEvent => ({ ...hit, part: 'impact' }));
+    if (hits.length === 0) return;
+    this.pendingHitEffects.push(this.effectsBridge.consume(hits, this.latestFighters).hitEffects, performance.now());
   }
 
   private announceCountdown(): void {
@@ -1101,6 +1113,7 @@ export class NetMatch {
       for (let i = 0; i < MAX_ITEMS; i++) currItems.push(this.renderSim.getItem(i));
       for (let i = 0; i < MAX_HAZARDS; i++) currHazards.push(this.renderSim.getHazard(i));
       this.latestFighters = currF;
+      const snapshotSimTick = this.renderSim.getTick();
 
       if (previousSnapState) {
         this.renderSim.loadState(previousSnapState);
@@ -1111,7 +1124,13 @@ export class NetMatch {
         for (let i = 0; i < MAX_ITEMS; i++) prevItems.push(this.renderSim.getItem(i));
         for (let i = 0; i < MAX_HAZARDS; i++) prevHazards.push(this.renderSim.getHazard(i));
 
-        const fighterEvents = detectFighterEvents(prevF, currF, this.numFighters);
+        const fighterEvents = this.predictedHits.settle(
+          detectFighterEvents(prevF, currF, this.numFighters),
+          currF,
+          this.localSlot(),
+          snapshotSimTick,
+          snap.ackedInputTick,
+        );
         const itemEvents = detectItemEvents(prevItems, currItems, MAX_ITEMS);
         const hazardEvents = detectHazardEvents(prevHazards, currHazards, MAX_HAZARDS);
         for (const event of itemEvents) {
@@ -1183,7 +1202,9 @@ export class NetMatch {
       return;
     }
     const before = this.localSim.getFighter(slot);
-    reconcilePrediction(this.localSim, snap.state, this.inputHistory, snap.ackedInputTick, slot, this.numFighters);
+    reconcilePrediction(this.localSim, snap.state, this.inputHistory, snap.ackedInputTick, slot, this.numFighters, (inputTick) =>
+      this.playPredictedHits(inputTick),
+    );
     const after = this.localSim.getFighter(slot);
     const beforePos = { x: fx.toFloat(before.posX), y: fx.toFloat(before.posY) };
     const afterPos = { x: fx.toFloat(after.posX), y: fx.toFloat(after.posY) };
@@ -1437,6 +1458,13 @@ export class NetMatch {
       }
     }
 
+    // Predicted impacts land on the opponent as drawn, which trails the
+    // position the prediction hit it at.
+    const hitEffects = this.pendingHitEffects.flush(nowMs).map((hit) => {
+      const victim = fighters[hit.fighterIndex];
+      return hit.part === 'impact' && victim ? { ...hit, worldX: victim.x, worldY: victim.y } : hit;
+    });
+
     const frame: RenderFrame = {
       fighters,
       characters:
@@ -1447,7 +1475,7 @@ export class NetMatch {
       hazards,
       tick: this.snapshotBaseline.tick,
       hash: this.currSnapHash,
-      hitEffects: this.pendingHitEffects.flush(nowMs),
+      hitEffects,
       eliminationEffects: this.pendingEliminationEffects.flush(nowMs),
       explosionEffects: this.pendingExplosionEffects.flush(nowMs),
       hazardImpactEffects: this.pendingHazardImpactEffects.flush(nowMs),
