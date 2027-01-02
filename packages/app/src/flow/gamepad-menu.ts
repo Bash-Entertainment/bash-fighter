@@ -8,6 +8,7 @@ import type { MoveReferencePanel } from '../ui/move-reference-panel.ts';
 import type { SettingsPanel } from '../ui/settings-panel.ts';
 import type { MatchOverlay } from '../ui/match-overlay.ts';
 import type { ReplayScreen } from '../ui/replay-screen.ts';
+import type { SpectateChip } from '../ui/spectate-chip.ts';
 import type { WaitingScreen } from '../ui/waiting-screen.ts';
 import type { StartScreen } from '../ui/start-screen.ts';
 import type { EndScreens } from './end-screens.ts';
@@ -21,6 +22,7 @@ export interface GamepadMenuDeps {
   replayScreen: ReplayScreen;
   waitingScreen: WaitingScreen;
   startScreen: StartScreen;
+  spectateChip: SpectateChip;
 }
 
 /** The menu layers, topmost first. No match layer: while a match owns the
@@ -38,6 +40,14 @@ export function gamepadMenuLayers(deps: GamepadMenuDeps): GamepadMenuLayer[] {
       graceMs: END_SCREEN_GRACE_MS,
     },
     {
+      // Sits over the match after the player chose to keep watching, so it
+      // needs the end-screen grace too: they may still be pressing buttons
+      // from the fight when it appears.
+      key: 'spectate-chip',
+      root: deps.spectateChip.root,
+      graceMs: END_SCREEN_GRACE_MS,
+    },
+    {
       key: 'replay',
       root: deps.replayScreen.root,
       onBack: () =>
@@ -46,7 +56,13 @@ export function gamepadMenuLayers(deps: GamepadMenuDeps): GamepadMenuLayer[] {
     {
       key: 'waiting',
       root: deps.waitingScreen.root,
-      primary: () => deps.waitingScreen.root.querySelector<HTMLElement>('#waiting-start-btn'),
+      // A hosted lobby opens with Copy link focused (#511). A must press the
+      // button that shows the ring, not start the match.
+      primary: () => {
+        const copyBtn = deps.waitingScreen.root.querySelector<HTMLElement>('#waiting-share-copy');
+        if (copyBtn && document.activeElement === copyBtn) return copyBtn;
+        return deps.waitingScreen.root.querySelector<HTMLElement>('#waiting-start-btn');
+      },
     },
     {
       key: 'title',

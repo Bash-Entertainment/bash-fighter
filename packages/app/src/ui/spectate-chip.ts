@@ -11,7 +11,7 @@
  * permanent, and never covering the action.
  */
 export class SpectateChip {
-  private readonly root: HTMLDivElement;
+  readonly root: HTMLDivElement;
 
   constructor(parent: HTMLElement, onPlayAgain: () => void) {
     this.root = document.createElement('div');

@@ -432,6 +432,7 @@ test('wiring: B closes Controls, Moves and Feedback; end screens carry the grace
   const replayScreen = { root: makeRoot() };
   const waitingScreen = { root: makeRoot() };
   const startScreen = { root: makeRoot() };
+  const spectateChip = { root: makeRoot() };
   const layers = gamepadMenuLayers({
     settingsPanel,
     movesPanel,
@@ -441,6 +442,7 @@ test('wiring: B closes Controls, Moves and Feedback; end screens carry the grace
     replayScreen,
     waitingScreen,
     startScreen,
+    spectateChip,
   } as never);
   const byKey = new Map(layers.map((l) => [l.key, l]));
   for (const key of ['settings', 'moves', 'feedback'] as const) {
@@ -450,4 +452,176 @@ test('wiring: B closes Controls, Moves and Feedback; end screens carry the grace
   assert.equal(byKey.get('win')!.graceMs, END_SCREEN_GRACE_MS);
   assert.equal(byKey.get('timed-brawl')!.graceMs, END_SCREEN_GRACE_MS);
   assert.equal(byKey.get('title')!.primary!(), null, 'no online button in the fake root');
+  const chipLayer = byKey.get('spectate-chip')!;
+  assert.ok(chipLayer, 'the spectate chip is a pad layer');
+  assert.equal(chipLayer.root, spectateChip.root);
+  assert.equal(chipLayer.graceMs, END_SCREEN_GRACE_MS, 'chip needs the end-screen quiet second');
+  assert.ok(
+    layers.indexOf(chipLayer) > layers.findIndex((l) => l.key === 'overlay'),
+    'chip sits below the overlays',
+  );
+});
+
+test('the spectate chip ignores presses inside the end-screen quiet second and then plays again', () => {
+  const dom = installFakeDom();
+  try {
+    const root = new FakeElement('div');
+    const playAgain = button(root, 'play-again');
+    const clicks: string[] = [];
+    playAgain.addEventListener('click', () => clicks.push('play-again'));
+    let state = pad({});
+    let nowMs = 0;
+    const controller = new GamepadMenuController(
+      () => [{ key: 'spectate-chip', root: root as unknown as HTMLElement, graceMs: END_SCREEN_GRACE_MS }],
+      { now: () => nowMs, readPad: () => state },
+    );
+    controller.poll();
+    nowMs = 300;
+    state = pad({ a: true });
+    controller.poll();
+    assert.deepEqual(clicks, [], 'leftover fight press does not press the chip');
+    state = pad({});
+    controller.poll();
+    nowMs = 1000;
+    controller.poll();
+    assert.equal(clicks.length, 0, 'quiet second restarted by that press');
+    nowMs = 2000;
+    controller.poll();
+    state = pad({ a: true });
+    controller.poll();
+    assert.deepEqual(clicks, ['play-again']);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('when Controls redraws its buttons the ring follows the focused key and the next A does not close the panel', async () => {
+  const dom = installFakeDom();
+  try {
+    const { DEFAULT_P1_BINDING, DEFAULT_P2_BINDING } = await import('@bash-fighter/input');
+    const { SettingsPanel } = await import('../src/ui/settings-panel.ts');
+    const parent = new FakeElement('div');
+    const panel = new SettingsPanel(
+      parent as unknown as HTMLElement,
+      { p1: DEFAULT_P1_BINDING, p2: DEFAULT_P2_BINDING, reducedMotion: false, volume: 1 },
+      { onBindingChange: () => {}, onReducedMotionChange: () => {}, onVolumeChange: () => {} },
+    );
+    panel.show();
+    let state: GamepadMenuState = pad({});
+    const controller = new GamepadMenuController(
+      () => [{ key: 'settings', root: panel.root, onBack: () => panel.hide() }],
+      { now: () => 0, readPad: () => state },
+    );
+    const press = (over: Partial<GamepadMenuState>) => {
+      state = pad(over);
+      controller.poll();
+      state = pad({});
+      controller.poll();
+    };
+    controller.poll();
+    press({ right: true }); // Close gets the ring
+    press({ right: true }); // first key button
+    const root = panel.root as unknown as FakeElement;
+    const keyButtons = () => root.querySelectorAll('button').filter((b) => b.classList.contains('settings-key-btn'));
+    const before = keyButtons()[0]!;
+    assert.equal(before.classList.contains(GAMEPAD_FOCUS_CLASS), true);
+    press({ a: true }); // starts capture and redraws every key button
+    assert.equal(panel.isOpen, true);
+    const replaced = keyButtons()[0]!;
+    assert.notEqual(replaced, before, 'Controls rebuilt its buttons');
+    assert.equal(replaced.classList.contains(GAMEPAD_FOCUS_CLASS), true, 'ring stays on the rebuilt key button');
+    press({ a: true }); // starts capture again, must not press Close
+    assert.equal(panel.isOpen, true);
+    assert.equal(keyButtons()[0]!.classList.contains(GAMEPAD_FOCUS_CLASS), true);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('after typing a new key in Controls the first d-pad press keeps the ring on that row and A starts a new key choice', async () => {
+  const dom = installFakeDom();
+  try {
+    const { DEFAULT_P1_BINDING, DEFAULT_P2_BINDING } = await import('@bash-fighter/input');
+    const { SettingsPanel } = await import('../src/ui/settings-panel.ts');
+    const parent = new FakeElement('div');
+    const panel = new SettingsPanel(
+      parent as unknown as HTMLElement,
+      { p1: DEFAULT_P1_BINDING, p2: DEFAULT_P2_BINDING, reducedMotion: false, volume: 1 },
+      { onBindingChange: () => {}, onReducedMotionChange: () => {}, onVolumeChange: () => {} },
+    );
+    panel.show();
+    let state: GamepadMenuState = pad({});
+    const controller = new GamepadMenuController(
+      () => [{ key: 'settings', root: panel.root, onBack: () => panel.hide() }],
+      { now: () => 0, readPad: () => state },
+    );
+    controller.start();
+    const press = (over: Partial<GamepadMenuState>) => {
+      state = pad(over);
+      controller.poll();
+      state = pad({});
+      controller.poll();
+    };
+    controller.poll();
+    press({ right: true }); // Close gets the ring
+    press({ right: true }); // first key button ("Move left")
+    press({ right: true }); // "Move right"
+    const root = panel.root as unknown as FakeElement;
+    const keyButtons = () => root.querySelectorAll('button').filter((b) => b.classList.contains('settings-key-btn'));
+    assert.equal(keyButtons()[1]!.classList.contains(GAMEPAD_FOCUS_CLASS), true, 'ring on Move right');
+    press({ a: true }); // starts capture and redraws the buttons
+    assert.equal(panel.isOpen, true);
+    assert.equal(keyButtons()[1]!.classList.contains(GAMEPAD_FOCUS_CLASS), true, 'ring stays on Move right');
+
+    // Type the new key on the keyboard (the capture listener sits on window,
+    // as in a browser).
+    (globalThis.window as EventTarget).dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyH' }));
+    assert.equal(panel.current().p1.right, 'KeyH');
+    assert.equal(keyButtons()[1]!.classList.contains(GAMEPAD_FOCUS_CLASS), false, 'keyboard input clears the ring');
+
+    // The next d-pad press shows the ring on the same row, not Close.
+    press({ down: true });
+    assert.equal(keyButtons()[1]!.classList.contains(GAMEPAD_FOCUS_CLASS), true, 'first d-pad press returns to Move right');
+    assert.equal(panel.isOpen, true);
+    const closeBtn = root.querySelector('.move-reference-close')!;
+    assert.equal(closeBtn.classList.contains(GAMEPAD_FOCUS_CLASS), false, 'ring did not jump to Close');
+
+    // A on that row starts a new key choice instead of closing the panel.
+    press({ a: true });
+    assert.equal(panel.isOpen, true);
+    assert.equal(keyButtons()[1]!.classList.contains('capturing'), true, 'Move right is capturing a key again');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('on the title A still presses Play online when nothing has keyboard focus, including after using the mouse', () => {
+  const dom = installFakeDom();
+  try {
+    const titleRoot = new FakeElement('div');
+    const online = button(titleRoot, 'online-btn');
+    online.classList.add('btn', 'btn-primary');
+    const moves = button(titleRoot, 'moves-btn');
+    moves.classList.add('btn', 'btn-plain');
+    const clicks: string[] = [];
+    online.addEventListener('click', () => clicks.push('online'));
+    moves.addEventListener('click', () => clicks.push('moves'));
+    let state: GamepadMenuState = pad({});
+    const controller = new GamepadMenuController(
+      () => [{ key: 'title', root: titleRoot as unknown as HTMLElement }],
+      { now: () => 0, readPad: () => state },
+    );
+    controller.start();
+    controller.poll();
+
+    // Mouse clicks Move reference: no keyboard focus ring, so A starts from the default.
+    (globalThis.window as EventTarget).dispatchEvent(new Event('pointerdown'));
+    moves.focus();
+    assert.equal(moves.focusVisible, false);
+    state = pad({ a: true });
+    controller.poll();
+    assert.deepEqual(clicks, ['online']);
+  } finally {
+    dom.restore();
+  }
 });
