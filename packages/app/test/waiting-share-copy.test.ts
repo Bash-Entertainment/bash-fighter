@@ -19,6 +19,7 @@ interface Env {
   root: FakeElement;
   copyBtn: FakeElement;
   linkEl: FakeElement;
+  screen: WaitingScreen;
   selection: SelectionSpy;
   active: () => unknown;
   timers: Map<number, () => void>;
@@ -91,6 +92,7 @@ function setup(opts: {
     root: parent,
     copyBtn,
     linkEl,
+    screen,
     selection,
     active: () => (globalThis.document as unknown as { activeElement: unknown }).activeElement,
     timers,
@@ -160,6 +162,25 @@ test('copyToClipboard fallback restores focus even when execCommand succeeds', a
     const ok = await copyToClipboard(LINK);
     assert.equal(ok, true);
     assert.equal(env.active(), env.copyBtn, 'focus returns to Copy link after textarea fallback succeeds');
+  } finally {
+    env.restore();
+  }
+});
+
+test('a lobby update with the same link leaves the link text alone, so the selection survives', () => {
+  const env = setup();
+  try {
+    let writes = 0;
+    Object.defineProperty(env.linkEl, 'textContent', {
+      get: () => LINK,
+      set: () => {
+        writes++;
+      },
+    });
+    env.screen.setShareLink(LINK);
+    assert.equal(writes, 0);
+    env.screen.setShareLink(`${LINK}2`);
+    assert.equal(writes, 1);
   } finally {
     env.restore();
   }

@@ -238,7 +238,9 @@ export class WaitingScreen {
     const share = this.root.querySelector('#waiting-share') as HTMLDivElement;
     const explain = this.root.querySelector('#waiting-explain') as HTMLDivElement;
     if (link) {
-      (this.root.querySelector('#waiting-share-link') as HTMLSpanElement).textContent = link;
+      const linkEl = this.root.querySelector('#waiting-share-link') as HTMLSpanElement;
+      // Called on every lobby update. Rewriting the same text would clear the player's selection.
+      if (linkEl.textContent !== link) linkEl.textContent = link;
       share.classList.remove('hidden');
       explain.classList.add('hidden');
     } else {
