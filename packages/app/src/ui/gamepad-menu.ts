@@ -179,6 +179,7 @@ export class GamepadMenuController {
       this.prev = NEUTRAL;
       return;
     }
+    this.adoptFocusedReplacement(layer);
     // Grace: presses count once `graceMs` has passed with nothing pressed or
     // held; any input during the wait restarts it. After that the screen
     // responds to every press, so moving and confirming is not slowed down.
@@ -200,6 +201,19 @@ export class GamepadMenuController {
     else if (freshPress('down', state, prev)) this.move(layer, 'down');
     if (freshPress('a', state, prev)) this.activate(layer);
     else if (freshPress('b', state, prev)) layer.onBack?.();
+  }
+
+  /** A panel that redraws its controls (Controls when a key is chosen)
+   *  leaves the remembered button out of the page. Follow whatever the
+   *  panel focused in its place, so the ring stays on the same row. */
+  private adoptFocusedReplacement(layer: GamepadMenuLayer): void {
+    const prev = this.focused;
+    if (!prev || candidates(layer.root).includes(prev)) return;
+    const active = activeElement();
+    if (!active || active === prev || isTextEntry(active) || !candidates(layer.root).includes(active)) return;
+    prev.classList?.remove(GAMEPAD_FOCUS_CLASS);
+    this.focused = active;
+    active.classList?.add(GAMEPAD_FOCUS_CLASS);
   }
 
   private currentElement(items: readonly HTMLElement[]): HTMLElement | null {
