@@ -95,6 +95,11 @@ export class FakeElement extends EventTarget {
     for (const node of nodes) this.appendChild(node);
   }
 
+  prepend(child: FakeElement): void {
+    child.parent = this;
+    this.children.unshift(child);
+  }
+
   focus(): void {
     const doc = (globalThis as { document?: { activeElement?: unknown; inputState?: { lastInputWasKeyboard?: boolean } } }).document;
     if (!doc) return;
@@ -252,6 +257,7 @@ export function installFakeDom(): { restore: () => void } {
     activeElement: body,
     inputState,
     createElement: (tag: string) => new FakeElement(tag),
+    createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
   };
   g.window = win;
   return {

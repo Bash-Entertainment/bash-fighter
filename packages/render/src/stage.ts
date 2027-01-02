@@ -9,6 +9,7 @@ import { PALETTE } from './palette.ts';
 import type { CameraView } from './camera.ts';
 import { worldToScreen } from './camera.ts';
 import { drawBackdrop } from './backdrop.ts';
+import type { BadgeBox } from './badge-layout.ts';
 
 /** One flat platform in world units — mirrors @bash-fighter/sim's
  * Platform (minX/maxX/y as floats instead of Fixed) so the renderer
@@ -81,6 +82,9 @@ export function drawStage(
   suppressOuterWash = false,
   backdropTimeMs = 0,
   backdropReducedMotion = false,
+  /** Screen area the dashed boundary lines leave empty, so they never run
+   * through the player's own damage number. */
+  keepClear: BadgeBox | null = null,
 ): void {
   g.clear();
 
@@ -244,14 +248,28 @@ export function drawStage(
       futureBR.y - futureTL.y,
       PALETTE.hazardWarning,
       0.55,
+      keepClear,
     );
   }
 
   // Blast zone boundary: dashed rectangle around the whole arena.
-  drawDashedRect(g, insideTL.x, insideTL.y, insideBR.x - insideTL.x, insideBR.y - insideTL.y, PALETTE.danger, 0.8);
+  drawDashedRect(g, insideTL.x, insideTL.y, insideBR.x - insideTL.x, insideBR.y - insideTL.y, PALETTE.danger, 0.8, keepClear);
 }
 
-function drawDashedRect(g: Graphics, x: number, y: number, w: number, h: number, color: number, alpha: number): void {
+function contains(box: BadgeBox, x: number, y: number): boolean {
+  return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+}
+
+function drawDashedRect(
+  g: Graphics,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: number,
+  alpha: number,
+  keepClear: BadgeBox | null,
+): void {
   const dash = 10;
   const gap = 8;
   const segments: [number, number, number, number][] = [
@@ -268,6 +286,7 @@ function drawDashedRect(g: Graphics, x: number, y: number, w: number, h: number,
     for (let i = 0; i < steps; i++) {
       const t0 = (i * (dash + gap)) / len;
       const t1 = Math.min(1, t0 + dash / len);
+      if (keepClear && contains(keepClear, x0 + dx * t0, y0 + dy * t0)) continue;
       g.moveTo(x0 + dx * t0, y0 + dy * t0);
       g.lineTo(x0 + dx * t1, y0 + dy * t1);
     }

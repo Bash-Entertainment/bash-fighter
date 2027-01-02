@@ -36,7 +36,7 @@ const STICK_RADIUS = 52;
 const KEYBOARD_POINTER_ID = -1;
 
 /** Clearance between the top of the stick and the damage readout. */
-const STICK_READOUT_GAP_PX = 14;
+const STICK_READOUT_GAP_PX = 26;
 
 const SEEN_HINT_KEY = 'bash-fighter:seen-controls-hint';
 function hasAttackedBefore(): boolean {

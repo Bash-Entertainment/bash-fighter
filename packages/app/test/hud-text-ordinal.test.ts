@@ -1,11 +1,10 @@
-// Direct edge-case coverage for ordinal() and koStandingLineText() in
+// Direct edge-case coverage for ordinal() and the standings focus in
 // hud-text.ts (issue #47). hud-match-status.test.ts only reaches
-// ordinal() through eliminationFeedLine and a few koStandingLineText
-// samples, so the teen special case (11th/12th/13th, also 111th/112th)
-// and the singular/plural KO wording had no test of their own.
+// ordinal() through eliminationFeedLine and ownPlaceText samples, so the
+// teen special case (11th/12th/13th, also 111th/112th) had no test of its own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ordinal, koStandingLineText } from '../src/ui/hud-text.ts';
+import { ordinal, hudFocusSlots, hudFocusTop, battleRoyaleRank } from '../src/ui/hud-text.ts';
 
 test('ordinal uses st/nd/rd for 1, 2, 3 and th for 4', () => {
   assert.equal(ordinal(1), '1st');
@@ -32,33 +31,10 @@ test('ordinal applies the teen rule to the last two digits past 100', () => {
   assert.equal(ordinal(112), '112th');
 });
 
-test('koStandingLineText says "1 KO" for one knockout and "KOs" for any other count', () => {
-  assert.equal(koStandingLineText(1, 1, 20, 1), '1 KO · 1st of 20');
-  assert.equal(koStandingLineText(2, 1, 20, 2), '2 KOs · 1st of 20');
-  assert.equal(koStandingLineText(0, 1, 20, 0), '0 KOs · 1st of 20');
-});
-
-test('koStandingLineText omits the leader part at rank 1', () => {
-  const line = koStandingLineText(5, 1, 20, 5);
-  assert.equal(line, '5 KOs · 1st of 20');
-  assert.ok(!line.includes('leader'));
-});
-
-test('koStandingLineText includes the leader count below rank 1, singular and plural', () => {
-  assert.equal(koStandingLineText(0, 2, 20, 1), '0 KOs · 2nd of 20 · leader has 1 KO');
-  assert.equal(koStandingLineText(1, 3, 20, 4), '1 KO · 3rd of 20 · leader has 4 KOs');
-});
-
-test('koStandingLineText formats the rank with ordinal, teens included', () => {
-  assert.equal(koStandingLineText(0, 11, 20, 3), '0 KOs · 11th of 20 · leader has 3 KOs');
-  assert.equal(koStandingLineText(0, 12, 20, 3), '0 KOs · 12th of 20 · leader has 3 KOs');
-  assert.equal(koStandingLineText(0, 13, 20, 3), '0 KOs · 13th of 20 · leader has 3 KOs');
-});
-
-test('big-match sidebar keeps the leaders plus you; BR leaders are survivors with least damage', async () => {
-  const { hudFocusSlots, hudFocusTop, battleRoyaleRank } = await import('../src/ui/hud-text.ts');
-  assert.equal(hudFocusTop(8, 1280), null);
-  assert.equal(hudFocusTop(20, 1280), 5);
+test('the standings keep the leaders plus you; BR leaders are survivors with least damage', () => {
+  assert.equal(hudFocusTop(6, 720), null, 'everyone fits');
+  assert.equal(hudFocusTop(8, 720), 5);
+  assert.equal(hudFocusTop(20, 720), 5);
   assert.equal(hudFocusTop(8, 390), 3);
   assert.equal(hudFocusTop(4, 390), null);
   assert.deepEqual([...hudFocusSlots([3, 1, 4, 0, 5, 9, 2], 2)].sort(), [0, 1, 2, 3, 4, 5]);

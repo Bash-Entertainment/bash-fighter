@@ -1,16 +1,5 @@
-// Regression tests for the 2026-09-18 damage-readability feature (player
-// report: "Had no idea how much hp anybody had"). computeBadgePlacements
-// (packages/render/src/badge-layout.ts) folds each fighter's damage
-// percent into its world-space badge.
-//
-// 2026-09-18, part 3 -- design call: badges are now allowed to overlap
-// other fighters' bodies (a numeral over a distant shoulder costs almost
-// nothing; dropping it costs the player exactly what they complained
-// about). The one body that stays protected is the local player's own,
-// plus its pointer. Badge-vs-badge collision is still enforced -- two
-// numerals on top of each other is genuinely unreadable. The earlier
-// "badge never overlaps any body" assertions from parts 1-2 are gone
-// from this file on purpose, not left in place pinning an abandoned rule.
+// Damage percent legibility: the label over each fighter and the player's own
+// number at the bottom left.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BATTLE_ROYALE_20_ARENA } from '@bash-fighter/content';
@@ -20,17 +9,18 @@ import { arenaDataToStageBounds } from '../src/arena-adapter.ts';
 import { computePopulationAwareFramingFloor } from '../src/framing.ts';
 import { BODY_WIDTH, BODY_HEIGHT, HEAD_RADIUS } from '../src/fighter-shape-placeholder.ts';
 import { FighterSprite } from '../src/fighter-sprite.ts';
+import { percentStyle } from '../src/badge-style.ts';
 import { PALETTE } from '../src/palette.ts';
 import {
   computeBadgePlacements,
   computeLocalDamageReadout,
-  badgeLeaderLine,
   setLocalReadoutBottomInset,
   type BadgeCandidate,
   type BodyBox,
 } from '../src/badge-layout.ts';
 import { fakeMeasureText } from './fake-measure-text.ts';
 
+const DESKTOP = { width: 1280, height: 720 };
 const BODY_HALF_WIDTH_WORLD = BODY_WIDTH * 1.3;
 const BODY_TOP_WORLD = BODY_HEIGHT + HEAD_RADIUS * 2;
 
@@ -86,7 +76,7 @@ function buildScene(viewWidth: number, viewHeight: number, percents: number[]) {
       isLocalPlayer: i === 0,
       headX: s.x,
       headY: s.y - FighterSprite.HEAD_TOP_OFFSET_WORLD * cam.scale,
-      percent: percents[i],
+      percent: percents[i] ?? 0,
     });
   });
   return { candidates, bodyBoxes };
@@ -103,15 +93,13 @@ for (const [label, vw, vh] of [
     assertNoBadgeOverlap(placements);
   });
 
-  test(`battle-royale-20 damage badges: no other fighter's badge sits on the local player's body (${label})`, () => {
+  test(`battle-royale-20 damage badges: no other fighter's badge sits on any body (${label})`, () => {
     const percents = Array.from({ length: 20 }, (_, i) => (i * 37) % 180);
     const { candidates, bodyBoxes } = buildScene(vw, vh, percents);
     const placements = computeBadgePlacements(candidates, bodyBoxes, undefined, { width: vw, height: vh }, fakeMeasureText);
-    const localBody = bodyBoxes.find((b) => b.slot === 0);
-    assert.ok(localBody);
     for (const p of placements) {
       if (p.candidate.isLocalPlayer) continue;
-      assert.ok(!boxesOverlap(p.box, localBody!), `slot ${p.candidate.slot}'s badge overlaps the local player's body`);
+      assert.ok(!bodyBoxes.some((b) => boxesOverlap(p.box, b)), `slot ${p.candidate.slot}'s badge sits on a body`);
     }
   });
 
@@ -124,89 +112,18 @@ for (const [label, vw, vh] of [
   });
 }
 
-test('a fighter with no percent given (e.g. attract-mode ghost) never claims hasPercent', () => {
-  const candidates: BadgeCandidate[] = [{ slot: 0, isLocalPlayer: false, headX: 100, headY: 100 }];
-  const placements = computeBadgePlacements(candidates, [], undefined, undefined, fakeMeasureText);
-  assert.equal(placements[0]?.hasPercent, false);
-  assert.equal(placements[0]?.label, '1');
-});
-
-test('a badge is allowed to overlap a non-local fighter\'s body', () => {
-  // The 2026-09-18 design call this file is named for: this is the
-  // behaviour under test, not a defect. A badge whose only obstacle is
-  // another fighter's (non-local) body must still be placed with its
-  // damage numeral intact.
-  const candidates: BadgeCandidate[] = [{ slot: 1, isLocalPlayer: false, headX: 100, headY: 100, percent: 55 }];
-  const bodyBoxes: BodyBox[] = [{ slot: 5, left: 80, right: 120, top: 80, bottom: 140 }];
-  const placements = computeBadgePlacements(candidates, bodyBoxes, undefined, undefined, fakeMeasureText);
-  assert.equal(placements.length, 1);
-  assert.equal(placements[0]!.hasPercent, true);
-  assert.ok(boxesOverlap(placements[0]!.box, bodyBoxes[0]!), 'expected the badge to actually overlap the body in this setup');
-});
-
-// 2026-09-18: a live 20-fighter match measured on production showed only
-// 9 of 20 badges visible a few seconds in, once fighters converge from
-// their tidy two-row spawn into a real cluster. This pins the ladder
-// against a deliberately tight cluster of fighter bodies.
-test('a tight mid-match cluster still shows a damage numeral for essentially every fighter', () => {
-  const vw = 1280;
-  const vh = 720;
-  const centerX = vw / 2;
-  const centerY = vh / 2;
-  const count = 20;
-  const bodyHalfWidth = 10;
-  const bodyHeight = 26;
-  const cols = 5;
-  const spacingX = bodyHalfWidth * 4.4;
-  const spacingY = bodyHeight * 2.2;
-  const candidates: BadgeCandidate[] = [];
-  const bodyBoxes: BodyBox[] = [];
-  for (let i = 0; i < count; i++) {
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    const jitterX = ((i * 7) % 5) - 2;
-    const jitterY = ((i * 11) % 5) - 2;
-    const x = centerX + (col - (cols - 1) / 2) * spacingX + jitterX;
-    const y = centerY + (row - 1.5) * spacingY + jitterY;
-    bodyBoxes.push({ slot: i, left: x - bodyHalfWidth, right: x + bodyHalfWidth, top: y - bodyHeight, bottom: y });
-    candidates.push({ slot: i, isLocalPlayer: i === 0, headX: x, headY: y - bodyHeight - 4, percent: (i * 23) % 160 });
-  }
-
-  const placements = computeBadgePlacements(candidates, bodyBoxes, undefined, { width: vw, height: vh }, fakeMeasureText);
-  const withDamage = placements.filter((p) => p.hasPercent).length;
-
-  assertNoBadgeOverlap(placements);
-  // 2026-09-18 part-4: the box widened to actually account for the drawn
-  // stroke (see BADGE_STROKE_WIDTH_PX in badge-layout.ts) after a live
-  // match showed badges genuinely overlapping into unreadable mush
-  // ("Cinder 6:1910") despite this same test's old 85% assertion passing --
-  // that number was only reachable by under-reserving space. A lower but
-  // truthfully collision-free count is a real improvement over a higher
-  // count that lies about being readable; the parent's own live sampling
-  // of the pre-fix build got a median of 11/20 and some of those 11 were
-  // garbled, so 11/20 *clean* is the number to beat, not a floor to regret.
-  assert.ok(
-    withDamage >= count * 0.5,
-    `expected at least half of a tight cluster to show a clean damage numeral, got ${withDamage}/${count}`,
-  );
-  for (const p of placements) {
-    assert.ok(p.box.left >= -0.01 && p.box.right <= vw + 0.01, 'badge box left the visible canvas horizontally');
-    assert.ok(p.box.top >= -0.01 && p.box.bottom <= vh + 0.01, 'badge box left the visible canvas vertically');
-  }
-});
-
-test('a fighter near the left edge of the canvas is clamped, not hidden behind the sidebar', () => {
+test('a fighter near the left edge of the canvas is clamped, not hidden off the screen', () => {
   const view = { width: 1280, height: 720 };
   const candidates: BadgeCandidate[] = [{ slot: 0, isLocalPlayer: false, headX: 5, headY: 100, percent: 42 }];
   const placements = computeBadgePlacements(candidates, [], undefined, view, fakeMeasureText);
   assert.equal(placements.length, 1);
-  assert.ok(placements[0]!.box.left >= 0, 'badge box left edge sits behind x=0, i.e. behind the sidebar');
+  assert.ok(placements[0]!.box.left >= 0, 'badge box left edge sits behind x=0, i.e. off the screen');
 });
 
 test("bot names drop the world badge's redundant \"CPU \" prefix", () => {
   const candidates: BadgeCandidate[] = [{ slot: 0, isLocalPlayer: false, headX: 100, headY: 100, percent: 10 }];
-  const placements = computeBadgePlacements(candidates, [], ['CPU Kestrel'], undefined, fakeMeasureText);
-  assert.equal(placements[0]!.label, 'Kestrel 10%');
+  const placements = computeBadgePlacements(candidates, [], ['CPU Kestrel'], DESKTOP, fakeMeasureText);
+  assert.equal(placements[0]!.name, 'Kestrel');
 });
 
 // Contrast: badges can now sit over any fighter's body colour. index.ts
@@ -227,8 +144,7 @@ test('badge text (light fill + dark stroke) contrasts against the lightest and d
   const lightest = bodyColors[bodyColors.length - 1]!;
   const strokeLum = luminance(PALETTE.fighterOutline);
   const MIN_CONTRAST = 60; // out of 255, comfortably perceptible
-  // Other fighters' badges are dim; the local YOU badge is amber.
-  const pairs = [PALETTE.hudDim, PALETTE.accent].flatMap((fill) => [darkest, lightest].map((body) => ({ fill, body })));
+  const pairs = [0, 50, 100].map((pct) => percentStyle(pct).fill).concat(PALETTE.accent).flatMap((fill) => [darkest, lightest].map((body) => ({ fill, body })));
   for (const { fill, body } of pairs) {
     const fillLum = luminance(fill);
     const bodyLum = luminance(body);
@@ -256,38 +172,28 @@ test("the local player's world badge reads YOU, with no percent (the corner read
     { slot: 1, isLocalPlayer: false, headX: 500, headY: 500, percent: 42 },
   ];
   const names = ['Sweeper', 'Cinder'];
-  const placements = computeBadgePlacements(candidates, [], names, undefined, fakeMeasureText);
+  const placements = computeBadgePlacements(candidates, [], names, DESKTOP, fakeMeasureText);
   const local = placements.find((p) => p.candidate.isLocalPlayer)!;
   const other = placements.find((p) => !p.candidate.isLocalPlayer)!;
   assert.equal(local.label, 'YOU');
-  assert.equal(local.hasPercent, false);
-  assert.equal(other.label, 'Cinder 42%');
+  assert.equal(other.label, '42%');
+  assert.equal(other.name, 'Cinder');
 });
 
-// 2026-09-18, part 7. Live play on production showed nearly every badge
-// drawn on a single row at the ground line, merging into unreadable mush,
-// while the placement code believed it had staggered them apart. Cause:
-// when a stagger offset resolved a collision the reserved box moved up a
-// row, but the placement's y kept the un-staggered anchor, so the text
-// was drawn back onto the crowded row it had just been bumped off. That
-// is the fourth reserved-space-versus-drawn-space mismatch in this
-// feature, so the test ties the two together: the box reserved for a
-// placement must be the box its drawn y implies.
-test('a staggered badge is drawn at the y of the box reserved for it', () => {
-  const candidates: BadgeCandidate[] = [];
-  for (let i = 0; i < 4; i++) {
-    candidates.push({ slot: i, isLocalPlayer: false, headX: 400, headY: 300, percent: 25 + i });
+// Live play once showed labels merged on one row: a label had been moved aside
+// in the reserved box but was still drawn at its old anchor.
+test('a label that dodged a neighbour is drawn where its box was reserved', () => {
+  const candidates: BadgeCandidate[] = [
+    { slot: 0, isLocalPlayer: false, headX: 400, headY: 300, percent: 25 },
+    { slot: 1, isLocalPlayer: false, headX: 418, headY: 300, percent: 26 },
+  ];
+  const placements = computeBadgePlacements(candidates, [], undefined, DESKTOP, fakeMeasureText);
+  assert.equal(placements.length, 2);
+  assert.notEqual(placements[1]!.x, 418, 'the second label had to move');
+  for (const p of placements) {
+    assert.ok(Math.abs((p.box.left + p.box.right) / 2 - p.x) < 1e-9, 'box and text share a centre');
   }
-  const names = candidates.map((_, i) => `Fighter${i}`);
-  const placements = computeBadgePlacements(candidates, [], names, { width: 1280, height: 720 }, fakeMeasureText);
-  assert.ok(placements.length >= 2, 'expected at least two badges to survive a shared spot');
-  const rows = new Set(placements.map((p) => p.y));
-  assert.equal(rows.size, placements.length, 'badges sharing a spot must be drawn on distinct rows');
-  // The reserved box sits a fixed gap above the drawn anchor, so that gap
-  // must be identical for every placement. A staggered badge whose y was
-  // left behind shows up here as a different gap.
-  const gaps = new Set(placements.map((p) => p.box.bottom - p.y));
-  assert.equal(gaps.size, 1, `reserved boxes and drawn positions disagree: gaps ${[...gaps].join(', ')}`);
+  assert.equal(placements[0]!.box.bottom - placements[0]!.y, placements[1]!.box.bottom - placements[1]!.y);
 });
 
 // 2026-09-19: playing production I counted seven bare slot numerals in the
@@ -315,21 +221,6 @@ test('no badge ever shows a bare slot number when its damage is known', () => {
     if (p.candidate.isLocalPlayer) continue; // the local badge carries no percent by design
     assert.match(p.label, /%/, `badge "${p.label}" has no percent sign`);
   }
-});
-
-// 2026-09-19, playing production: my own badge read "Sweeper" with an
-// unrelated "42%" sitting directly above it while my damage was 0%. A badge
-// pushed off its own row has to say which fighter it belongs to.
-test('a staggered badge gets a leader line back to its own head, a settled one does not', () => {
-  const head = { x: 400, y: 440 };
-  assert.equal(badgeLeaderLine(400, 436, head, 13), null, 'settled badge needs no line');
-  const above = badgeLeaderLine(410, 410, head, 13);
-  assert.ok(above, 'badge staggered above its row needs a line');
-  assert.equal(above.toX, head.x);
-  assert.ok(above.fromY > 410 && above.toY < head.y, 'line ends clear of glyphs and fighter');
-  const below = badgeLeaderLine(410, 470, head, 13);
-  assert.ok(below, 'badge staggered below its row needs a line');
-  assert.ok(below.fromY < 470 && below.toY > head.y, 'line runs upward to the head');
 });
 
 // 2026-09-19, measured at 256 CSS px: the local damage percent, the biggest

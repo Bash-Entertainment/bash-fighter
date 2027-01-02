@@ -1,4 +1,5 @@
 import type { AudioManager } from '@bash-fighter/audio';
+import { addIcon } from './button-icons.ts';
 
 function bindPointerSafeClick(button: HTMLButtonElement, onActivate: () => void): void {
   button.addEventListener('click', (event: MouseEvent) => {
@@ -27,6 +28,7 @@ export function mountTopRightControls(parent: HTMLElement, audio: AudioManager):
   muteButton.className = 'mute-btn';
   function refreshMuteLabel(): void {
     muteButton.textContent = audio.isMuted ? 'Sound off' : 'Sound on';
+    addIcon(muteButton, audio.isMuted ? 'soundOff' : 'soundOn');
     muteButton.dataset.muted = String(audio.isMuted);
   }
   refreshMuteLabel();
@@ -64,8 +66,9 @@ export class InMatchButtons {
     // measured non-overlap proof at 1280x720 and 390px.
     const inMatchFeedbackButton = document.createElement('button');
     inMatchFeedbackButton.id = 'in-match-feedback-btn';
-    inMatchFeedbackButton.className = 'in-match-moves-btn feedback-link-btn hidden';
+    inMatchFeedbackButton.className = 'in-match-moves-btn hidden';
     inMatchFeedbackButton.textContent = 'Feedback';
+    addIcon(inMatchFeedbackButton, 'feedback');
     bindPointerSafeClick(inMatchFeedbackButton, actions.openFeedback);
     topRightControls.appendChild(inMatchFeedbackButton);
 
@@ -94,7 +97,9 @@ export class InMatchButtons {
     // On a touch device the (C)/(M) hints name keys the player has no way
     // to press, so the label is just noise taking up scarce width.
     this.inMatchSettingsButton.textContent = touch ? 'Controls' : 'Controls (C)';
+    addIcon(this.inMatchSettingsButton, 'controls');
     this.inMatchMovesButton.textContent = touch ? 'Moves' : 'Moves (M)';
+    addIcon(this.inMatchMovesButton, 'moves');
   }
 
   showAll(): void {

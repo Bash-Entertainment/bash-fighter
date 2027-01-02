@@ -167,6 +167,7 @@ export class LocalMatchFlow {
         });
         const clock = hudClockInfo(localMatch.getMatchSettings(), localMatch.currentTick);
         hud.update(match.currentSnapshots(), extras, 0, localMatch.displayNames(), clock.timedBrawl, clock.matchInfo, localLabels);
+        hud.revealFighter(localMatch.renderer.localFighterOnScreen);
       }
       requestAnimationFrame(hudTick);
     };

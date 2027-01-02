@@ -9,8 +9,7 @@ import { dirname, join } from 'node:path';
 import { localHumanLabels, hudCardTag } from '../src/ui/hud-text.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const hudSrc = readFileSync(join(here, '../src/ui/hud.ts'), 'utf8');
-const cssSrc = readFileSync(join(here, '../src/style.css'), 'utf8');
+const hudSrc = readFileSync(join(here, '../src/ui/hud-standings.ts'), 'utf8');
 const localSrc = readFileSync(join(here, '../src/flow/local-match.ts'), 'utf8');
 const onlineSrc = readFileSync(join(here, '../src/flow/online-match.ts'), 'utf8');
 
@@ -35,8 +34,6 @@ test('hudCardTag returns P1/P2 when localLabels are provided and YOU otherwise',
 test('local match wires P1/P2 labels into both HUD and frame while online keeps YOU', () => {
   assert.match(localSrc, /localHumanLabels\(LOCAL_HUMAN_SLOT_COUNT\)/);
   assert.match(localSrc, /localPlayerLabels:\s*localLabels/);
-  assert.match(hudSrc, /dataset\.playerTag/);
-  assert.match(cssSrc, /\.hud-card\.is-you\[data-player-tag\]::before\s*\{\s*content:\s*attr\(data-player-tag\);/);
-  assert.match(cssSrc, /\.hud-list\.dense\s+\.hud-card\.is-you\s+\.stocks\[data-player-tag\]::after\s*\{\s*content:\s*attr\(data-player-tag\);/);
+  assert.match(hudSrc, /hudCardTag\(slot, localIndex, localLabels\)/);
   assert.doesNotMatch(onlineSrc, /localHumanLabels|localPlayerLabels/);
 });

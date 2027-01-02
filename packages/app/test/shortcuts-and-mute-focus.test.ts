@@ -31,6 +31,13 @@ class FakeElement {
     this.children.push(child);
     return child;
   }
+  setAttribute(_name: string, _value: string): void {}
+  append(child: FakeElement): void {
+    this.children.push(child);
+  }
+  prepend(child: FakeElement): void {
+    this.children.unshift(child);
+  }
   addEventListener(type: string, cb: (e: unknown) => void): void {
     const arr = this.listeners.get(type) ?? [];
     arr.push(cb);
@@ -57,6 +64,7 @@ function withFakeDom<T>(fn: (created: FakeElement[], keydownListeners: Array<(e:
         created.push(el);
         return el;
       },
+      createElementNS: () => new FakeElement(),
     },
     configurable: true,
     writable: true,

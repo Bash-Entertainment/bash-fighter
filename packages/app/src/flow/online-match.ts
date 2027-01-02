@@ -341,7 +341,7 @@ export class OnlineMatchFlow {
     if (state === 'disconnected' || state === 'error' || state === 'outdated' || state === 'waiting') {
       this.ctx.controlsHint.dispose();
     }
-    netStatus.set(state, state === 'spectating' ? this.spectateFallbackNotice ?? detail : detail);
+    netStatus.set(state, detail, state === 'spectating' ? this.spectateFallbackNotice : undefined);
     if (state !== 'waiting') netStatus.hideMode();
     // The composed waiting screen (packages/app/src/ui/waiting-screen.ts)
     // owns this same moment: show it exactly while 'waiting', hide it for
@@ -659,6 +659,7 @@ export class OnlineMatchFlow {
         const onlineSettings = netMatch.getMatchSettings();
         const clock = hudClockInfo(onlineSettings, netMatch.currentTick);
         hud.update(netMatch.currentSnapshots(), undefined, netMatch.localSlot(), netMatch.displayNames(), clock.timedBrawl, clock.matchInfo);
+        hud.revealFighter(netMatch.renderer.localFighterOnScreen);
         const remainingSec = onlineSettings && isTimedBrawl(onlineSettings)
           ? ticksRemaining(netMatch.currentTick, onlineSettings) / 60
           : null;

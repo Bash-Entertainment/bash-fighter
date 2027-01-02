@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+const hudCss = readFileSync(new URL('../src/hud.css', import.meta.url), 'utf8');
 
 /** Pull the body of the last @media block whose condition matches. */
 function mediaBlock(condition: string): string {
@@ -21,27 +22,18 @@ function mediaBlock(condition: string): string {
 }
 
 // 2026-09-19: three real touch sessions recorded 21-72s of match time with
-// zero input. Measured at 256 CSS px (a size real sessions reported): the
-// dense HUD's reserved 128px column left the game half the screen, and the
-// stick, shifted clear of that column, sat on top of the action buttons.
-test('phone widths give the canvas the full width and keep the dense list out of it', () => {
-  const phone = mediaBlock('max-width: 480px');
-  assert.match(phone, /#app:has\(\.hud-list\.dense\) #canvas-root \{\s*left: 0;/);
-  assert.match(phone, /\.hud-list\.dense \{\s*display: none;/);
-  assert.match(phone, /#app:has\(\.hud-list\.dense\) \.touch-stick-base \{\s*left: max\(20px/);
-  // #top-right-controls wraps onto two rows at phone width; the status block
-  // has to clear them or "5 / 20 remaining" is struck through by "Sound off".
-  assert.match(phone, /#hud:has\(\.hud-list\.dense\) \{[^}]*top: 80px;/);
+// zero input: a reserved HUD column left the game half of a phone's screen,
+// and the stick, shifted clear of that column, sat on the action buttons.
+test('the canvas and the stick never give up space to the HUD, at any size or fighter count', () => {
+  assert.doesNotMatch(css + hudCss, /#app:has\([^)]*\)[^{]*(#canvas-root|\.touch-stick-base)/);
+  assert.match(hudCss, /#hud \{[^}]*inset: 0;[^}]*pointer-events: none;/);
 });
 
-// The first match has 8 fighters, which is not dense, so it missed the rules
-// above: the top buttons covered the clock and the cards covered the arena.
-test('an 8-fighter match gets the phone layout too, upright and sideways', () => {
-  const phone = mediaBlock('max-width: 480px');
-  assert.match(phone, /#hud,\s*#hud:has\(\.hud-list\.dense\) \{[^}]*top: 80px;/);
-  assert.match(phone, /\.hud-list,\s*\.hud-list\.dense \{\s*display: none;/);
-  const sideways = mediaBlock('max-height: 500px');
-  assert.match(sideways, /#hud:not\(:has\(\.hud-list\.dense\)\) \.hud-list \{\s*display: none;/);
+test('the top-right buttons stay at least 40px tall and wide on a phone, upright and sideways', () => {
+  const phone = hudCss.slice(hudCss.indexOf('@media (max-width: 700px), (max-height: 500px)'));
+  const size = phone.match(/\.in-match-moves-btn \{\s*width: (\d+)px;\s*height: (\d+)px;/);
+  assert.ok(size, 'no phone size for the top-right buttons');
+  assert.ok(Number(size[1]) >= 40 && Number(size[2]) >= 40);
 });
 
 test('on the narrowest phones the stick and the button cluster cannot overlap', () => {
