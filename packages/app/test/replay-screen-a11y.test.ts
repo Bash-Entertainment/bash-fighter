@@ -1,6 +1,7 @@
 // The replay screen's scrub slider and its controls must make sense to a
 // screen reader (#199): the slider has a name and speaks "tick N of M"
 // rather than a bare number, and the two Back buttons say where they go.
+// The focus-on-open/focus-restore-on-close tests (#511) pin the same wiring.
 // No jsdom here, and ReplayScreen's constructor parameter property can't be
 // loaded by Node's type stripping, so the template and wiring are pinned at
 // source level (pattern: win-screen-live-region.test.ts).
@@ -75,4 +76,38 @@ test('both Back buttons say where they go, and the labels differ', () => {
   assert.match(pickerLabel, /title/i);
   assert.match(playerLabel, /title/i);
   assert.notEqual(pickerLabel, playerLabel);
+});
+
+test('show() captures the passed-in opener and focuses a visible control after unhiding', () => {
+  const show = member('show(opener');
+  assert.match(show, /this\.previouslyFocused = opener/, 'show() stores the element it was opened from');
+  const unhideAt = show.indexOf("classList.remove('hidden')");
+  const focusAt = show.indexOf('.focus()');
+  assert.ok(unhideAt >= 0 && focusAt > unhideAt, 'show() unhides the screen before focusing a control');
+  assert.match(show, /pickerEl\.querySelector[^;]*replay-fixture-card/, 'show() focuses the first fixture card in the picker');
+});
+
+test('main.ts reads the opener before the title screen is hidden', () => {
+  const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+  const showAt = main.indexOf('replayScreen.show(opener)');
+  assert.ok(showAt >= 0, 'main.ts passes the opener to replayScreen.show()');
+  const leaveAt = main.lastIndexOf('titleScreen.leave()', showAt);
+  const readAt = main.lastIndexOf('const opener = document.activeElement', showAt);
+  assert.ok(readAt >= 0 && readAt < leaveAt, 'the focused button is read before leave() hides it');
+});
+
+test('loadFixture focuses the Play button once the player is shown', () => {
+  const load = member('private async loadFixture(');
+  const showPlayerAt = load.indexOf("this.playerEl.classList.remove('hidden')");
+  const focusAt = load.indexOf('this.playBtn.focus()');
+  assert.ok(showPlayerAt >= 0, 'loadFixture still shows the player');
+  assert.ok(focusAt > showPlayerAt, 'loadFixture focuses the Play button after showing the player');
+});
+
+test('hide() hands focus back to the element that opened the screen', () => {
+  const hide = member('hide(): void {');
+  const closeAt = hide.indexOf('this.stopViewer()');
+  const focusAt = hide.indexOf('target.focus()');
+  assert.match(hide, /this\.previouslyFocused/);
+  assert.ok(closeAt >= 0 && focusAt > closeAt, 'hide() restores focus after closing the screen');
 });
