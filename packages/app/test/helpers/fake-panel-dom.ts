@@ -163,6 +163,12 @@ export class FakeElement extends EventTarget {
     else (this as unknown as Record<string, unknown>)[name] = value;
   }
 
+  removeAttribute(name: string): void {
+    if (name === 'class') this.className = '';
+    else if (name === 'type') this.type = '';
+    else delete (this as unknown as Record<string, unknown>)[name];
+  }
+
   getAttribute(name: string): string | null {
     if (name === 'class') return this.className || null;
     if (name === 'type') return this.type || null;

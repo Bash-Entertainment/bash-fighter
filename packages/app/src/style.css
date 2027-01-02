@@ -1955,6 +1955,9 @@ body.end-screen-open #net-mode-line {
   border: 1px solid #2c3037;
   padding: 6px 10px;
   word-break: break-all;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 @media (max-width: 480px) {

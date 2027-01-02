@@ -30,7 +30,8 @@ import { spawn, execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { WebSocket } from 'ws';
 import { hashStateBuffer } from '@bash-fighter/sim/src/hash.ts';
-import { PROTOCOL_VERSION, BinaryTag, decodeSnapshot, encodeInput } from '@bash-fighter/net/src/protocol.ts';
+import { PROTOCOL_VERSION, SnapshotStreamDecoder, encodeInput } from '@bash-fighter/net/src/protocol.ts';
+import { SnapshotTracker, latestCommonTick } from './lib/snapshot-tracker.mjs';
 
 const args = process.argv.slice(2);
 function argValue(name) {
@@ -193,6 +194,7 @@ async function main() {
             MATCH_MINIMUM: String(NUM_CLIENTS),
             MATCH_COUNTDOWN_SECONDS: '1',
             MATCH_BOT_FILL_SECONDS: '999999',
+            MATCH_MODE_ROTATION_DISABLED: '1',
             ...(process.env.MATCH_SHRINK_FULLY_CLOSED_TICK
               ? { MATCH_SHRINK_FULLY_CLOSED_TICK: process.env.MATCH_SHRINK_FULLY_CLOSED_TICK }
               : {}),
@@ -241,6 +243,9 @@ async function main() {
   const bandwidthBuckets = new Map(); // bucketIdx(10s) -> {up, down, aliveAtStart}
   const rttSamplesMs = [];
   const startMarker = { t0: 0 };
+  let stopReconnecting = false;
+  let totalReconnects = 0;
+  let inputInterval = null;
 
   function bucketFor(t) {
     const idx = Math.floor((t - startMarker.t0) / 10000);
@@ -264,9 +269,6 @@ async function main() {
     // container over this egress path. Reconnects are counted and reported;
     // treat a high reconnect count as a sign RTT/bandwidth numbers include
     // reconnect overhead, not a clean steady-state connection.
-    let stopReconnecting = false;
-    let totalReconnects = 0;
-
     function wireClient(cstate, i, resolveWelcome, rejectWelcome) {
       const ws = cstate.ws;
       const timer = resolveWelcome
@@ -307,21 +309,20 @@ async function main() {
           bytesDown += buf.length;
           if (startMarker.t0) bucketFor(now).down += buf.length;
           msgsDown++;
-          if (buf[0] === BinaryTag.SNAPSHOT) {
-            const snap = decodeSnapshot(new Uint8Array(buf));
-            if (snap) {
-              cstate.lastState = snap.state;
-              cstate.tick = snap.tick;
-              cstate.snapshotCount++;
-              // RTT: find the send timestamp for the input tick this
-              // snapshot just acknowledged, if we still have it recorded.
-              const sendT = cstate.pendingSends.get(snap.ackedInputTick);
-              if (sendT !== undefined) {
-                rttSamplesMs.push(now - sendT);
-                // Clean up everything at or before this tick -- acked.
-                for (const k of cstate.pendingSends.keys()) {
-                  if (k <= snap.ackedInputTick) cstate.pendingSends.delete(k);
-                }
+          const snap = cstate.decoder.decode(new Uint8Array(buf));
+          if (snap) {
+            cstate.lastState = snap.state;
+            cstate.tick = snap.tick;
+            cstate.snapshotCount++;
+            cstate.snapshots.record(snap.tick, snap.state);
+            // RTT: find the send timestamp for the input tick this
+            // snapshot just acknowledged, if we still have it recorded.
+            const sendT = cstate.pendingSends.get(snap.ackedInputTick);
+            if (sendT !== undefined) {
+              rttSamplesMs.push(now - sendT);
+              // Clean up everything at or before this tick -- acked.
+              for (const k of cstate.pendingSends.keys()) {
+                if (k <= snap.ackedInputTick) cstate.pendingSends.delete(k);
               }
             }
           }
@@ -338,6 +339,7 @@ async function main() {
         }
         totalReconnects++;
         cstate.ws = new ProxyAwareWebSocket(WS_URL);
+        cstate.decoder = new SnapshotStreamDecoder();
         wireClient(cstate, i, null, null);
       });
     }
@@ -355,6 +357,8 @@ async function main() {
         tick: 0,
         snapshotCount: 0,
         pendingSends: new Map(),
+        decoder: new SnapshotStreamDecoder(),
+        snapshots: new SnapshotTracker(),
       };
       clients.push(cstate);
       const p = new Promise((resolve, reject) => wireClient(cstate, i, resolve, reject));
@@ -367,7 +371,7 @@ async function main() {
 
     let inputTick = 0;
     const ATTACK_BUTTON = 1;
-    const inputInterval = setInterval(() => {
+    inputInterval = setInterval(() => {
       inputTick++;
       const now = Date.now();
       for (const c of clients) {
@@ -392,7 +396,7 @@ async function main() {
     }, 33);
 
     const start = Date.now();
-    const maxWaitMs = 75_000;
+    const maxWaitMs = 900_000;
     while (!clients.every((c) => c.matchEnded)) {
       if (Date.now() - start > maxWaitMs) break;
       await new Promise((r) => setTimeout(r, 500));
@@ -406,13 +410,19 @@ async function main() {
     if (REMOTE) console.log(`reconnects during run: ${totalReconnects} (non-zero means RTT/bandwidth include reconnect overhead, not a clean steady-state connection)`);
 
     const withState = clients.filter((c) => c.lastState !== null);
-    const hashes = withState.map((c) => hashStateBuffer(c.lastState));
+    // Eliminated connections get half the snapshot rate, so clients end on
+    // different ticks; compare everyone at the newest tick they all saw.
+    const commonTick = latestCommonTick(withState.map((c) => c.snapshots));
+    if (commonTick === null) console.error('no snapshot tick was received by every client');
+    const hashes = commonTick === null
+      ? []
+      : withState.map((c) => hashStateBuffer(c.snapshots.get(commonTick)));
     const first = hashes[0];
-    let allMatch = true;
+    let allMatch = commonTick !== null && withState.length === NUM_CLIENTS;
     for (let i = 1; i < hashes.length; i++) {
       if (hashes[i] !== first) allMatch = false;
     }
-    console.log('all final state hashes match:', allMatch, `(${hashes.length} clients compared)`);
+    console.log('all final state hashes match:', allMatch, `(${hashes.length} clients compared at tick ${commonTick}, value=${first})`);
 
     for (const c of clients) c.ws.close();
     await new Promise((r) => setTimeout(r, 300));
@@ -481,6 +491,7 @@ async function main() {
     // connections indefinitely after the script has already reported
     // failure and "finished".
     stopReconnecting = true;
+    if (inputInterval) clearInterval(inputInterval);
     for (const c of clients) {
       try {
         c.ws.close();
