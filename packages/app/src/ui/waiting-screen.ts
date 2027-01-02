@@ -39,6 +39,7 @@ export class WaitingScreen {
   private static readonly FINAL_COUNTDOWN_SECONDS = 3;
   readonly root: HTMLDivElement;
   private readonly modeLine: HTMLDivElement;
+  private readonly noticeLine: HTMLDivElement;
   private readonly countdownLine: HTMLDivElement;
   private readonly countLine: HTMLDivElement;
   private readonly startBtn: HTMLButtonElement;
@@ -87,6 +88,7 @@ export class WaitingScreen {
     this.root.innerHTML = `
       <div class="waiting-wordmark">BASH FIGHTER</div>
       <div class="waiting-mode" id="waiting-mode"></div>
+      <div class="waiting-notice" id="waiting-notice"></div>
       <div class="waiting-goal" id="waiting-goal"></div>
       <div class="waiting-countdown" id="waiting-countdown">Waiting for players&hellip;</div>
       <div class="waiting-count" id="waiting-count"></div>
@@ -105,6 +107,7 @@ export class WaitingScreen {
     `;
     parent.appendChild(this.root);
     this.modeLine = this.root.querySelector('#waiting-mode') as HTMLDivElement;
+    this.noticeLine = this.root.querySelector('#waiting-notice') as HTMLDivElement;
     this.countdownLine = this.root.querySelector('#waiting-countdown') as HTMLDivElement;
     this.countLine = this.root.querySelector('#waiting-count') as HTMLDivElement;
     this.startBtn = this.root.querySelector('#waiting-start-btn') as HTMLButtonElement;
@@ -270,6 +273,10 @@ export class WaitingScreen {
       explain.textContent = NORMAL_WAITING_EXPLAIN;
       if (!this.connecting) this.startBtn.classList.remove('hidden');
     }
+  }
+
+  setNotice(notice: string | undefined): void {
+    this.noticeLine.textContent = notice ?? '';
   }
 
   setMode(modeName: string | undefined): void {

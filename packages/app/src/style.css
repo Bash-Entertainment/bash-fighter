@@ -1639,6 +1639,10 @@ html, body {
   position: fixed;
   top: 84px;
   right: 12px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  text-align: right;
+  overflow-wrap: anywhere;
   padding: 6px 12px;
   font-family: 'JetBrains Mono', 'Menlo', monospace;
   font-size: 13px;
@@ -2973,6 +2977,19 @@ body.end-screen-open #net-mode-line {
 }
 
 .waiting-goal:empty {
+  display: none;
+}
+
+.waiting-notice {
+  max-width: min(360px, calc(100% - 32px));
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #f0c869;
+  overflow-wrap: anywhere;
+}
+
+.waiting-notice:empty {
   display: none;
 }
 
