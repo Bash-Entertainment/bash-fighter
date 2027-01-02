@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiRequest, isOffOrigin, outboundLinksAllowed, portalName, shareOrigin } from '../src/portal.ts';
+import { apiRequest, bringGameIntoView, isOffOrigin, outboundLinksAllowed, portalName, shareOrigin } from '../src/portal.ts';
 
 test('the normal build is not a portal build: same-origin JSON, links allowed', () => {
   assert.equal(portalName(), undefined);
@@ -20,4 +20,15 @@ test('links sent to friends open bashfighter.com from a portal embed, and the sa
   assert.equal(shareOrigin(at('https://html-classic.itch.zone/html/1/index.html'), 'itch'), 'https://bashfighter.com');
   assert.equal(shareOrigin(at('https://bashfighter.com/'), 'itch'), 'https://bashfighter.com');
   assert.equal(shareOrigin(at('http://localhost:5199/'), undefined), 'http://localhost:5199');
+});
+
+test('only a framed itch.io game scrolls itself into view', () => {
+  let scrolls = 0;
+  const app = { scrollIntoView: () => { scrolls++; } };
+  bringGameIntoView(app, undefined, true);
+  bringGameIntoView(app, 'smaz', true);
+  bringGameIntoView(app, 'itch', false);
+  assert.equal(scrolls, 0);
+  bringGameIntoView(app, 'itch', true);
+  assert.equal(scrolls, 1);
 });

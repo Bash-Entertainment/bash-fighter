@@ -7,7 +7,7 @@ import { DEFAULT_CHARACTER_ID } from '@bash-fighter/content';
 import { MAX_NAME_LENGTH } from '@bash-fighter/net/src/protocol.ts';
 import { renderBindingRows, renderHeroControlChips } from './binding-keycaps.ts';
 import { CharacterSelect } from './character-select.ts';
-import { outboundLinksAllowed, shareOrigin } from '../portal.ts';
+import { bringGameIntoView, outboundLinksAllowed, portalName, shareOrigin } from '../portal.ts';
 
 /** localStorage key the chosen display name is persisted under, so a
  *  returning player never has to retype it. Deliberately separate from
@@ -70,7 +70,7 @@ export class StartScreen {
     this.root.className = 'screen';
     this.root.id = 'start-screen';
     this.root.innerHTML = `
-      <div class="hero">
+      <div class="hero${portalName() === 'itch' ? ' hero-top' : ''}">
         <div id="attract-frame">
           <div id="attract-root"></div>
         </div>
@@ -208,6 +208,9 @@ export class StartScreen {
   }
 
   hide(): void {
+    // Not between matches: someone writing a comment below the game would be
+    // pulled away when the next match starts by itself.
+    if (!this.root.classList.contains('hidden')) bringGameIntoView(this.root.parentElement);
     this.root.classList.add('hidden');
   }
 }
