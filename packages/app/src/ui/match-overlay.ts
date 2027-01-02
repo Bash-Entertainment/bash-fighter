@@ -112,20 +112,27 @@ export class MatchOverlay {
   private readonly titleEl: HTMLDivElement;
   private readonly messageEl: HTMLDivElement;
   private readonly actionsEl: HTMLDivElement;
+  private readonly liveEl: HTMLDivElement;
   private countdownTimer: ReturnType<typeof setInterval> | null = null;
   private countdownBtn: HTMLButtonElement | null = null;
   private countdownBtnLabel = '';
+  private readonly heldKeys = new Set<string>();
+  private suppressedHeldKeys = new Set<string>();
+  private readonly freshKeysSinceOpen = new Set<string>();
+  private blockAccidentalKeyClick = false;
+  private unblockClickTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
     this.root.id = 'match-overlay';
     this.root.className = 'match-overlay hidden';
     this.root.innerHTML = `
-      <div class="match-overlay-panel">
+      <div class="match-overlay-panel" role="alertdialog" aria-modal="true" aria-labelledby="match-overlay-title" aria-describedby="match-overlay-message">
         <div class="match-overlay-kicker"></div>
-        <div class="match-overlay-title"></div>
-        <div class="match-overlay-message"></div>
+        <div class="match-overlay-title" id="match-overlay-title"></div>
+        <div class="match-overlay-message" id="match-overlay-message"></div>
         <div class="match-overlay-actions"></div>
+        <div class="match-overlay-live visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
       </div>
     `;
     this.panel = this.root.querySelector('.match-overlay-panel') as HTMLDivElement;
@@ -133,37 +140,162 @@ export class MatchOverlay {
     this.titleEl = this.root.querySelector('.match-overlay-title') as HTMLDivElement;
     this.messageEl = this.root.querySelector('.match-overlay-message') as HTMLDivElement;
     this.actionsEl = this.root.querySelector('.match-overlay-actions') as HTMLDivElement;
+    this.liveEl = this.root.querySelector('.match-overlay-live') as HTMLDivElement;
+    this.installWindowKeyTracker();
     parent.appendChild(this.root);
   }
 
+  private installWindowKeyTracker(): void {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('keydown', (e: Event) => {
+      const ke = e as KeyboardEvent;
+      const id = ke.code || ke.key || '';
+      if (id) this.heldKeys.add(id);
+    });
+    window.addEventListener('keyup', (e: Event) => {
+      const ke = e as KeyboardEvent;
+      const id = ke.code || ke.key || '';
+      if (!id) return;
+      this.heldKeys.delete(id);
+      this.suppressedHeldKeys.delete(id);
+    });
+    window.addEventListener('blur', () => {
+      this.heldKeys.clear();
+      this.suppressedHeldKeys.clear();
+    });
+  }
+
+  private clearClickBlock(): void {
+    if (this.unblockClickTimer !== null) {
+      clearTimeout(this.unblockClickTimer);
+      this.unblockClickTimer = null;
+    }
+    this.blockAccidentalKeyClick = false;
+  }
+
+  private suppressClickUntilNextTick(): void {
+    this.blockAccidentalKeyClick = true;
+    if (this.unblockClickTimer !== null) clearTimeout(this.unblockClickTimer);
+    this.unblockClickTimer = setTimeout(() => {
+      this.unblockClickTimer = null;
+      this.blockAccidentalKeyClick = false;
+    }, 0);
+  }
+
+  private attachButtonKeyGuard(btn: HTMLButtonElement): void {
+    const keyId = (e: Event): string => {
+      const ke = e as KeyboardEvent;
+      return ke.code || ke.key || '';
+    };
+    btn.addEventListener('pointerdown', () => this.clearClickBlock());
+    btn.addEventListener('mousedown', () => this.clearClickBlock());
+    btn.addEventListener('keydown', (e: Event) => {
+      const ke = e as KeyboardEvent;
+      const id = keyId(e);
+      if (!id) return;
+      if (ke.repeat || this.suppressedHeldKeys.has(id)) {
+        // Key was already down before the overlay took focus (or is repeating
+        // while held): never let it activate the focused button.
+        e.preventDefault();
+        this.suppressedHeldKeys.add(id);
+        this.blockAccidentalKeyClick = true;
+        return;
+      }
+      this.clearClickBlock();
+      this.freshKeysSinceOpen.add(id);
+    });
+    btn.addEventListener('keyup', (e: Event) => {
+      const id = keyId(e);
+      if (!id) return;
+      if (this.suppressedHeldKeys.has(id) || !this.freshKeysSinceOpen.has(id)) {
+        // Releasing Space/Enter held from the match must not trigger a button click.
+        e.preventDefault();
+        this.suppressClickUntilNextTick();
+      } else {
+        this.freshKeysSinceOpen.delete(id);
+      }
+      this.suppressedHeldKeys.delete(id);
+    });
+  }
+
   show(content: MatchOverlayContent): void {
+    const wasVisible = this.isVisible;
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    const prevButtons = Array.from(this.actionsEl.querySelectorAll('button'));
+    const focusedIndex = active ? prevButtons.indexOf(active as HTMLButtonElement) : -1;
+    const focusWasInside =
+      active !== null && typeof this.panel.contains === 'function' && this.panel.contains(active as Node);
+
     this.cancelCountdown();
-    this.kickerEl.textContent = content.kicker ?? '';
+    const nextKicker = content.kicker ?? '';
+    if (this.kickerEl.textContent !== nextKicker) {
+      this.kickerEl.textContent = nextKicker;
+    }
     this.kickerEl.classList.toggle('hidden', !content.kicker);
-    this.titleEl.textContent = content.title;
-    this.messageEl.textContent = content.message;
+    const titleChanged = this.titleEl.textContent !== content.title;
+    if (titleChanged) this.titleEl.textContent = content.title;
+    const messageChanged = this.messageEl.textContent !== content.message;
+    if (messageChanged) this.messageEl.textContent = content.message;
     delete this.messageEl.dataset.winnerAnnounced;
     this.panel.dataset.tone = content.tone ?? 'default';
+
     this.actionsEl.innerHTML = '';
+    const buttons: HTMLButtonElement[] = [];
     for (const action of content.actions) {
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = action.kind === 'plain' ? 'btn btn-plain' : 'btn btn-primary';
       btn.textContent = action.label;
+      this.attachButtonKeyGuard(btn);
       btn.addEventListener('click', () => {
+        if (this.blockAccidentalKeyClick) return;
         this.cancelCountdown();
         action.onClick();
       });
       this.actionsEl.appendChild(btn);
+      buttons.push(btn);
       if (action.autoAfterSec && action.autoAfterSec > 0) {
         this.startCountdown(btn, action);
       }
     }
+
+    const isDanger = content.tone === 'danger';
+    const mainBtnIndex = content.actions.findIndex((a) => a.kind !== 'plain');
+    const mainBtn = (mainBtnIndex >= 0 ? buttons[mainBtnIndex] : buttons[0]) ?? null;
+
+    if (!wasVisible) {
+      this.freshKeysSinceOpen.clear();
+      this.blockAccidentalKeyClick = false;
+      this.suppressedHeldKeys = isDanger ? new Set(this.heldKeys) : new Set();
+    }
+
     this.root.classList.remove('hidden');
+
+    if (wasVisible && focusWasInside) {
+      // show() rebuilds buttons on every state update; put focus back on the button it was on.
+      (buttons[focusedIndex] ?? mainBtn)?.focus();
+    } else if (!wasVisible && isDanger) {
+      mainBtn?.focus();
+    }
+
+    // Focus moving into the alertdialog announces the initial title and message
+    // once; only drive the live region when an already-visible alert updates to
+    // a different message (never on repeated identical ticks or countdowns).
+    if (wasVisible && isDanger && (titleChanged || messageChanged)) {
+      const announcement = content.message ? `${content.title}. ${content.message}` : content.title;
+      if (this.liveEl.textContent !== announcement) {
+        this.liveEl.textContent = announcement;
+      }
+    }
   }
 
   hide(): void {
     this.cancelCountdown();
     this.root.classList.add('hidden');
+    this.liveEl.textContent = '';
+    this.freshKeysSinceOpen.clear();
+    this.suppressedHeldKeys.clear();
+    this.blockAccidentalKeyClick = false;
   }
 
   private startCountdown(btn: HTMLButtonElement, action: MatchOverlayAction): void {
