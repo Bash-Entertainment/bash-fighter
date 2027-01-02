@@ -43,3 +43,11 @@ export function shareOrigin(
 export function outboundLinksAllowed(): boolean {
   return portalName() !== 'crazygames';
 }
+
+/**
+ * itch.io shows the game below the page's own header, so the arena floor
+ * starts out of view. Browsers let a frame scroll itself into view.
+ */
+export function bringGameIntoView(app: Pick<Element, 'scrollIntoView'> | null, portal = portalName(), framed = window.top !== window): void {
+  if (portal === 'itch' && framed) app?.scrollIntoView({ block: 'start' });
+}

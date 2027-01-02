@@ -163,6 +163,27 @@ html, body {
   display: block;
 }
 
+/* itch.io puts the game in a frame as tall as the window, below the page's
+   own header, so the bottom of the title screen starts out of view. There
+   the copy starts at the top and the wordmark takes one line. */
+@media (min-width: 701px) and (min-height: 560px) {
+  .hero-top {
+    padding-top: 32px;
+  }
+
+  .hero-top .hero-copy {
+    margin-top: 0;
+  }
+
+  .hero-top .title-wordmark {
+    font-size: clamp(48px, 7vw, 88px);
+  }
+
+  .hero-top .title-wordmark span {
+    display: inline;
+  }
+}
+
 .title-hook {
   margin: 0 0 8px;
   text-shadow: 0 0 10px var(--bg);
