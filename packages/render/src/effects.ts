@@ -64,6 +64,12 @@ interface TrailSegment {
   lifeMs: number;
 }
 
+const MIN_SHAKE_STRENGTH = 0.4;
+const MAX_SHAKE_PX = 10;
+const SHAKE_DECAY_PER_MS = 0.05; // 10 px cap finishes in 200 ms (< 250 ms)
+const SHAKE_FREQ_X_RAD_PER_MS = 0.095;
+const SHAKE_FREQ_Y_RAD_PER_MS = 0.13;
+const SHAKE_EPSILON_PX = 1e-6;
 const SPARK_COLOR = PALETTE.danger;
 const POP_COLOR = PALETTE.hud;
 const TRAIL_COLOR = PALETTE.hud;
@@ -198,8 +204,7 @@ export class EffectsLayer {
   // damped (added in quadrature-ish, capped) rather than summed linearly,
   // so a busy 20-fighter brawl does not vibrate permanently.
   private shakeMagnitude = 0; // current px amplitude
-  private shakeDecayPerMs = 0.012; // amplitude lost per ms
-  private shakeSeed = 1;
+  private shakeTimeMs = 0; // elapsed ms for time-driven wobble
 
   constructor() {
     this.root.addChild(this.trailLayer);
@@ -506,11 +511,14 @@ export class EffectsLayer {
    * all-or-nothing cutoff, which reads more like natural falloff than a
    * hard pop in/out. */
   private addShake(strength: number, boost = 1, distanceAttenuation = 1): void {
-    if (shakeScale === 0) return;
+    if (shakeScale === 0 || strength < MIN_SHAKE_STRENGTH) return;
     const atten = Math.max(0, Math.min(1, distanceAttenuation));
     if (atten <= 0) return;
-    const add = (3 + strength * 10) * boost * shakeScale * atten;
-    this.shakeMagnitude = Math.min(22, Math.sqrt(this.shakeMagnitude * this.shakeMagnitude + add * add));
+    const add = (1.5 + strength * 5) * boost * shakeScale * atten;
+    if (this.shakeMagnitude <= 0) {
+      this.shakeTimeMs = 0;
+    }
+    this.shakeMagnitude = Math.min(MAX_SHAKE_PX, Math.hypot(this.shakeMagnitude, add));
   }
 
   /** Advance all timers/particles by `dtMs` of wall-clock render time.
@@ -578,19 +586,26 @@ export class EffectsLayer {
       return true;
     });
 
-    if (this.shakeMagnitude > 0.05) {
-      this.shakeMagnitude = Math.max(0, this.shakeMagnitude - this.shakeDecayPerMs * dtMs * 60);
-    } else {
-      this.shakeMagnitude = 0;
+    if (this.shakeMagnitude > 0) {
+      this.shakeTimeMs += dtMs;
+      this.shakeMagnitude = Math.max(0, this.shakeMagnitude - SHAKE_DECAY_PER_MS * dtMs);
+      if (this.shakeMagnitude <= SHAKE_EPSILON_PX) {
+        this.shakeMagnitude = 0;
+      }
     }
 
-    if (this.shakeMagnitude <= 0) return { x: 0, y: 0 };
-    // Cheap deterministic-ish jitter (visual only -- does not need to be
-    // reproducible/synced across clients).
-    this.shakeSeed = (this.shakeSeed * 1103515245 + 12345) & 0x7fffffff;
-    const r1 = (this.shakeSeed % 1000) / 1000 - 0.5;
-    this.shakeSeed = (this.shakeSeed * 1103515245 + 12345) & 0x7fffffff;
-    const r2 = (this.shakeSeed % 1000) / 1000 - 0.5;
-    return { x: r1 * 2 * this.shakeMagnitude, y: r2 * 2 * this.shakeMagnitude };
+    if (this.shakeMagnitude <= 0) {
+      this.shakeTimeMs = 0;
+      return { x: 0, y: 0 };
+    }
+    // Time-driven smooth Lissajous wobble clamped to shakeMagnitude radially so
+    // 60 Hz and 120 Hz displays trace the same curve and duration over wall time.
+    const dx = Math.cos(this.shakeTimeMs * SHAKE_FREQ_X_RAD_PER_MS);
+    const dy = Math.sin(this.shakeTimeMs * SHAKE_FREQ_Y_RAD_PER_MS);
+    const norm = Math.max(1, Math.hypot(dx, dy));
+    return {
+      x: (dx / norm) * this.shakeMagnitude,
+      y: (dy / norm) * this.shakeMagnitude,
+    };
   }
 }
