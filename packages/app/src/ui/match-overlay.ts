@@ -110,6 +110,23 @@ export function countdownLabel(base: string, secondsLeft: number): string {
   return `${base} (${secondsLeft})`;
 }
 
+const DANGER_SPACE_GRACE_MS = 2000;
+
+function keyId(e: Event): string {
+  const ke = e as KeyboardEvent;
+  return ke.code || ke.key || '';
+}
+
+function isSpaceKey(e: Event): boolean {
+  const ke = e as KeyboardEvent;
+  return ke.code === 'Space' || ke.key === ' ';
+}
+
+function isActivationKey(e: Event): boolean {
+  const ke = e as KeyboardEvent;
+  return isSpaceKey(e) || ke.code === 'Enter' || ke.code === 'NumpadEnter' || ke.key === 'Enter';
+}
+
 export class MatchOverlay {
   readonly root: HTMLDivElement;
   private readonly panel: HTMLDivElement;
@@ -117,9 +134,14 @@ export class MatchOverlay {
   private readonly titleEl: HTMLDivElement;
   private readonly messageEl: HTMLDivElement;
   private readonly actionsEl: HTMLDivElement;
+  private readonly liveEl: HTMLDivElement;
   private countdownTimer: ReturnType<typeof setInterval> | null = null;
   private countdownBtn: HTMLButtonElement | null = null;
   private countdownBtnLabel = '';
+  private readonly heldKeys = new Set<string>();
+  private suppressedKeys = new Set<string>();
+  private dangerSpaceGraceUntil = 0;
+  private blockKeyClick = false;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -128,9 +150,10 @@ export class MatchOverlay {
     this.root.innerHTML = `
       <div class="match-overlay-panel">
         <div class="match-overlay-kicker"></div>
-        <div class="match-overlay-title"></div>
-        <div class="match-overlay-message"></div>
+        <div class="match-overlay-title" id="match-overlay-title"></div>
+        <div class="match-overlay-message" id="match-overlay-message"></div>
         <div class="match-overlay-actions"></div>
+        <div class="match-overlay-live visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
       </div>
     `;
     this.panel = this.root.querySelector('.match-overlay-panel') as HTMLDivElement;
@@ -138,37 +161,172 @@ export class MatchOverlay {
     this.titleEl = this.root.querySelector('.match-overlay-title') as HTMLDivElement;
     this.messageEl = this.root.querySelector('.match-overlay-message') as HTMLDivElement;
     this.actionsEl = this.root.querySelector('.match-overlay-actions') as HTMLDivElement;
+    this.liveEl = this.root.querySelector('.match-overlay-live') as HTMLDivElement;
+    this.installWindowKeyTracker();
     parent.appendChild(this.root);
   }
 
+  private installWindowKeyTracker(): void {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('keydown', (e: Event) => {
+      const id = keyId(e);
+      if (id) this.heldKeys.add(id);
+    });
+    window.addEventListener('keyup', (e: Event) => {
+      const id = keyId(e);
+      if (!id) return;
+      this.heldKeys.delete(id);
+      this.suppressedKeys.delete(id);
+    });
+    window.addEventListener('blur', () => {
+      this.heldKeys.clear();
+      this.suppressedKeys.clear();
+    });
+  }
+
+  private suppressTrailingClick(): void {
+    this.blockKeyClick = true;
+    queueMicrotask(() => {
+      this.blockKeyClick = false;
+    });
+  }
+
+  private attachButtonKeyGuard(btn: HTMLButtonElement): void {
+    btn.addEventListener('pointerdown', () => {
+      this.blockKeyClick = false;
+    });
+    btn.addEventListener('mousedown', () => {
+      this.blockKeyClick = false;
+    });
+    btn.addEventListener('keydown', (e: Event) => {
+      if (!isActivationKey(e)) return;
+      const ke = e as KeyboardEvent;
+      const id = keyId(e);
+      // Block held repeats, pre-held activation keys, and any Space press
+      // inside the 2s post-disconnect grace window; Enter works immediately
+      // unless held when the danger overlay appeared.
+      if (ke.repeat || (isSpaceKey(e) && Date.now() < this.dangerSpaceGraceUntil) || this.suppressedKeys.has(id)) {
+        e.preventDefault();
+        if (id) this.suppressedKeys.add(id);
+        this.suppressTrailingClick();
+        return;
+      }
+      this.blockKeyClick = false;
+    });
+    btn.addEventListener('keyup', (e: Event) => {
+      if (!isActivationKey(e)) return;
+      const id = keyId(e);
+      if ((isSpaceKey(e) && Date.now() < this.dangerSpaceGraceUntil) || this.suppressedKeys.has(id)) {
+        e.preventDefault();
+        this.suppressTrailingClick();
+      }
+      this.suppressedKeys.delete(id);
+    });
+  }
+
+  private setAlertDialogRole(active: boolean): void {
+    if (active) {
+      this.panel.setAttribute('role', 'alertdialog');
+      this.panel.setAttribute('aria-modal', 'true');
+      this.panel.setAttribute('aria-labelledby', 'match-overlay-title');
+      this.panel.setAttribute('aria-describedby', 'match-overlay-message');
+    } else {
+      this.panel.removeAttribute('role');
+      this.panel.removeAttribute('aria-modal');
+      this.panel.removeAttribute('aria-labelledby');
+      this.panel.removeAttribute('aria-describedby');
+    }
+  }
+
   show(content: MatchOverlayContent): void {
+    const wasVisible = this.isVisible;
+    const wasDanger = wasVisible && this.panel.dataset.tone === 'danger';
+    const isDanger = content.tone === 'danger';
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    const prevButtons = Array.from(this.actionsEl.querySelectorAll('button'));
+    const focusedIndex = active ? prevButtons.indexOf(active as HTMLButtonElement) : -1;
+    const focusWasInside =
+      active !== null && typeof this.panel.contains === 'function' && this.panel.contains(active as Node);
+
     this.cancelCountdown();
-    this.kickerEl.textContent = content.kicker ?? '';
+    const nextKicker = content.kicker ?? '';
+    if (this.kickerEl.textContent !== nextKicker) {
+      this.kickerEl.textContent = nextKicker;
+    }
     this.kickerEl.classList.toggle('hidden', !content.kicker);
-    this.titleEl.textContent = content.title;
-    this.messageEl.textContent = content.message;
+    const titleChanged = this.titleEl.textContent !== content.title;
+    if (titleChanged) this.titleEl.textContent = content.title;
+    const messageChanged = this.messageEl.textContent !== content.message;
+    if (messageChanged) this.messageEl.textContent = content.message;
     delete this.messageEl.dataset.winnerAnnounced;
     this.panel.dataset.tone = content.tone ?? 'default';
+    this.setAlertDialogRole(isDanger);
+
     this.actionsEl.innerHTML = '';
+    const buttons: HTMLButtonElement[] = [];
     for (const action of content.actions) {
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = action.kind === 'plain' ? 'btn btn-plain' : 'btn btn-primary';
       btn.textContent = action.label;
+      if (isDanger) this.attachButtonKeyGuard(btn);
       btn.addEventListener('click', () => {
+        if (isDanger && this.blockKeyClick) {
+          this.blockKeyClick = false;
+          return;
+        }
         this.cancelCountdown();
         action.onClick();
       });
       this.actionsEl.appendChild(btn);
+      buttons.push(btn);
       if (action.autoAfterSec && action.autoAfterSec > 0) {
         this.startCountdown(btn, action);
       }
     }
+
+    const mainBtnIndex = content.actions.findIndex((a) => a.kind !== 'plain');
+    const mainBtn = (mainBtnIndex >= 0 ? buttons[mainBtnIndex] : buttons[0]) ?? null;
+
+    if (isDanger && !wasDanger) {
+      this.suppressedKeys = new Set(this.heldKeys);
+      this.dangerSpaceGraceUntil = Date.now() + DANGER_SPACE_GRACE_MS;
+      this.blockKeyClick = false;
+    } else if (!isDanger) {
+      this.suppressedKeys.clear();
+      this.dangerSpaceGraceUntil = 0;
+      this.blockKeyClick = false;
+    }
+
     this.root.classList.remove('hidden');
+
+    if (isDanger && !wasDanger) {
+      mainBtn?.focus();
+    } else if (wasVisible && focusWasInside) {
+      // show() rebuilds buttons on every state update; put focus back on the button it was on.
+      (buttons[focusedIndex] ?? mainBtn)?.focus();
+    }
+
+    // Focus moving into the alertdialog announces the initial title and message
+    // once; only drive the live region when an already-visible alert updates to
+    // a different message (never on repeated identical ticks or countdowns).
+    if (isDanger && wasDanger && (titleChanged || messageChanged)) {
+      const announcement = content.message ? `${content.title}. ${content.message}` : content.title;
+      if (this.liveEl.textContent !== announcement) {
+        this.liveEl.textContent = announcement;
+      }
+    }
   }
 
   hide(): void {
     this.cancelCountdown();
     this.root.classList.add('hidden');
+    this.setAlertDialogRole(false);
+    this.panel.dataset.tone = 'default';
+    this.liveEl.textContent = '';
+    this.suppressedKeys.clear();
+    this.dangerSpaceGraceUntil = 0;
+    this.blockKeyClick = false;
   }
 
   private startCountdown(btn: HTMLButtonElement, action: MatchOverlayAction): void {
