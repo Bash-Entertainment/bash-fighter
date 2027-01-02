@@ -8,6 +8,7 @@ import type { MoveReferencePanel } from '../ui/move-reference-panel.ts';
 import type { SettingsPanel } from '../ui/settings-panel.ts';
 import type { MatchOverlay } from '../ui/match-overlay.ts';
 import type { ReplayScreen } from '../ui/replay-screen.ts';
+import type { SpectateChip } from '../ui/spectate-chip.ts';
 import type { WaitingScreen } from '../ui/waiting-screen.ts';
 import type { StartScreen } from '../ui/start-screen.ts';
 import type { EndScreens } from './end-screens.ts';
@@ -21,6 +22,7 @@ export interface GamepadMenuDeps {
   replayScreen: ReplayScreen;
   waitingScreen: WaitingScreen;
   startScreen: StartScreen;
+  spectateChip: SpectateChip;
 }
 
 /** The menu layers, topmost first. No match layer: while a match owns the
@@ -35,6 +37,14 @@ export function gamepadMenuLayers(deps: GamepadMenuDeps): GamepadMenuLayer[] {
     {
       key: 'timed-brawl',
       root: deps.endScreens.timedBrawlEndScreen.root,
+      graceMs: END_SCREEN_GRACE_MS,
+    },
+    {
+      // Sits over the match after the player chose to keep watching, so it
+      // needs the end-screen grace too: they may still be pressing buttons
+      // from the fight when it appears.
+      key: 'spectate-chip',
+      root: deps.spectateChip.root,
       graceMs: END_SCREEN_GRACE_MS,
     },
     {
