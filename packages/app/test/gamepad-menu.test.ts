@@ -537,3 +537,91 @@ test('when Controls redraws its buttons the ring follows the focused key and the
     dom.restore();
   }
 });
+
+test('after typing a new key in Controls the first d-pad press keeps the ring on that row and A starts a new key choice', async () => {
+  const dom = installFakeDom();
+  try {
+    const { DEFAULT_P1_BINDING, DEFAULT_P2_BINDING } = await import('@bash-fighter/input');
+    const { SettingsPanel } = await import('../src/ui/settings-panel.ts');
+    const parent = new FakeElement('div');
+    const panel = new SettingsPanel(
+      parent as unknown as HTMLElement,
+      { p1: DEFAULT_P1_BINDING, p2: DEFAULT_P2_BINDING, reducedMotion: false, volume: 1 },
+      { onBindingChange: () => {}, onReducedMotionChange: () => {}, onVolumeChange: () => {} },
+    );
+    panel.show();
+    let state: GamepadMenuState = pad({});
+    const controller = new GamepadMenuController(
+      () => [{ key: 'settings', root: panel.root, onBack: () => panel.hide() }],
+      { now: () => 0, readPad: () => state },
+    );
+    controller.start();
+    const press = (over: Partial<GamepadMenuState>) => {
+      state = pad(over);
+      controller.poll();
+      state = pad({});
+      controller.poll();
+    };
+    controller.poll();
+    press({ right: true }); // Close gets the ring
+    press({ right: true }); // first key button ("Move left")
+    press({ right: true }); // "Move right"
+    const root = panel.root as unknown as FakeElement;
+    const keyButtons = () => root.querySelectorAll('button').filter((b) => b.classList.contains('settings-key-btn'));
+    assert.equal(keyButtons()[1]!.classList.contains(GAMEPAD_FOCUS_CLASS), true, 'ring on Move right');
+    press({ a: true }); // starts capture and redraws the buttons
+    assert.equal(panel.isOpen, true);
+    assert.equal(keyButtons()[1]!.classList.contains(GAMEPAD_FOCUS_CLASS), true, 'ring stays on Move right');
+
+    // Type the new key on the keyboard (the capture listener sits on window,
+    // as in a browser).
+    (globalThis.window as EventTarget).dispatchEvent(Object.assign(new Event('keydown'), { code: 'KeyH' }));
+    assert.equal(panel.current().p1.right, 'KeyH');
+    assert.equal(keyButtons()[1]!.classList.contains(GAMEPAD_FOCUS_CLASS), false, 'keyboard input clears the ring');
+
+    // The next d-pad press shows the ring on the same row, not Close.
+    press({ down: true });
+    assert.equal(keyButtons()[1]!.classList.contains(GAMEPAD_FOCUS_CLASS), true, 'first d-pad press returns to Move right');
+    assert.equal(panel.isOpen, true);
+    const closeBtn = root.querySelector('.move-reference-close')!;
+    assert.equal(closeBtn.classList.contains(GAMEPAD_FOCUS_CLASS), false, 'ring did not jump to Close');
+
+    // A on that row starts a new key choice instead of closing the panel.
+    press({ a: true });
+    assert.equal(panel.isOpen, true);
+    assert.equal(keyButtons()[1]!.classList.contains('capturing'), true, 'Move right is capturing a key again');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('on the title A still presses Play online when nothing has keyboard focus, including after using the mouse', () => {
+  const dom = installFakeDom();
+  try {
+    const titleRoot = new FakeElement('div');
+    const online = button(titleRoot, 'online-btn');
+    online.classList.add('btn', 'btn-primary');
+    const moves = button(titleRoot, 'moves-btn');
+    moves.classList.add('btn', 'btn-plain');
+    const clicks: string[] = [];
+    online.addEventListener('click', () => clicks.push('online'));
+    moves.addEventListener('click', () => clicks.push('moves'));
+    let state: GamepadMenuState = pad({});
+    const controller = new GamepadMenuController(
+      () => [{ key: 'title', root: titleRoot as unknown as HTMLElement }],
+      { now: () => 0, readPad: () => state },
+    );
+    controller.start();
+    controller.poll();
+
+    // Mouse clicks Move reference: no keyboard focus ring, so A starts from the default.
+    (globalThis.window as EventTarget).dispatchEvent(new Event('pointerdown'));
+    moves.focus();
+    assert.equal(moves.focusVisible, false);
+    state = pad({ a: true });
+    controller.poll();
+    assert.deepEqual(clicks, ['online']);
+  } finally {
+    dom.restore();
+  }
+});

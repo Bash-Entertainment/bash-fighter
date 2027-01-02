@@ -74,6 +74,12 @@ function activeElement(): HTMLElement | null {
   return (document.activeElement as HTMLElement | null) ?? null;
 }
 
+/** True when the control shows the browser's keyboard focus ring. A
+ *  button that only has focus from a mouse click does not match. */
+function showsFocusRing(el: HTMLElement): boolean {
+  return typeof el.matches === 'function' && el.matches(':focus-visible');
+}
+
 /** Pure edge detector: a fresh press this poll (down now, up last poll). */
 export function freshPress(action: ActionName, state: GamepadMenuState, prev: GamepadMenuState): boolean {
   return state[action] && !prev[action];
@@ -218,6 +224,8 @@ export class GamepadMenuController {
 
   private currentElement(items: readonly HTMLElement[]): HTMLElement | null {
     if (this.focused && items.includes(this.focused)) return this.focused;
+    const active = activeElement();
+    if (active && !isTextEntry(active) && items.includes(active) && showsFocusRing(active)) return active;
     return null;
   }
 
@@ -225,10 +233,11 @@ export class GamepadMenuController {
     const items = candidates(layer.root);
     if (items.length === 0) return;
     const current = this.currentElement(items);
-    if (!current) {
-      // First d-pad press only shows where the pad is: highlight the
-      // default action instead of jumping past it.
-      this.setFocused(defaultCandidate(layer, items));
+    if (!current || current !== this.focused) {
+      // First d-pad press after keyboard/mouse input only shows where the
+      // pad is: highlight the control that already has the keyboard focus
+      // ring or the default action, instead of jumping past it.
+      this.setFocused(current ?? defaultCandidate(layer, items));
       return;
     }
     const delta = dir === 'left' || dir === 'up' ? -1 : 1;
