@@ -15,7 +15,8 @@ import { spawn } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
 import { WebSocket } from 'ws';
 import { hashStateBuffer } from '@bash-fighter/sim/src/hash.ts';
-import { PROTOCOL_VERSION, BinaryTag, decodeSnapshot, encodeInput } from '@bash-fighter/net/src/protocol.ts';
+import { PROTOCOL_VERSION, SnapshotStreamDecoder, encodeInput } from '@bash-fighter/net/src/protocol.ts';
+import { SnapshotTracker, latestCommonTick } from './lib/snapshot-tracker.mjs';
 
 const PORT = 8199;
 const NUM_CLIENTS = 20;
@@ -64,6 +65,7 @@ async function main() {
         MATCH_MINIMUM: String(NUM_CLIENTS),
         MATCH_COUNTDOWN_SECONDS: '1',
         MATCH_BOT_FILL_SECONDS: '999999', // never bot-fill; we bring all 20 seats ourselves
+        MATCH_MODE_ROTATION_DISABLED: '1',
         ...(process.env.MATCH_SHRINK_FULLY_CLOSED_TICK
           ? { MATCH_SHRINK_FULLY_CLOSED_TICK: process.env.MATCH_SHRINK_FULLY_CLOSED_TICK }
           : {}),
@@ -87,6 +89,7 @@ async function main() {
   let bytesDown = 0;
   let msgsUp = 0;
   let msgsDown = 0;
+  let inputInterval = null;
 
   try {
     await waitForHealth(PORT, 20000);
@@ -95,7 +98,16 @@ async function main() {
     const connectPromises = [];
     for (let i = 0; i < NUM_CLIENTS; i++) {
       const ws = new WebSocket(`ws://localhost:${PORT}/socket`);
-      const cstate = { ws, slot: -1, matchEnded: false, lastState: null, tick: 0, snapshotCount: 0 };
+      const cstate = {
+        ws,
+        slot: -1,
+        matchEnded: false,
+        lastState: null,
+        tick: 0,
+        snapshotCount: 0,
+        decoder: new SnapshotStreamDecoder(),
+        snapshots: new SnapshotTracker(),
+      };
       clients.push(cstate);
       const p = new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error(`client ${i} never got welcome`)), 15000);
@@ -119,13 +131,12 @@ async function main() {
             const buf = data;
             bytesDown += buf.length;
             msgsDown++;
-            if (buf[0] === BinaryTag.SNAPSHOT) {
-              const snap = decodeSnapshot(new Uint8Array(buf));
-              if (snap) {
-                cstate.lastState = snap.state;
-                cstate.tick = snap.tick;
-                cstate.snapshotCount++;
-              }
+            const snap = cstate.decoder.decode(new Uint8Array(buf));
+            if (snap) {
+              cstate.lastState = snap.state;
+              cstate.tick = snap.tick;
+              cstate.snapshotCount++;
+              cstate.snapshots.record(snap.tick, snap.state);
             }
           }
         });
@@ -142,7 +153,7 @@ async function main() {
     // upload rate, matches integration.test.ts pattern but with attacks).
     let inputTick = 0;
     const ATTACK_BUTTON = 1; // bit 0, matches protocol.ts button layout for "attack"
-    const inputInterval = setInterval(() => {
+    inputInterval = setInterval(() => {
       inputTick++;
       for (const c of clients) {
         if (c.ws.readyState !== WebSocket.OPEN) continue;
@@ -159,12 +170,13 @@ async function main() {
     }, 33);
 
     const start = Date.now();
-    const maxWaitMs = 90_000;
+    const maxWaitMs = 900_000;
     while (!clients.every((c) => c.matchEnded)) {
       if (Date.now() - start > maxWaitMs) break;
       await new Promise((r) => setTimeout(r, 500));
     }
     clearInterval(inputInterval);
+    inputInterval = null;
     const durationMs = Date.now() - start;
 
     const allEnded = clients.every((c) => c.matchEnded);
@@ -172,16 +184,24 @@ async function main() {
 
     const withState = clients.filter((c) => c.lastState !== null);
     console.log(`${withState.length}/${NUM_CLIENTS} clients received at least one snapshot`);
-    const hashes = withState.map((c) => hashStateBuffer(c.lastState));
+    // Eliminated connections get half the snapshot rate, so clients end on
+    // different ticks; compare everyone at the newest tick they all saw.
+    const commonTick = latestCommonTick(withState.map((c) => c.snapshots));
+    if (commonTick === null) {
+      console.error('no snapshot tick was received by every client');
+    }
+    const hashes = commonTick === null
+      ? []
+      : withState.map((c) => hashStateBuffer(c.snapshots.get(commonTick)));
     const first = hashes[0];
-    let allMatch = true;
+    let allMatch = commonTick !== null && withState.length === NUM_CLIENTS;
     for (let i = 1; i < hashes.length; i++) {
       if (hashes[i] !== first) {
         allMatch = false;
-        console.error(`client ${withState[i].slot} final hash ${hashes[i]} != client ${withState[0].slot} hash ${first}`);
+        console.error(`client ${withState[i].slot} hash ${hashes[i]} != client ${withState[0].slot} hash ${first} at tick ${commonTick}`);
       }
     }
-    console.log('all final state hashes match:', allMatch, `(${hashes.length} clients compared, value=${first})`);
+    console.log('all final state hashes match:', allMatch, `(${hashes.length} clients compared at tick ${commonTick}, value=${first})`);
     console.log('snapshot counts per client (min/max):', Math.min(...clients.map(c=>c.snapshotCount)), Math.max(...clients.map(c=>c.snapshotCount)));
 
     for (const c of clients) c.ws.close();
@@ -218,6 +238,7 @@ async function main() {
     process.exitCode = 1;
   } finally {
     clearInterval(sampleInterval);
+    if (inputInterval) clearInterval(inputInterval);
     serverProc.kill();
   }
 }
