@@ -54,7 +54,8 @@ function slotLabel(slot: number): string {
  * overlay said "or keep watching this one play out" directly above a
  * single "Play again" button, the Keep spectating action having correctly
  * been removed. */
-export const SPECTATE_OFFER = ', or keep watching this one play out';
+const KEEP_WATCHING_PHRASE = 'keep watching this one play out';
+export const SPECTATE_OFFER = `, or ${KEEP_WATCHING_PHRASE}`;
 
 /** The sentence promising the overlay will start the next match by itself.
  * Like SPECTATE_OFFER it must be built from this constant so it can be
@@ -82,8 +83,12 @@ export function messageWithoutAutoContinue(message: string): string {
  * its own both no longer apply. Pure, so it is covered by
  * match-overlay.test.ts. */
 export function messageAfterMatchEnd(message: string): string {
-  let rest = message;
-  if (rest.includes(SPECTATE_OFFER)) rest = rest.replace(SPECTATE_OFFER, '');
+  const stoppedSpectateOffer = `You can ${KEEP_WATCHING_PHRASE}`;
+  const rest = message
+    .replace(SPECTATE_OFFER, '')
+    .replace(`${stoppedSpectateOffer}.`, '')
+    .replace(stoppedSpectateOffer, '')
+    .trim();
   return messageWithoutAutoContinue(rest);
 }
 

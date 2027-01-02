@@ -146,11 +146,47 @@ const ELIMINATION_MESSAGE = `${AUTO_CONTINUE_OFFER}${SPECTATE_OFFER}.`;
 test('messageWithoutAutoContinue drops the promise once the countdown is stopped', () => {
   assert.doesNotMatch(messageWithoutAutoContinue(ELIMINATION_MESSAGE), /starts on its own/);
   assert.equal(messageAfterMatchEnd(ELIMINATION_MESSAGE), '');
+  assert.equal(messageAfterMatchEnd(messageWithoutAutoContinue(ELIMINATION_MESSAGE)), '');
   assert.equal(
     messageWithoutAutoContinue(`${AUTO_CONTINUE_OFFER}, or jump straight in.`),
     'You can jump straight in.',
   );
   assert.equal(messageWithoutAutoContinue('Out at 3rd.'), 'Out at 3rd.');
+});
+
+test('MatchOverlay drops the spectate offer when the match ends after countdown was already stopped (#516)', (t) => {
+  const dom = installFakeDom();
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  t.after(() => dom.restore());
+  const parent = new FakeElement('div');
+  const overlay = new MatchOverlay(parent as unknown as HTMLElement);
+  overlay.show({
+    title: 'You finished 2 of 20',
+    message: ELIMINATION_MESSAGE,
+    actions: [
+      { label: 'Play again', autoAfterSec: 4, onClick: () => {} },
+      { label: 'Keep spectating', kind: 'plain', onClick: () => {} },
+      { label: 'Say what felt wrong', kind: 'plain', onClick: () => {} },
+    ],
+  });
+
+  // Stopping the countdown rewrites "... , or keep watching ..." to "You can keep watching this one play out."
+  const feedback = Array.from(overlay.root.querySelectorAll('button')).find((b) => b.textContent === 'Say what felt wrong')!;
+  feedback.dispatchEvent(new Event('click'));
+  assert.equal(
+    overlay.root.querySelector('.match-overlay-message')!.textContent,
+    'You can keep watching this one play out.',
+  );
+
+  // When the match later ends, the overlay must drop both the Keep spectating offer and button.
+  overlay.announceWinner(7, 2);
+  const message = overlay.root.querySelector('.match-overlay-message')!.textContent;
+  assert.doesNotMatch(message, /keep watching/i);
+  assert.equal(message, 'The match ended. #8 won.');
+  assert.equal(
+    Array.from(overlay.root.querySelectorAll('button')).some((b) => b.textContent === 'Keep spectating'),
+    false,
+  );
 });
 
 test('MatchOverlay.restores the Play again label and drops the promise when another action cancels the countdown (#485)', (t) => {

@@ -50,18 +50,28 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   } catch {
     // fall through to the textarea fallback below
   }
+  // Restore focus after the temporary textarea steals it, whether copying succeeds or fails.
+  const previousFocus = document.activeElement as HTMLElement | null;
+  let textarea: HTMLTextAreaElement | null = null;
   try {
-    const textarea = document.createElement('textarea');
+    textarea = document.createElement('textarea');
     textarea.value = text;
     textarea.style.position = 'fixed';
     textarea.style.opacity = '0';
     document.body.appendChild(textarea);
     textarea.focus();
     textarea.select();
-    const ok = document.execCommand('copy');
-    document.body.removeChild(textarea);
-    return ok;
+    return document.execCommand('copy');
   } catch {
     return false;
+  } finally {
+    try {
+      if (textarea) document.body.removeChild(textarea);
+    } catch {
+      // ignore cleanup errors if the body or element is already gone
+    }
+    if (previousFocus && previousFocus !== textarea && typeof previousFocus.focus === 'function') {
+      previousFocus.focus();
+    }
   }
 }
