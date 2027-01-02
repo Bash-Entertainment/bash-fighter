@@ -51,6 +51,8 @@ export class FakeElement extends EventTarget {
   disabled = false;
   style: Record<string, string> = {};
   isConnected = true;
+  /** Simulates the browser's :focus-visible heuristic for keyboard focus. */
+  focusVisible = false;
 
   constructor(tagName: string) {
     super();
@@ -99,13 +101,18 @@ export class FakeElement extends EventTarget {
   }
 
   focus(): void {
-    const doc = (globalThis as { document?: { activeElement?: unknown } }).document;
-    if (doc) doc.activeElement = this;
+    const doc = (globalThis as { document?: { activeElement?: unknown; inputState?: { lastInputWasKeyboard?: boolean } } }).document;
+    if (!doc) return;
+    doc.activeElement = this;
+    // Mirror the browser heuristic: focus() shows :focus-visible only when
+    // the keyboard was the last thing used.
+    this.focusVisible = doc.inputState?.lastInputWasKeyboard === true;
   }
 
   blur(): void {
     const doc = (globalThis as { document?: { activeElement?: unknown; body?: unknown } }).document;
     if (doc && doc.activeElement === this) doc.activeElement = doc.body ?? null;
+    this.focusVisible = false;
   }
 
   contains(target: unknown): boolean {
@@ -127,6 +134,15 @@ export class FakeElement extends EventTarget {
       if (cur.classList.contains(cls)) return cur;
     }
     return null;
+  }
+
+  matches(selector: string): boolean {
+    if (selector === ':focus-visible') {
+      const doc = (globalThis as { document?: { activeElement?: unknown } }).document;
+      return this.focusVisible && doc?.activeElement === this;
+    }
+    if (selector.startsWith('.')) return this.classList.contains(selector.slice(1));
+    return this.tagName === selector.toUpperCase();
   }
 
   querySelectorAll(selector: string): FakeElement[] {
@@ -225,13 +241,19 @@ export function installFakeDom(): { restore: () => void } {
   const g = globalThis as Record<string, unknown>;
   const prev = { document: g.document, window: g.window };
   const body = new FakeElement('body');
+  const inputState = { lastInputWasKeyboard: false };
+  const win = new EventTarget();
+  win.addEventListener('keydown', () => { inputState.lastInputWasKeyboard = true; }, true);
+  win.addEventListener('pointerdown', () => { inputState.lastInputWasKeyboard = false; }, true);
+  win.addEventListener('mousedown', () => { inputState.lastInputWasKeyboard = false; }, true);
   g.document = {
     body,
     activeElement: body,
+    inputState,
     createElement: (tag: string) => new FakeElement(tag),
     createElementNS: (_ns: string, tag: string) => new FakeElement(tag),
   };
-  g.window = new EventTarget();
+  g.window = win;
   return {
     restore(): void {
       g.document = prev.document;
