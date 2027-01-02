@@ -228,7 +228,7 @@ test('MatchOverlay countdown left alone still fires the play-again action on its
   assert.deepEqual(seen, [true]);
 });
 
-test('MatchOverlay exposes an alertdialog connected to its title and message without putting buttons in a live region (#512)', () => {
+test('MatchOverlay sets alertdialog only for danger tone and clears it for results (#512)', () => {
   const dom = installFakeDom();
   try {
     const parent = new FakeElement('div');
@@ -239,19 +239,49 @@ test('MatchOverlay exposes an alertdialog connected to its title and message wit
     const actions = overlay.root.querySelector('.match-overlay-actions')!;
     const live = overlay.root.querySelector('.match-overlay-live')!;
 
+    assert.equal(panel.getAttribute('role'), null);
+    assert.equal(panel.getAttribute('aria-modal'), null);
+    assert.equal(live.getAttribute('aria-live'), 'polite');
+    assert.equal(live.contains(actions), false);
+    assert.equal(actions.getAttribute('aria-live'), null);
+
+    // Elimination/results overlay has no alertdialog role or aria-modal.
+    overlay.show({
+      title: 'You finished 2 of 20',
+      message: ELIMINATION_MESSAGE,
+      actions: [{ label: 'Play again', onClick: () => {} }],
+    });
+    assert.equal(panel.getAttribute('role'), null);
+    assert.equal(panel.getAttribute('aria-modal'), null);
+    assert.equal(panel.getAttribute('aria-labelledby'), null);
+    assert.equal(panel.getAttribute('aria-describedby'), null);
+
+    // Danger overlay enables alertdialog connected to title and message.
+    overlay.show({
+      title: 'Connection dropped, reconnecting…',
+      message: 'Trying to get you back into your match.',
+      tone: 'danger',
+      actions: [{ label: 'Give up and start a new match', kind: 'plain', onClick: () => {} }],
+    });
     assert.equal(panel.getAttribute('role'), 'alertdialog');
     assert.equal(panel.getAttribute('aria-modal'), 'true');
     assert.equal(panel.getAttribute('aria-labelledby'), title.id);
     assert.equal(panel.getAttribute('aria-describedby'), message.id);
-    assert.equal(live.getAttribute('aria-live'), 'polite');
-    assert.equal(live.contains(actions), false);
-    assert.equal(actions.getAttribute('aria-live'), null);
+
+    // Switching back to results removes the alertdialog attributes.
+    overlay.show({
+      title: 'You finished 2 of 20',
+      message: ELIMINATION_MESSAGE,
+      actions: [{ label: 'Play again', onClick: () => {} }],
+    });
+    assert.equal(panel.getAttribute('role'), null);
+    assert.equal(panel.getAttribute('aria-modal'), null);
   } finally {
     dom.restore();
   }
 });
 
-test('MatchOverlay moves focus to the main danger button once, restores focus if rebuilt while inside, and announces only message changes (#512)', () => {
+test('MatchOverlay moves focus to danger button even when results panel was already visible, restores rebuilt focus, and announces changes (#512)', () => {
   const dom = installFakeDom();
   try {
     const doc = globalThis.document as unknown as { body: FakeElement; activeElement: unknown };
@@ -271,6 +301,14 @@ test('MatchOverlay moves focus to the main danger button once, restores focus if
       },
     });
 
+    // Connection drops while results panel is already visible: danger still claims focus!
+    overlay.show({
+      title: 'You finished 2 of 20',
+      message: ELIMINATION_MESSAGE,
+      actions: [{ label: 'Play again', onClick: () => {} }],
+    });
+    assert.equal(doc.activeElement, doc.body);
+
     const reconnect = {
       title: 'Connection dropped, reconnecting…',
       message: 'Trying to get you back into your match. This usually takes a few seconds.',
@@ -278,7 +316,7 @@ test('MatchOverlay moves focus to the main danger button once, restores focus if
       actions: [{ label: 'Give up and start a new match', kind: 'plain' as const, onClick: () => {} }],
     };
 
-    // First appearance focuses the main button without repeating in liveEl.
+    // Entering danger from results focuses the main button without repeating in liveEl.
     overlay.show(reconnect);
     const firstBtn = overlay.root.querySelectorAll('button')[0]!;
     assert.equal(doc.activeElement, firstBtn);
@@ -318,9 +356,9 @@ test('MatchOverlay moves focus to the main danger button once, restores focus if
   }
 });
 
-test('MatchOverlay ignores held jump/attack keys on connection drop while still allowing a fresh Enter press (#512)', (t) => {
+test('MatchOverlay ignores held keys and any fresh Space tap for 2s on danger while Enter works immediately (#512)', (t) => {
   const dom = installFakeDom();
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['Date'] });
   t.after(() => dom.restore());
   const doc = globalThis.document as unknown as { body: FakeElement; activeElement: unknown };
   const win = globalThis.window as EventTarget;
@@ -341,18 +379,30 @@ test('MatchOverlay ignores held jump/attack keys on connection drop while still 
   const btn = overlay.root.querySelectorAll('button')[0]!;
   assert.equal(doc.activeElement, btn);
 
-  // Key repeat and keyup of the already-held Space must not activate the button.
-  btn.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { code: 'Space', key: ' ', repeat: true }));
+  // Release held Space immediately: ignored.
+  btn.dispatchEvent(Object.assign(new Event('keyup', { bubbles: true }), { code: 'Space', key: ' ' }));
+  btn.dispatchEvent(new Event('click', { bubbles: true }));
+  assert.equal(gaveUp, 0);
+
+  // Tap Space freshly within 2 seconds (e.g. player tapping Jump right after disconnect): ignored!
+  t.mock.timers.tick(500);
+  btn.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { code: 'Space', key: ' ', repeat: false }));
   btn.dispatchEvent(new Event('click', { bubbles: true }));
   btn.dispatchEvent(Object.assign(new Event('keyup', { bubbles: true }), { code: 'Space', key: ' ' }));
   btn.dispatchEvent(new Event('click', { bubbles: true }));
   assert.equal(gaveUp, 0);
 
-  // A fresh Enter press activates the focused main button without tabbing first.
-  t.mock.timers.tick(1);
+  // A fresh Enter press inside the 2s Space grace works immediately!
   btn.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { code: 'Enter', key: 'Enter', repeat: false }));
   btn.dispatchEvent(new Event('click', { bubbles: true }));
   assert.equal(gaveUp, 1);
+
+  // After the 2s grace passes, Space works normally too.
+  t.mock.timers.tick(1600);
+  btn.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { code: 'Space', key: ' ', repeat: false }));
+  btn.dispatchEvent(Object.assign(new Event('keyup', { bubbles: true }), { code: 'Space', key: ' ' }));
+  btn.dispatchEvent(new Event('click', { bubbles: true }));
+  assert.equal(gaveUp, 2);
 });
 
 test('MatchOverlay leaves focus alone on elimination results and never announces countdown ticks (#512)', (t) => {
@@ -375,4 +425,10 @@ test('MatchOverlay leaves focus alone on elimination results and never announces
   t.mock.timers.tick(2000);
   assert.equal(overlay.root.querySelectorAll('button')[0]!.textContent, 'Play again (2)');
   assert.equal(live.textContent, '', 'countdown ticks are not written into the live region');
+
+  // Results buttons have no key guard attached: tapping Space right after open is not blocked.
+  const spaceKeydown = Object.assign(new Event('keydown', { cancelable: true }), { code: 'Space', key: ' ' });
+  const resultsBtn = overlay.root.querySelectorAll('button')[0]!;
+  resultsBtn.dispatchEvent(spaceKeydown);
+  assert.equal(spaceKeydown.defaultPrevented, false);
 });

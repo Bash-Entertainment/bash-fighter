@@ -105,6 +105,23 @@ export function countdownLabel(base: string, secondsLeft: number): string {
   return `${base} (${secondsLeft})`;
 }
 
+const DANGER_SPACE_GRACE_MS = 2000;
+
+function keyId(e: Event): string {
+  const ke = e as KeyboardEvent;
+  return ke.code || ke.key || '';
+}
+
+function isSpaceKey(e: Event): boolean {
+  const ke = e as KeyboardEvent;
+  return ke.code === 'Space' || ke.key === ' ';
+}
+
+function isActivationKey(e: Event): boolean {
+  const ke = e as KeyboardEvent;
+  return isSpaceKey(e) || ke.code === 'Enter' || ke.code === 'NumpadEnter' || ke.key === 'Enter';
+}
+
 export class MatchOverlay {
   readonly root: HTMLDivElement;
   private readonly panel: HTMLDivElement;
@@ -117,17 +134,16 @@ export class MatchOverlay {
   private countdownBtn: HTMLButtonElement | null = null;
   private countdownBtnLabel = '';
   private readonly heldKeys = new Set<string>();
-  private suppressedHeldKeys = new Set<string>();
-  private readonly freshKeysSinceOpen = new Set<string>();
-  private blockAccidentalKeyClick = false;
-  private unblockClickTimer: ReturnType<typeof setTimeout> | null = null;
+  private suppressedKeys = new Set<string>();
+  private dangerSpaceGraceUntil = 0;
+  private blockKeyClick = false;
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
     this.root.id = 'match-overlay';
     this.root.className = 'match-overlay hidden';
     this.root.innerHTML = `
-      <div class="match-overlay-panel" role="alertdialog" aria-modal="true" aria-labelledby="match-overlay-title" aria-describedby="match-overlay-message">
+      <div class="match-overlay-panel">
         <div class="match-overlay-kicker"></div>
         <div class="match-overlay-title" id="match-overlay-title"></div>
         <div class="match-overlay-message" id="match-overlay-message"></div>
@@ -148,78 +164,79 @@ export class MatchOverlay {
   private installWindowKeyTracker(): void {
     if (typeof window === 'undefined') return;
     window.addEventListener('keydown', (e: Event) => {
-      const ke = e as KeyboardEvent;
-      const id = ke.code || ke.key || '';
+      const id = keyId(e);
       if (id) this.heldKeys.add(id);
     });
     window.addEventListener('keyup', (e: Event) => {
-      const ke = e as KeyboardEvent;
-      const id = ke.code || ke.key || '';
+      const id = keyId(e);
       if (!id) return;
       this.heldKeys.delete(id);
-      this.suppressedHeldKeys.delete(id);
+      this.suppressedKeys.delete(id);
     });
     window.addEventListener('blur', () => {
       this.heldKeys.clear();
-      this.suppressedHeldKeys.clear();
+      this.suppressedKeys.clear();
     });
   }
 
-  private clearClickBlock(): void {
-    if (this.unblockClickTimer !== null) {
-      clearTimeout(this.unblockClickTimer);
-      this.unblockClickTimer = null;
-    }
-    this.blockAccidentalKeyClick = false;
-  }
-
-  private suppressClickUntilNextTick(): void {
-    this.blockAccidentalKeyClick = true;
-    if (this.unblockClickTimer !== null) clearTimeout(this.unblockClickTimer);
-    this.unblockClickTimer = setTimeout(() => {
-      this.unblockClickTimer = null;
-      this.blockAccidentalKeyClick = false;
-    }, 0);
+  private suppressTrailingClick(): void {
+    this.blockKeyClick = true;
+    queueMicrotask(() => {
+      this.blockKeyClick = false;
+    });
   }
 
   private attachButtonKeyGuard(btn: HTMLButtonElement): void {
-    const keyId = (e: Event): string => {
-      const ke = e as KeyboardEvent;
-      return ke.code || ke.key || '';
-    };
-    btn.addEventListener('pointerdown', () => this.clearClickBlock());
-    btn.addEventListener('mousedown', () => this.clearClickBlock());
+    btn.addEventListener('pointerdown', () => {
+      this.blockKeyClick = false;
+    });
+    btn.addEventListener('mousedown', () => {
+      this.blockKeyClick = false;
+    });
     btn.addEventListener('keydown', (e: Event) => {
+      if (!isActivationKey(e)) return;
       const ke = e as KeyboardEvent;
       const id = keyId(e);
-      if (!id) return;
-      if (ke.repeat || this.suppressedHeldKeys.has(id)) {
-        // Key was already down before the overlay took focus (or is repeating
-        // while held): never let it activate the focused button.
+      // Block held repeats, pre-held activation keys, and any Space press
+      // inside the 2s post-disconnect grace window; Enter works immediately
+      // unless held when the danger overlay appeared.
+      if (ke.repeat || (isSpaceKey(e) && Date.now() < this.dangerSpaceGraceUntil) || this.suppressedKeys.has(id)) {
         e.preventDefault();
-        this.suppressedHeldKeys.add(id);
-        this.blockAccidentalKeyClick = true;
+        if (id) this.suppressedKeys.add(id);
+        this.suppressTrailingClick();
         return;
       }
-      this.clearClickBlock();
-      this.freshKeysSinceOpen.add(id);
+      this.blockKeyClick = false;
     });
     btn.addEventListener('keyup', (e: Event) => {
+      if (!isActivationKey(e)) return;
       const id = keyId(e);
-      if (!id) return;
-      if (this.suppressedHeldKeys.has(id) || !this.freshKeysSinceOpen.has(id)) {
-        // Releasing Space/Enter held from the match must not trigger a button click.
+      if ((isSpaceKey(e) && Date.now() < this.dangerSpaceGraceUntil) || this.suppressedKeys.has(id)) {
         e.preventDefault();
-        this.suppressClickUntilNextTick();
-      } else {
-        this.freshKeysSinceOpen.delete(id);
+        this.suppressTrailingClick();
       }
-      this.suppressedHeldKeys.delete(id);
+      this.suppressedKeys.delete(id);
     });
+  }
+
+  private setAlertDialogRole(active: boolean): void {
+    if (active) {
+      this.panel.setAttribute('role', 'alertdialog');
+      this.panel.setAttribute('aria-modal', 'true');
+      this.panel.setAttribute('aria-labelledby', 'match-overlay-title');
+      this.panel.setAttribute('aria-describedby', 'match-overlay-message');
+    } else {
+      this.panel.removeAttribute('role');
+      this.panel.removeAttribute('aria-modal');
+      this.panel.removeAttribute('aria-labelledby');
+      this.panel.removeAttribute('aria-describedby');
+    }
   }
 
   show(content: MatchOverlayContent): void {
     const wasVisible = this.isVisible;
+    const wasDanger = wasVisible && this.panel.dataset.tone === 'danger';
+    const isDanger = content.tone === 'danger';
     const active = typeof document !== 'undefined' ? document.activeElement : null;
     const prevButtons = Array.from(this.actionsEl.querySelectorAll('button'));
     const focusedIndex = active ? prevButtons.indexOf(active as HTMLButtonElement) : -1;
@@ -238,6 +255,7 @@ export class MatchOverlay {
     if (messageChanged) this.messageEl.textContent = content.message;
     delete this.messageEl.dataset.winnerAnnounced;
     this.panel.dataset.tone = content.tone ?? 'default';
+    this.setAlertDialogRole(isDanger);
 
     this.actionsEl.innerHTML = '';
     const buttons: HTMLButtonElement[] = [];
@@ -246,9 +264,12 @@ export class MatchOverlay {
       btn.type = 'button';
       btn.className = action.kind === 'plain' ? 'btn btn-plain' : 'btn btn-primary';
       btn.textContent = action.label;
-      this.attachButtonKeyGuard(btn);
+      if (isDanger) this.attachButtonKeyGuard(btn);
       btn.addEventListener('click', () => {
-        if (this.blockAccidentalKeyClick) return;
+        if (isDanger && this.blockKeyClick) {
+          this.blockKeyClick = false;
+          return;
+        }
         this.cancelCountdown();
         action.onClick();
       });
@@ -259,29 +280,32 @@ export class MatchOverlay {
       }
     }
 
-    const isDanger = content.tone === 'danger';
     const mainBtnIndex = content.actions.findIndex((a) => a.kind !== 'plain');
     const mainBtn = (mainBtnIndex >= 0 ? buttons[mainBtnIndex] : buttons[0]) ?? null;
 
-    if (!wasVisible) {
-      this.freshKeysSinceOpen.clear();
-      this.blockAccidentalKeyClick = false;
-      this.suppressedHeldKeys = isDanger ? new Set(this.heldKeys) : new Set();
+    if (isDanger && !wasDanger) {
+      this.suppressedKeys = new Set(this.heldKeys);
+      this.dangerSpaceGraceUntil = Date.now() + DANGER_SPACE_GRACE_MS;
+      this.blockKeyClick = false;
+    } else if (!isDanger) {
+      this.suppressedKeys.clear();
+      this.dangerSpaceGraceUntil = 0;
+      this.blockKeyClick = false;
     }
 
     this.root.classList.remove('hidden');
 
-    if (wasVisible && focusWasInside) {
+    if (isDanger && !wasDanger) {
+      mainBtn?.focus();
+    } else if (wasVisible && focusWasInside) {
       // show() rebuilds buttons on every state update; put focus back on the button it was on.
       (buttons[focusedIndex] ?? mainBtn)?.focus();
-    } else if (!wasVisible && isDanger) {
-      mainBtn?.focus();
     }
 
     // Focus moving into the alertdialog announces the initial title and message
     // once; only drive the live region when an already-visible alert updates to
     // a different message (never on repeated identical ticks or countdowns).
-    if (wasVisible && isDanger && (titleChanged || messageChanged)) {
+    if (isDanger && wasDanger && (titleChanged || messageChanged)) {
       const announcement = content.message ? `${content.title}. ${content.message}` : content.title;
       if (this.liveEl.textContent !== announcement) {
         this.liveEl.textContent = announcement;
@@ -292,10 +316,12 @@ export class MatchOverlay {
   hide(): void {
     this.cancelCountdown();
     this.root.classList.add('hidden');
+    this.setAlertDialogRole(false);
+    this.panel.dataset.tone = 'default';
     this.liveEl.textContent = '';
-    this.freshKeysSinceOpen.clear();
-    this.suppressedHeldKeys.clear();
-    this.blockAccidentalKeyClick = false;
+    this.suppressedKeys.clear();
+    this.dangerSpaceGraceUntil = 0;
+    this.blockKeyClick = false;
   }
 
   private startCountdown(btn: HTMLButtonElement, action: MatchOverlayAction): void {
