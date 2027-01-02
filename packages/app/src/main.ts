@@ -294,6 +294,7 @@ installGamepadMenu({
   replayScreen,
   waitingScreen,
   startScreen,
+  spectateChip,
 });
 
 followInviteLink(location.search, online, netStatus);

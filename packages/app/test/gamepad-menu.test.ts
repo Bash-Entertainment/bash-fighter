@@ -432,6 +432,7 @@ test('wiring: B closes Controls, Moves and Feedback; end screens carry the grace
   const replayScreen = { root: makeRoot() };
   const waitingScreen = { root: makeRoot() };
   const startScreen = { root: makeRoot() };
+  const spectateChip = { root: makeRoot() };
   const layers = gamepadMenuLayers({
     settingsPanel,
     movesPanel,
@@ -441,6 +442,7 @@ test('wiring: B closes Controls, Moves and Feedback; end screens carry the grace
     replayScreen,
     waitingScreen,
     startScreen,
+    spectateChip,
   } as never);
   const byKey = new Map(layers.map((l) => [l.key, l]));
   for (const key of ['settings', 'moves', 'feedback'] as const) {
@@ -450,4 +452,88 @@ test('wiring: B closes Controls, Moves and Feedback; end screens carry the grace
   assert.equal(byKey.get('win')!.graceMs, END_SCREEN_GRACE_MS);
   assert.equal(byKey.get('timed-brawl')!.graceMs, END_SCREEN_GRACE_MS);
   assert.equal(byKey.get('title')!.primary!(), null, 'no online button in the fake root');
+  const chipLayer = byKey.get('spectate-chip')!;
+  assert.ok(chipLayer, 'the spectate chip is a pad layer');
+  assert.equal(chipLayer.root, spectateChip.root);
+  assert.equal(chipLayer.graceMs, END_SCREEN_GRACE_MS, 'chip needs the end-screen quiet second');
+  assert.ok(
+    layers.indexOf(chipLayer) > layers.findIndex((l) => l.key === 'overlay'),
+    'chip sits below the overlays',
+  );
+});
+
+test('the spectate chip ignores presses inside the end-screen quiet second and then plays again', () => {
+  const dom = installFakeDom();
+  try {
+    const root = new FakeElement('div');
+    const playAgain = button(root, 'play-again');
+    const clicks: string[] = [];
+    playAgain.addEventListener('click', () => clicks.push('play-again'));
+    let state = pad({});
+    let nowMs = 0;
+    const controller = new GamepadMenuController(
+      () => [{ key: 'spectate-chip', root: root as unknown as HTMLElement, graceMs: END_SCREEN_GRACE_MS }],
+      { now: () => nowMs, readPad: () => state },
+    );
+    controller.poll();
+    nowMs = 300;
+    state = pad({ a: true });
+    controller.poll();
+    assert.deepEqual(clicks, [], 'leftover fight press does not press the chip');
+    state = pad({});
+    controller.poll();
+    nowMs = 1000;
+    controller.poll();
+    assert.equal(clicks.length, 0, 'quiet second restarted by that press');
+    nowMs = 2000;
+    controller.poll();
+    state = pad({ a: true });
+    controller.poll();
+    assert.deepEqual(clicks, ['play-again']);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('when Controls redraws its buttons the ring follows the focused key and the next A does not close the panel', async () => {
+  const dom = installFakeDom();
+  try {
+    const { DEFAULT_P1_BINDING, DEFAULT_P2_BINDING } = await import('@bash-fighter/input');
+    const { SettingsPanel } = await import('../src/ui/settings-panel.ts');
+    const parent = new FakeElement('div');
+    const panel = new SettingsPanel(
+      parent as unknown as HTMLElement,
+      { p1: DEFAULT_P1_BINDING, p2: DEFAULT_P2_BINDING, reducedMotion: false, volume: 1 },
+      { onBindingChange: () => {}, onReducedMotionChange: () => {}, onVolumeChange: () => {} },
+    );
+    panel.show();
+    let state: GamepadMenuState = pad({});
+    const controller = new GamepadMenuController(
+      () => [{ key: 'settings', root: panel.root, onBack: () => panel.hide() }],
+      { now: () => 0, readPad: () => state },
+    );
+    const press = (over: Partial<GamepadMenuState>) => {
+      state = pad(over);
+      controller.poll();
+      state = pad({});
+      controller.poll();
+    };
+    controller.poll();
+    press({ right: true }); // Close gets the ring
+    press({ right: true }); // first key button
+    const root = panel.root as unknown as FakeElement;
+    const keyButtons = () => root.querySelectorAll('button').filter((b) => b.classList.contains('settings-key-btn'));
+    const before = keyButtons()[0]!;
+    assert.equal(before.classList.contains(GAMEPAD_FOCUS_CLASS), true);
+    press({ a: true }); // starts capture and redraws every key button
+    assert.equal(panel.isOpen, true);
+    const replaced = keyButtons()[0]!;
+    assert.notEqual(replaced, before, 'Controls rebuilt its buttons');
+    assert.equal(replaced.classList.contains(GAMEPAD_FOCUS_CLASS), true, 'ring stays on the rebuilt key button');
+    press({ a: true }); // starts capture again, must not press Close
+    assert.equal(panel.isOpen, true);
+    assert.equal(keyButtons()[0]!.classList.contains(GAMEPAD_FOCUS_CLASS), true);
+  } finally {
+    dom.restore();
+  }
 });
