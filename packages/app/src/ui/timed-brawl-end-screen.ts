@@ -8,6 +8,7 @@
 import { DEFAULT_P1_BINDING, loadPersistedBindings } from '@bash-fighter/input';
 import { PALETTE } from '@bash-fighter/render';
 import { AutoContinue } from './auto-continue.ts';
+import { OtherFighterButton } from './other-fighter-button.ts';
 import { MatchRatingRow } from './match-rating-row.ts';
 import { codeLabel } from './settings-panel.ts';
 import { buildStandings, focusStandings, ownResultHeadline, sharedFirstLine, tiedHeadline, type TimedBrawlScore } from '../timed-brawl.ts';
@@ -27,6 +28,7 @@ export class TimedBrawlEndScreen {
   autoContinueEnabled = false;
   private readonly autoContinue!: AutoContinue;
   private readonly rating: MatchRatingRow;
+  readonly otherFighter: OtherFighterButton;
   private readonly onRematch: (autoContinued?: boolean) => void;
   private lastResult: 'won' | 'lost' | 'tied' = 'tied';
 
@@ -45,7 +47,9 @@ export class TimedBrawlEndScreen {
       <div class="subtitle" id="tb-next"></div>
       <div class="tb-standings" id="tb-standings"></div>
       <div class="trail-line" role="status"></div>
-      <button class="btn btn-primary" id="tb-rematch-btn">Play again</button>
+      <div class="end-screen-actions">
+        <button class="btn btn-primary" id="tb-rematch-btn">Play again</button>
+      </div>
       <div class="match-rating-slot"></div>
       <div class="feedback-end-screen-block">
         <div class="feedback-end-screen-copy">Got a minute? Tell us what felt off.</div>
@@ -63,6 +67,7 @@ export class TimedBrawlEndScreen {
       onRematch();
     });
     this.autoContinue = new AutoContinue(this.root, rematchBtn);
+    this.otherFighter = new OtherFighterButton(rematchBtn, () => this.autoContinue.cancel());
     this.rating = new MatchRatingRow(this.root.querySelector('.match-rating-slot') as HTMLElement);
     this.onRematch = onRematch;
     (this.root.querySelector('#tb-feedback-btn') as HTMLButtonElement).addEventListener('click', () =>
@@ -164,6 +169,7 @@ export class TimedBrawlEndScreen {
 
   hide(): void {
     this.autoContinue.cancel();
+    this.otherFighter.offer(null);
     this.root.classList.add('hidden');
     document.body.classList.remove('end-screen-open');
   }

@@ -622,5 +622,8 @@ test('parseEndScreenBeacon: keeps a valid record, clamps the time, drops junk', 
   const event = { outcome: 'left' as const, seconds: 99999, countdown: true, touch: false, qa: false };
   assert.deepEqual(parseEndScreenBeacon({ ...event, extra: 1 }), { ...event, seconds: 3600 });
   assert.equal(parseEndScreenBeacon({ ...event, outcome: 'closed' }), null);
+  for (const outcome of ['button', 'auto', 'other-fighter'] as const) {
+    assert.equal(parseEndScreenBeacon({ ...event, outcome })?.outcome, outcome);
+  }
   assert.equal(parseEndScreenBeacon({ outcome: 'auto' }), null);
 });

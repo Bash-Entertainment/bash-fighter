@@ -49,8 +49,8 @@ function createOnlineHarness(localSlot: number) {
     touchControls: noopWidget(),
     inMatchButtons: noopWidget(),
     endScreens: {
-      winScreen: { hide: () => undefined, show: () => undefined, autoContinueEnabled: false },
-      timedBrawlEndScreen: { hide: () => undefined, show: () => undefined, autoContinueEnabled: false },
+      winScreen: { hide: () => undefined, show: () => undefined, autoContinueEnabled: false, otherFighter: noopWidget() },
+      timedBrawlEndScreen: { hide: () => undefined, show: () => undefined, autoContinueEnabled: false, otherFighter: noopWidget() },
       visit: noopWidget(),
     } as unknown as OnlineMatchContext['endScreens'],
     spectatorBanner: noopWidget(),
@@ -80,6 +80,7 @@ function createOnlineHarness(localSlot: number) {
       stop: () => undefined,
       nameFor: (slot: number) => `#${slot + 1}`,
       localSlot: () => localSlot,
+      localCharacterId: () => 'placeholder',
       hasGivenInput: () => true,
       localInputTicks: () => 1,
       currentSnapshots: () => [],

@@ -14,10 +14,10 @@ import { moveReferenceFor } from '../move-reference-data.ts';
 // in a match, just recoloured per id like every other player slot.
 const SWATCH_PALETTE = ['#e8b23c', '#4fa3c4', '#8a5fd1', '#5fd18a', '#d75f8a', '#d7593f', '#3fbfa0'];
 
-function colorForId(id: string): string {
+export function characterTint(id: string): number {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return SWATCH_PALETTE[h % SWATCH_PALETTE.length] as string;
+  return Number.parseInt((SWATCH_PALETTE[h % SWATCH_PALETTE.length] as string).slice(1), 16);
 }
 
 export class CharacterSelect {
@@ -70,8 +70,7 @@ export class CharacterSelect {
       icon.className = 'roster-icon';
       icon.alt = `${entry.character.name} silhouette`;
       swatch.appendChild(icon);
-      const tint = Number.parseInt(colorForId(entry.id).slice(1), 16);
-      renderIcon(entry.character.name, tint).then((url) => {
+      renderIcon(entry.character.name, characterTint(entry.id)).then((url) => {
         icon.src = url;
       });
 
@@ -158,6 +157,11 @@ export class CharacterSelect {
       `;
       this.previewListEl.appendChild(row);
     }
+  }
+
+  /** Picks a fighter from outside the grid, e.g. an end screen's offer. */
+  choose(id: string): void {
+    if (this.cards.has(id)) this.select(id, () => {});
   }
 
   get value(): string {

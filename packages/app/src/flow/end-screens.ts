@@ -17,6 +17,7 @@ export interface EndScreens {
 export interface Rematch {
   online: (autoContinued: boolean) => void;
   local: () => void;
+  selectFighter: (characterId: string) => void;
 }
 
 /** Both end screens share one rematch route and one feedback route.
@@ -44,9 +45,15 @@ export function createEndScreens(
       mode: feedback.netStatus.modeName || (session.lastMatchWasOnline ? 'online' : 'local'),
       result,
     });
-  return {
-    winScreen: new WinScreen(parent, onRematch, onOpenFeedback),
-    timedBrawlEndScreen: new TimedBrawlEndScreen(parent, onRematch, onOpenFeedback),
-    visit,
+  const winScreen = new WinScreen(parent, onRematch, onOpenFeedback);
+  const timedBrawlEndScreen = new TimedBrawlEndScreen(parent, onRematch, onOpenFeedback);
+  const onPickFighter = (characterId: string): void => {
+    // Ahead of the rematch, which would otherwise record a plain "Play again".
+    visit.finish('other-fighter');
+    rematch.selectFighter(characterId);
+    onRematch();
   };
+  winScreen.otherFighter.onPick = onPickFighter;
+  timedBrawlEndScreen.otherFighter.onPick = onPickFighter;
+  return { winScreen, timedBrawlEndScreen, visit };
 }

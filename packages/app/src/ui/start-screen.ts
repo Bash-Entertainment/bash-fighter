@@ -179,6 +179,10 @@ export class StartScreen {
     return this.characterSelect.value;
   }
 
+  selectCharacter(id: string): void {
+    this.characterSelect.choose(id);
+  }
+
   /** The player's typed-and-trimmed display name, or '' if they never
    *  typed one -- joining a match in one click must stay possible, so
    *  this is deliberately never forced non-empty here. The server falls

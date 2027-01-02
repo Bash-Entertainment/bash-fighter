@@ -131,6 +131,7 @@ test('OnlineMatchFlow disposes controlsHint at match end, on elimination, and wh
         netMatch: {
           nameFor: () => 'Bot',
           localSlot: () => 0,
+          localCharacterId: () => null,
           hasGivenInput: () => false,
           localInputTicks: () => 0,
           currentSnapshots: () => [],
@@ -141,11 +142,11 @@ test('OnlineMatchFlow disposes controlsHint at match end, on elimination, and wh
       hud: { show: noop, hide: noop, update: noop, setTrailHint: noop },
       matchOverlay: { show: noop, hide: noop, isVisible: false, announceWinner: noop },
       spectatorBanner: { show: noop, hide: noop },
-      titleScreen: { leave: noop },
+      titleScreen: { leave: noop, startScreen: { selectedCharacterId: 'placeholder' } },
       endScreens: {
         visit: { shown: noop },
-        winScreen: { hide: noop, show: noop, autoContinueEnabled: false },
-        timedBrawlEndScreen: { hide: noop, show: noop, autoContinueEnabled: false },
+        winScreen: { hide: noop, show: noop, autoContinueEnabled: false, otherFighter: { offer: noop } },
+        timedBrawlEndScreen: { hide: noop, show: noop, autoContinueEnabled: false, otherFighter: { offer: noop } },
       },
       inMatchButtons: { showAll: noop, showForSeat: noop, hideAll: noop },
       touchControls: { show: noop, hide: noop, source: {} },

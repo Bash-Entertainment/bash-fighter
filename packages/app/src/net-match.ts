@@ -218,6 +218,7 @@ export class NetMatch {
   private characterId = DEFAULT_CHARACTER_ID;
   private characters: CharacterData[] = [];
   private mySlot = -1;
+  private playedCharacterId: string | null = null;
   // Per-slot display names as broadcast by the server (lobby + matchStart).
   // Presentation/networking metadata only -- never touches localSim/renderSim
   // or anything determinism-hashed. An empty string means that seat's
@@ -902,6 +903,7 @@ export class NetMatch {
     if (this.characters.length !== numFighters) {
       this.characters = new Array(numFighters).fill(PLACEHOLDER_CHARACTER);
     }
+    this.playedCharacterId = characterIds?.[slot] ?? null;
     this.effectsBridge.setContext(this.characters, this.mySlot);
     // The server's matchStart.settings (2026-09-11, Timed Brawl) carries
     // the full resolved MatchSettings it built its own authoritative Sim
@@ -1198,6 +1200,11 @@ export class NetMatch {
       this.predictionCorrections.record(Math.hypot(afterPos.x - beforePos.x, afterPos.y - beforePos.y));
     }
     this.inputAckRtt.onSnapshotAck(snap.ackedInputTick, this.snapshotBaseline.atMs);
+  }
+
+  /** The fighter the server seated this client as; null without a seat. */
+  localCharacterId(): string | null {
+    return this.playedCharacterId;
   }
 
   /** FighterSnapshots for the HUD -- same shape as Match.currentSnapshots()
