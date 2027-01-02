@@ -101,3 +101,19 @@ test('each upgrade needs its own window of fast frames', () => {
   feed(gov, 10, 1);
   assert.equal(gov.resolution, 2);
 });
+
+test('a screen with an in-between scale keeps its own resolution while frames are fast', () => {
+  for (const deviceScale of [1.25, 1.75]) {
+    const gov = new AdaptiveResolutionGovernor(deviceScale);
+    feed(gov, 16.7, 300);
+    assert.equal(gov.resolution, deviceScale);
+  }
+});
+
+test('an in-between scale steps down when slow and back up to its own resolution', () => {
+  const gov = new AdaptiveResolutionGovernor(1.75);
+  feed(gov, 60, 120);
+  assert.equal(gov.resolution, 1.5);
+  feed(gov, 10, 240);
+  assert.equal(gov.resolution, 1.75);
+});
