@@ -111,12 +111,32 @@ export class WaitingScreen {
     this.hintLine = this.root.querySelector('#waiting-hint') as HTMLDivElement;
     this.refreshHint();
     const shareCopyBtn = this.root.querySelector('#waiting-share-copy') as HTMLButtonElement;
+    const shareLinkEl = this.root.querySelector('#waiting-share-link') as HTMLSpanElement;
+    let copyResetTimer: number | undefined;
+    const selectLinkText = (): void => {
+      if (typeof document.createRange !== 'function' || typeof window.getSelection !== 'function') return;
+      const selection = window.getSelection();
+      if (!selection) return;
+      const range = document.createRange();
+      range.selectNodeContents(shareLinkEl);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    };
     shareCopyBtn.addEventListener('click', () => {
-      const link = (this.root.querySelector('#waiting-share-link') as HTMLSpanElement).textContent ?? '';
+      const link = shareLinkEl.textContent ?? '';
+      const wasFocused = document.activeElement === shareCopyBtn;
       void copyToClipboard(link).then((ok) => {
-        if (!ok) return;
-        shareCopyBtn.textContent = 'Copied';
-        window.setTimeout(() => {
+        if (copyResetTimer !== undefined) window.clearTimeout(copyResetTimer);
+        if (ok) {
+          shareCopyBtn.textContent = 'Copied';
+        } else {
+          // Select the plain-text URL so the player can copy it manually.
+          selectLinkText();
+          shareCopyBtn.textContent = this.isTouchCapable() ? 'Copy it by hand' : 'Press Ctrl+C';
+        }
+        if (wasFocused) shareCopyBtn.focus();
+        copyResetTimer = window.setTimeout(() => {
+          copyResetTimer = undefined;
           shareCopyBtn.textContent = 'Copy link';
         }, 2000);
       });
@@ -218,7 +238,9 @@ export class WaitingScreen {
     const share = this.root.querySelector('#waiting-share') as HTMLDivElement;
     const explain = this.root.querySelector('#waiting-explain') as HTMLDivElement;
     if (link) {
-      (this.root.querySelector('#waiting-share-link') as HTMLSpanElement).textContent = link;
+      const linkEl = this.root.querySelector('#waiting-share-link') as HTMLSpanElement;
+      // Called on every lobby update. Rewriting the same text would clear the player's selection.
+      if (linkEl.textContent !== link) linkEl.textContent = link;
       share.classList.remove('hidden');
       explain.classList.add('hidden');
     } else {

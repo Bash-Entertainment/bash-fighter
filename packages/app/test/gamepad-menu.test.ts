@@ -625,3 +625,71 @@ test('on the title A still presses Play online when nothing has keyboard focus, 
     dom.restore();
   }
 });
+
+test('gamepad keeps Play online as the first highlighted control, opens the local-play fold-out, starts a local match, and closes it (#517)', () => {
+  const dom = installFakeDom();
+  try {
+    const titleRoot = new FakeElement('div');
+    const online = button(titleRoot, 'online-btn');
+    const details = new FakeElement('details') as FakeElement & { open?: boolean };
+    details.open = false;
+    titleRoot.appendChild(details);
+    const summary = new FakeElement('summary');
+    summary.tabIndex = 0;
+    details.appendChild(summary);
+    const startLocal = button(details, 'start-btn');
+
+    // Mirror browser getClientRects behavior: summary is visible, controls
+    // inside a collapsed <details> have no rects until opened.
+    const box = [{ left: 0, top: 0, width: 100, height: 24 }] as unknown as DOMRectList;
+    const empty = [] as unknown as DOMRectList;
+    (online as unknown as HTMLElement).getClientRects = () => box;
+    (summary as unknown as HTMLElement).getClientRects = () => box;
+    (startLocal as unknown as HTMLElement).getClientRects = () => (details.open ? box : empty);
+
+    const started: string[] = [];
+    summary.addEventListener('click', () => {
+      details.open = !details.open;
+    });
+    startLocal.addEventListener('click', () => started.push('local'));
+
+    let state: GamepadMenuState = pad({});
+    const controller = new GamepadMenuController(
+      () => [{ key: 'title', root: titleRoot as unknown as HTMLElement, primary: () => online as unknown as HTMLElement }],
+      { now: () => 0, readPad: () => state },
+    );
+    controller.start();
+    const press = (over: Partial<GamepadMenuState>) => {
+      state = pad(over);
+      controller.poll();
+      state = pad({});
+      controller.poll();
+    };
+    controller.poll();
+
+    // First d-pad press still highlights Play online, not the fold-out summary.
+    press({ down: true });
+    assert.equal(online.classList.contains(GAMEPAD_FOCUS_CLASS), true);
+    assert.equal(summary.classList.contains(GAMEPAD_FOCUS_CLASS), false);
+
+    // Move to the local-play summary (skipping the collapsed start button) and open it.
+    press({ down: true });
+    assert.equal(summary.classList.contains(GAMEPAD_FOCUS_CLASS), true);
+    press({ a: true });
+    assert.equal(details.open, true);
+
+    // Step into the opened fold-out and start a local match.
+    press({ down: true });
+    assert.equal(startLocal.classList.contains(GAMEPAD_FOCUS_CLASS), true);
+    press({ a: true });
+    assert.deepEqual(started, ['local']);
+
+    // Step back up to the summary and close the fold-out again.
+    press({ up: true });
+    assert.equal(summary.classList.contains(GAMEPAD_FOCUS_CLASS), true);
+    press({ a: true });
+    assert.equal(details.open, false);
+  } finally {
+    dom.restore();
+  }
+});
