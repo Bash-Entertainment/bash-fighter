@@ -31,7 +31,7 @@ type Direction = 'up' | 'down' | 'left' | 'right';
 type ActionName = keyof GamepadMenuState;
 
 const NEUTRAL: GamepadMenuState = { up: false, down: false, left: false, right: false, a: false, b: false };
-const SELECTOR = 'button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])';
+const SELECTOR = 'button, summary, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])';
 
 function isCandidate(el: HTMLElement): boolean {
   if ((el as HTMLButtonElement).disabled) return false;
